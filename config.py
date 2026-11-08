@@ -20,8 +20,35 @@ SEMBOLLER = [
     {"ticker": "ETH-USD", "ad": "Ethereum (USD)", "sinif": "kripto", "saat_dilimi": "UTC", "kapanis": "24:00:00"},
 ]
 
-# CSV dosyalarının kaydedileceği klasör
+# TL bazında üretilecek varlıklar.
+# kod: dosya adlarında kullanılır
+# ad: grafik başlığı ve tablolarda görünen ad
+# ticker: kaynak ham seri
+# donusum: "doviz" (zaten TL, kapanış kuralı uygulanır), "ons" (USD/ons -> TL/gram),
+#          "usd" (USD -> TL), "yok" (zaten TL, dokunulmaz)
+TL_VARLIKLAR = [
+    {"kod": "dolar", "ad": "Dolar (TL)", "ticker": "USDTRY=X", "donusum": "doviz"},
+    {"kod": "euro", "ad": "Euro (TL)", "ticker": "EURTRY=X", "donusum": "doviz"},
+    {"kod": "gram_altin", "ad": "Gram Altın (TL)", "ticker": "GC=F", "donusum": "ons"},
+    {"kod": "gram_gumus", "ad": "Gram Gümüş (TL)", "ticker": "SI=F", "donusum": "ons"},
+    {"kod": "bist100", "ad": "BIST 100 (TL)", "ticker": "XU100.IS", "donusum": "yok"},
+    {"kod": "sp500", "ad": "S&P 500 (TL)", "ticker": "^GSPC", "donusum": "usd"},
+    {"kod": "bitcoin", "ad": "Bitcoin (TL)", "ticker": "BTC-USD", "donusum": "usd"},
+    {"kod": "ethereum", "ad": "Ethereum (TL)", "ticker": "ETH-USD", "donusum": "usd"},
+]
+
+# USD fiyatlarını TL'ye çevirirken kullanılan kur serisi
+KUR_TICKER = "USDTRY=X"
+
+# TL serilerinin başladığı tarih (USDTRY verisi bu tarihte başlıyor)
+BASLANGIC_TARIHI = "2005-01-03"
+
+# CSV dosyalarının kaydedileceği klasörler
 VERI_KLASORU = "data"
+TL_KLASORU = "data/tl"
+
+# PNG grafiklerin kaydedileceği klasör
+GRAFIK_KLASORU = "grafikler"
 
 
 def dosya_yolu(ticker):
@@ -32,3 +59,8 @@ def dosya_yolu(ticker):
     """
     temiz_ad = ticker.replace("^", "").replace("=", "_")
     return f"{VERI_KLASORU}/{temiz_ad}.csv"
+
+
+def tl_dosya_yolu(kod):
+    """Verilen varlık kodunun TL serisi CSV dosyasının yolunu döndürür."""
+    return f"{TL_KLASORU}/{kod}.csv"
