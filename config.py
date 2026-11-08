@@ -26,15 +26,19 @@ SEMBOLLER = [
 # ticker: kaynak ham seri
 # donusum: "doviz" (zaten TL, kapanış kuralı uygulanır), "ons" (USD/ons -> TL/gram),
 #          "usd" (USD -> TL), "yok" (zaten TL, dokunulmaz)
+# usd_ad: USD tabanındaki adı (None ise bu varlığın USD tabanı yoktur)
+# yillik_gozlem: bir yıldaki ortalama satır sayısı, volatiliteyi yıllıklaştırmak için.
+#                Bilerek sabit tutulur: veriden hesaplansaydı seri uzadıkça değişir
+#                ve geçmiş günlerin volatilitesi gelecekteki veriye bağlı olurdu.
 TL_VARLIKLAR = [
-    {"kod": "dolar", "ad": "Dolar (TL)", "ticker": "USDTRY=X", "donusum": "doviz"},
-    {"kod": "euro", "ad": "Euro (TL)", "ticker": "EURTRY=X", "donusum": "doviz"},
-    {"kod": "gram_altin", "ad": "Gram Altın (TL)", "ticker": "GC=F", "donusum": "ons"},
-    {"kod": "gram_gumus", "ad": "Gram Gümüş (TL)", "ticker": "SI=F", "donusum": "ons"},
-    {"kod": "bist100", "ad": "BIST 100 (TL)", "ticker": "XU100.IS", "donusum": "yok"},
-    {"kod": "sp500", "ad": "S&P 500 (TL)", "ticker": "^GSPC", "donusum": "usd"},
-    {"kod": "bitcoin", "ad": "Bitcoin (TL)", "ticker": "BTC-USD", "donusum": "usd"},
-    {"kod": "ethereum", "ad": "Ethereum (TL)", "ticker": "ETH-USD", "donusum": "usd"},
+    {"kod": "dolar", "ad": "Dolar (TL)", "ticker": "USDTRY=X", "donusum": "doviz", "usd_ad": None, "yillik_gozlem": 260},
+    {"kod": "euro", "ad": "Euro (TL)", "ticker": "EURTRY=X", "donusum": "doviz", "usd_ad": None, "yillik_gozlem": 260},
+    {"kod": "gram_altin", "ad": "Gram Altın (TL)", "ticker": "GC=F", "donusum": "ons", "usd_ad": "Altın (USD/ons)", "yillik_gozlem": 252},
+    {"kod": "gram_gumus", "ad": "Gram Gümüş (TL)", "ticker": "SI=F", "donusum": "ons", "usd_ad": "Gümüş (USD/ons)", "yillik_gozlem": 252},
+    {"kod": "bist100", "ad": "BIST 100 (TL)", "ticker": "XU100.IS", "donusum": "yok", "usd_ad": "BIST 100 (USD)", "yillik_gozlem": 250},
+    {"kod": "sp500", "ad": "S&P 500 (TL)", "ticker": "^GSPC", "donusum": "usd", "usd_ad": "S&P 500 (USD)", "yillik_gozlem": 252},
+    {"kod": "bitcoin", "ad": "Bitcoin (TL)", "ticker": "BTC-USD", "donusum": "usd", "usd_ad": "Bitcoin (USD)", "yillik_gozlem": 365},
+    {"kod": "ethereum", "ad": "Ethereum (TL)", "ticker": "ETH-USD", "donusum": "usd", "usd_ad": "Ethereum (USD)", "yillik_gozlem": 365},
 ]
 
 # USD fiyatlarını TL'ye çevirirken kullanılan kur serisi
@@ -46,9 +50,11 @@ BASLANGIC_TARIHI = "2005-01-03"
 # CSV dosyalarının kaydedileceği klasörler
 VERI_KLASORU = "data"
 TL_KLASORU = "data/tl"
+GOSTERGE_KLASORU = "data/gostergeler"
 
-# PNG grafiklerin kaydedileceği klasör
+# PNG grafiklerin kaydedileceği klasörler
 GRAFIK_KLASORU = "grafikler"
+GOSTERGE_GRAFIK_KLASORU = "grafikler/gostergeler"
 
 
 def dosya_yolu(ticker):
@@ -64,3 +70,21 @@ def dosya_yolu(ticker):
 def tl_dosya_yolu(kod):
     """Verilen varlık kodunun TL serisi CSV dosyasının yolunu döndürür."""
     return f"{TL_KLASORU}/{kod}.csv"
+
+
+def gosterge_dosya_yolu(kod, taban):
+    """Verilen varlık ve tabanın gösterge CSV dosyasının yolunu döndürür."""
+    return f"{GOSTERGE_KLASORU}/{kod}_{taban}.csv"
+
+
+def gosterge_serileri():
+    """Gösterge hesaplanacak tüm varlık-taban ikililerini liste olarak döndürür.
+
+    Her varlığın TL tabanı vardır; USD tabanı sadece usd_ad tanımlıysa eklenir.
+    """
+    seriler = []
+    for varlik in TL_VARLIKLAR:
+        seriler.append({"varlik": varlik, "taban": "tl", "ad": varlik["ad"]})
+        if varlik["usd_ad"]:
+            seriler.append({"varlik": varlik, "taban": "usd", "ad": varlik["usd_ad"]})
+    return seriler

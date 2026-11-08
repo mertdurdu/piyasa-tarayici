@@ -2,7 +2,7 @@
 
 Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döviz, metal, endeks, kripto) günlük verisini toplayan proje. İleride tüm varlıklar TL bazında trend, momentum ve volatilite açısından analiz edilecek ve kurala dayalı al/sat sinyalleri test edilecek.
 
-**Şu anki aşama (Faz 2a):** Veri çekme, veri kalitesi kontrolü ve TL dönüşümü hazır. Ham fiyatlar `data/`, TL serileri `data/tl/` klasöründe. Trend, momentum ve volatilite göstergeleri Faz 2b'de eklenecek.
+**Şu anki aşama (Faz 2b):** Veri çekme, veri kalitesi kontrolü, TL dönüşümü ve trend, momentum, volatilite göstergeleri hazır. Ham fiyatlar `data/`, TL serileri `data/tl/`, göstergeler `data/gostergeler/` klasöründe. Al/sat sinyalleri ve backtest Faz 3'te eklenecek.
 
 ## Dosyalar
 
@@ -14,6 +14,10 @@ Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döv
 | `tl_donusum.py` | Ham serilerden TL bazında OHLC serilerini üretip `data/tl/` klasörüne kaydeder |
 | `tl_grafik.py` | Her varlığın TL kapanış grafiğini logaritmik ölçekte `grafikler/` klasörüne kaydeder |
 | `tl_kontrol.py` | TL serilerinin özet tablosunu ve %20'yi aşan günlerin ham seriyle karşılaştırmasını yazdırır |
+| `gostergeler.py` | Her varlık ve taban için göstergeleri hesaplayıp `data/gostergeler/` klasörüne kaydeder |
+| `gosterge_ozet.py` | Son kapanmış günün özet tablosunu yazdırır |
+| `gosterge_grafik.py` | İki panelli gösterge grafiklerini `grafikler/gostergeler/` klasörüne kaydeder |
+| `gosterge_dogrulama.py` | Göstergeleri bağımsız yöntemle yeniden hesaplar ve geleceğe bakma olmadığını test eder |
 
 ## Kurulum
 
@@ -33,6 +37,10 @@ python veri_kontrol.py
 python tl_donusum.py
 python tl_grafik.py
 python tl_kontrol.py
+python gostergeler.py
+python gosterge_ozet.py
+python gosterge_grafik.py
+python gosterge_dogrulama.py
 ```
 
 `veri_cek.py` her çalıştığında sembollerin tüm geçmişini yeniden indirir ve eski CSV'lerin üzerine yazar.
@@ -73,3 +81,31 @@ Kapanışı aralığın içine kırpmak yerine aralık genişletildi, çünkü D
 - **Altın ve gümüş vadeli seridir:** `GC=F` ve `SI=F` spot fiyat değil, vadeli işlem kontratlarından oluşan serilerdir.
 - **Altın ve gümüşte eski tarihli OHLC tutarsızlığı:** Yahoo verisindeki bazı satırlarda Open veya Close, High-Low aralığının dışında. TL serisinde gram altında 298 (2005-2011), gram gümüşte 243 (2006-2011) satır böyledir. Bu seriler yalnızca çarpılarak çevrildiği için bu satırlar düzeltilmedi.
 - **TL analizi 2005'ten başlar:** USDTRY verisi 2005-01-03'te başladığı için tüm TL serileri bu tarihten başlatılır (Bitcoin ve Ethereum kendi ilk tarihlerinden). Her varlık kendi işlem günü takviminde kalır.
+
+## Göstergeler
+
+### İki taban
+
+- **TL tabanı (8 varlık):** `data/tl/` serileri. Soru: "Bu yatırım TL olarak bana ne kazandırdı?"
+- **USD tabanı (6 varlık):** Altın, gümüş, S&P 500, Bitcoin ve Ethereum için ham USD serisi; BIST 100 için TL serisinin, `t`'den sonraki ilk USDTRY satırının `Open` değerine bölünmüş hali. Dolar ve Euro için USD tabanı yoktur. Soru: "Bu varlık, dolar tutmaktan daha iyi mi?"
+
+Altın ve gümüşün USD tabanı ons fiyatıdır, gram değildir; yüzdesel göstergeler bundan etkilenmez. USD tabanındaki seriler ham verinin tüm geçmişini kullanır, BIST 100 (USD) ise 2005-01-03'te başlar.
+
+Son tarihler tabana göre değişebilir. TL serileri ve BIST 100 (USD), kurun sonraki satırına ihtiyaç duyduğu için ham USD serilerinden bir veya iki gün geride kalabilir.
+
+### Hesaplamalar
+
+Pencereler satır sayısıyla değil **takvim günüyle** tanımlıdır, böylece 7 gün işlem gören kripto ile 5 gün işlem gören varlıklar aynı zaman dilimini kapsar. `t` günündeki pencere `(t - pencere, t]` aralığıdır. Pencere dolmadan değer üretilmez.
+
+| Gösterge | Tanım |
+|---|---|
+| Trend | Kapanışın 280 takvim günlük basit ortalaması ve fiyatın bu ortalamaya yüzde uzaklığı |
+| Momentum | 91 ve 365 takvim günü önceki fiyata göre getiri. O tarih işlem günü değilse önceki son işlem günü kullanılır |
+| Volatilite | Günlük log getirilerinin 91 takvim günlük standart sapması, yıllıklaştırılmış, yüzde olarak |
+| Volatilite rejimi | Güncel volatilitenin son 1095 takvim günündeki yüzdelik sırası: 20'nin altı Düşük, 80'in üstü Yüksek, arası Normal |
+
+Volatilite, High-Low yerine kapanış getirilerinden hesaplanır. Böylece altın ve gümüşteki eski OHLC tutarsızlıkları ile Dolar ve Euro'daki High/Low genişletmesi sonucu etkilemez.
+
+**Yıllık gözlem sayısı** `config.py`'de varlık başına sabittir: Dolar ve Euro 260, altın, gümüş ve S&P 500 252, BIST 100 250, kripto 365. Bu değerler verideki gerçek yıllık satır sayısına karşılık gelir. Çalışma anında veriden hesaplanmaz, çünkü o zaman seri uzadıkça geçmiş günlerin volatilitesi de değişirdi.
+
+`gosterge_dogrulama.py`, ortalama, volatilite ve yüzdelik sırayı pandas `rolling` kullanmadan yeniden hesaplar. Ayrıca tüm serilerde son 30 gün silindiğinde, seri ortadan kesildiğinde ve gelecek fiyatlar bozulduğunda önceki değerlerin hiç değişmediğini test eder.
