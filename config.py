@@ -104,6 +104,10 @@ PORTFOYLER = {
         "ad": "%25 gram altın, %25 S&P 500, %25 dolar, %25 TL mevduat",
         "agirliklar": {"gram_altin": 0.25, "sp500": 0.25, "dolar": 0.25, "tl_mevduat": 0.25},
     },
+    "P10": {
+        "ad": "%25 gram altın, %25 S&P 500, %25 BIST 100, %25 TL mevduat",
+        "agirliklar": {"gram_altin": 0.25, "sp500": 0.25, "bist100": 0.25, "tl_mevduat": 0.25},
+    },
 }
 
 # CSV dosyalarının kaydedileceği klasörler

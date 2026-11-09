@@ -9,6 +9,8 @@ from tl_mevduat import faiz_oku
 ARALIK_2021_PORTFOYLERI = ["P2", "P7", "P8", "P9", "P6"]
 SON_DONEM_PORTFOYLERI = ["P0", "P1", "P2", "P6", "P7", "P8"]
 SON_DONEM_YILLARI = [2023, 2024, 2025, 2026]
+KARSILASTIRMA_PORTFOYLERI = ["P4", "P7", "P10"]
+KARSILASTIRMA_YILLARI = [2018, 2021, 2022, 2023, 2024, 2025]
 
 
 def satir_bul(sonuc, calisma, portfoy, filtre):
@@ -61,7 +63,7 @@ def yillik_tablo_yaz(calisma, portfoyler, baslik):
     secim = secim[~((secim["portfoy"] == "P0") & (secim["filtre"] == "trend"))].copy()
     secim["kolon"] = secim["portfoy"] + secim["filtre"].map({"yok": "", "trend": " F"})
     tablo = secim.pivot(index="yil", columns="kolon", values="getiri_yuzde")
-    tablo = tablo[sorted(tablo.columns, key=lambda ad: (ad[:2], len(ad)))].astype(float).map(lambda x: sayi_yaz(x, 1, True))
+    tablo = tablo[sorted(tablo.columns, key=lambda ad: (int(ad.split()[0][1:]), len(ad)))].astype(float).map(lambda x: sayi_yaz(x, 1, True))
     print(baslik)
     print(tablo.to_string())
     print()
@@ -95,7 +97,7 @@ def yillik_reel_tablo_yaz(calisma, portfoyler, baslik):
     """Her yıl için TÜFE değişimini ve portföylerin reel getirisini yazdırır."""
     yillik = pd.read_csv(YILLIK_DOSYASI)
     secim = yillik[(yillik["calisma"] == calisma) & (yillik["dengeleme"] == "yillik") & (yillik["filtre"] == "yok") & yillik["portfoy"].isin(portfoyler)]
-    tablo = secim.pivot(index="yil", columns="portfoy", values="reel_getiri_yuzde").astype(float)
+    tablo = secim.pivot(index="yil", columns="portfoy", values="reel_getiri_yuzde")[portfoyler].astype(float)
     tufe = secim.groupby("yil")["tufe_yuzde"].first()
     print(baslik)
     print(pd.concat([tufe.rename("TÜFE"), tablo], axis=1).map(lambda x: sayi_yaz(x, 1, True)).to_string())
@@ -135,15 +137,25 @@ def yayimlanmis_tufe(tufe, tarihler):
     return yayin.reindex(tarihler, method="ffill")
 
 
+def reel_dusus_olc(portfoy, calisma, tufe):
+    """Yıllık dengelemeli, filtresiz portföyün reel en büyük düşüşünü ve tarihlerini döndürür."""
+    kolon = f"{portfoy}|yok|yillik"
+    egri = pd.read_csv(egri_dosyasi(calisma), index_col="Date", parse_dates=True, usecols=["Date", kolon])[kolon].dropna()
+    return dusus_bilgisi(egri / yayimlanmis_tufe(tufe, egri.index))
+
+
+def toparlanma_yaz(tarih):
+    """Toparlanma tarihini yazıya çevirir; toparlanma yoksa 'toparlanmadı' döndürür."""
+    return "toparlanmadı" if pd.isna(tarih) else tarih
+
+
 def reel_dusus_tablo_yaz(sonuc):
     """Yıllık dengelemeli, filtresiz portföylerin nominal ve reel en büyük düşüşlerini yazdırır."""
     tufe = tufe_oku()
     satirlar = []
     for portfoy in PORTFOYLER:
         calisma = "btc" if portfoy == "P5" else "2006"
-        kolon = f"{portfoy}|yok|yillik"
-        egri = pd.read_csv(egri_dosyasi(calisma), index_col="Date", parse_dates=True, usecols=["Date", kolon])[kolon].dropna()
-        reel_dusus, tepe, dip, toparlanma = dusus_bilgisi(egri / yayimlanmis_tufe(tufe, egri.index))
+        reel_dusus, tepe, dip, toparlanma = reel_dusus_olc(portfoy, calisma, tufe)
         nominal = satir_bul(sonuc, calisma, portfoy, "yok")
         satirlar.append({
             "Portföy": portfoy,
@@ -152,7 +164,7 @@ def reel_dusus_tablo_yaz(sonuc):
             "Nominal tepe > dip": dusus_tarihi(nominal),
             "Reel düşüş %": sayi_yaz(reel_dusus, 1),
             "Reel tepe > dip": f"{tepe} > {dip}" if tepe else "-",
-            "Reel toparlanma": toparlanma if toparlanma else "toparlanmadı",
+            "Reel toparlanma": toparlanma_yaz(toparlanma),
         })
     print(f"Nominal ve reel en büyük düşüş, tam dönem, yıllık dengeleme, filtresiz (TÜFE izleyen ayın {TUFE_YAYIN_GUNU}. günü yayımlanmış sayılır)")
     print(pd.DataFrame(satirlar).to_string(index=False))
@@ -184,6 +196,43 @@ def son_donem_tablo_yaz():
     print()
 
 
+def karsilastirma_tablo_yaz(sonuc):
+    """P4, P7 ve P10'un ölçülerini ve seçili yılların reel getirilerini yan yana yazdırır."""
+    tufe = tufe_oku()
+    sutunlar = {}
+    for portfoy in KARSILASTIRMA_PORTFOYLERI:
+        s = satir_bul(sonuc, "2006", portfoy, "yok")
+        reel_dusus, tepe, dip, toparlanma = reel_dusus_olc(portfoy, "2006", tufe)
+        nominal_kismi = "*" if s["en_kotu_yil_kismi"] else ""
+        reel_kismi = "*" if s["en_kotu_reel_yil_kismi"] else ""
+        sutunlar[portfoy] = {
+            "Nominal CAGR %": sayi_yaz(s["cagr_yuzde"], 1, True),
+            "Reel CAGR %": sayi_yaz(s["reel_cagr_yuzde"], 1, True),
+            "Nominal düşüş %": sayi_yaz(s["max_dd_yuzde"], 1),
+            "Nominal tepe > dip": dusus_tarihi(s),
+            "Nominal toparlanma": toparlanma_yaz(s["dd_toparlanma"]),
+            "Reel düşüş %": sayi_yaz(reel_dusus, 1),
+            "Reel tepe > dip": f"{tepe} > {dip}" if tepe else "-",
+            "Reel toparlanma": toparlanma_yaz(toparlanma),
+            "Yıllık vol. %": sayi_yaz(s["yillik_vol_yuzde"], 1),
+            "En kötü yıl nominal %": f"{sayi_yaz(s['en_kotu_yil_getiri_yuzde'], 1, True)} ({s['en_kotu_yil']}{nominal_kismi})",
+            "En kötü yıl reel %": f"{sayi_yaz(s['en_kotu_reel_yil_getiri_yuzde'], 1, True)} ({s['en_kotu_reel_yil']}{reel_kismi})",
+        }
+    print("P4, P7, P10: tam dönem, yıllık dengeleme, filtresiz (* kısmi yıl)")
+    print(pd.DataFrame(sutunlar).to_string())
+    print()
+
+    yillik = pd.read_csv(YILLIK_DOSYASI)
+    secim = yillik[
+        (yillik["calisma"] == "2006") & (yillik["dengeleme"] == "yillik") & (yillik["filtre"] == "yok")
+        & yillik["portfoy"].isin(KARSILASTIRMA_PORTFOYLERI) & yillik["yil"].isin(KARSILASTIRMA_YILLARI)
+    ]
+    tablo = secim.pivot(index="yil", columns="portfoy", values="reel_getiri_yuzde")[KARSILASTIRMA_PORTFOYLERI].astype(float)
+    print("Seçili yılların reel getirisi %")
+    print(tablo.map(lambda x: sayi_yaz(x, 1, True)).to_string())
+    print()
+
+
 def main():
     """Ana tabloları, yıl yıl getirileri, Aralık 2021 testini ve ek analizleri yazdırır."""
     sonuc = pd.read_csv(SONUC_DOSYASI, keep_default_na=False, na_values=[""])
@@ -208,6 +257,7 @@ def main():
     aralik_2021_yaz()
     reel_dusus_tablo_yaz(sonuc)
     son_donem_tablo_yaz()
+    karsilastirma_tablo_yaz(sonuc)
 
 
 if __name__ == "__main__":

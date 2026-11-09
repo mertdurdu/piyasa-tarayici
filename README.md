@@ -25,7 +25,7 @@ Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döv
 | `evds_cek.py` | TCMB EVDS'den TÜFE ve mevduat faizini indirip `data/evds/` klasörüne kaydeder |
 | `tl_mevduat.py` | Aylık yenilenen TL mevduatın günlük endeksini üretip `data/tl/tl_mevduat.csv` dosyasına kaydeder |
 | `portfoy_backtest.py` | Sabit ağırlıklı portföyleri çalıştırır; nominal ve reel sonuçları `data/portfoy/` klasörüne kaydeder |
-| `portfoy_ozet.py` | Nominal/reel ana tabloları, yıl yıl getirileri, Aralık 2021 testini, reel düşüş ve son dönem tablolarını yazdırır |
+| `portfoy_ozet.py` | Nominal/reel ana tabloları, yıl yıl getirileri, Aralık 2021 testini, reel düşüş, son dönem ve P4-P7-P10 karşılaştırma tablolarını yazdırır |
 | `portfoy_grafik.py` | Portföy büyüme ve düşüş grafiklerini `grafikler/portfoy/` klasörüne kaydeder |
 | `portfoy_dogrulama.py` | Dengeleme işlemlerini elle hesaplayıp motorla karşılaştırır, geleceğe bakma testi yapar |
 | `mevduat_dogrulama.py` | Bir ayın mevduat getirisini ve reel CAGR'yi elle hesaplar, mevduat için geleceğe bakma testi yapar |
@@ -180,8 +180,9 @@ Ağırlıklar sabittir, optimizasyon yapılmaz; tüm hesaplar TL cinsindendir. P
 | P7 | %40 gram altın, %40 S&P 500, %20 TL mevduat |
 | P8 | 1/3 gram altın, 1/3 S&P 500, 1/3 TL mevduat |
 | P9 | %25 gram altın, %25 S&P 500, %25 dolar, %25 TL mevduat |
+| P10 | %25 gram altın, %25 S&P 500, %25 BIST 100, %25 TL mevduat |
 
-Her portföy üç dengelemeyle (yok, yıllık, çeyreklik) çalıştırılır. P0-P5 filtreli ve filtresiz, TL mevduatlı P6-P9 yalnızca filtresizdir. Tüm kombinasyonlar `data/portfoy/sonuclar.csv`, yıl yıl getiriler `data/portfoy/yillik_getiriler.csv` dosyasındadır.
+Her portföy üç dengelemeyle (yok, yıllık, çeyreklik) çalıştırılır. P0-P5 filtreli ve filtresiz, TL mevduatlı P6-P10 yalnızca filtresizdir. Tüm kombinasyonlar `data/portfoy/sonuclar.csv`, yıl yıl getiriler `data/portfoy/yillik_getiriler.csv` dosyasındadır.
 
 ### Kurallar
 
@@ -229,17 +230,21 @@ Seri kodları EVDS'nin kendi veri grubu ve seri listesinden alınmıştır.
 
 ### Reel düşüş ve son dönem tabloları
 
-- **Reel düşüş:** Günlük TL eğrisi, o güne kadar yayımlanmış son TÜFE değerine bölünür ve en büyük düşüş bu reel eğri üzerinden hesaplanır. Tablo P0-P9 için yıllık dengeleme ve filtresiz tam dönemdir; P5 Bitcoin döneminden başlar.
+- **Reel düşüş:** Günlük TL eğrisi, o güne kadar yayımlanmış son TÜFE değerine bölünür ve en büyük düşüş bu reel eğri üzerinden hesaplanır. Tablo P0-P10 için yıllık dengeleme ve filtresiz tam dönemdir; P5 Bitcoin döneminden başlar.
 - **Yayın günü varsayımı:** EVDS yayın tarihini vermediği için bir ayın endeksi izleyen ayın 5. günü yayımlanmış sayılır (`config.py` içinde `TUFE_YAYIN_GUNU`). Yayın gününü 3 veya 10 yapmak düşüşleri en fazla 1,6 puan değiştirir (P1, 10. gün); diğer portföylerde değişim 0,3 puanın altındadır.
 - **Reel CAGR ile farkı:** Reel CAGR ve yıllık reel getiriler, dönem sınırlarını en yakın ay sonuna eşleştirir. Reel düşüş ise yayın gecikmesini kullanır, çünkü her gün yalnızca o gün bilinen TÜFE ile hesaplanır.
 - **Yorum:** Reel düşüşler çoğunlukla Aralık 2021'deki kısa süreli kur zirvesinden başlar, bu yüzden tepe değeri o haftanın aşırı fiyatlarını içerir. Ayrıca TÜFE aylık basamaklarla değiştiği için reel eğri yayın günlerinde sıçrar.
 - **Son dönem:** 2023-2026 (kısmi) için P0, P1, P2, P6, P7 ve P8'in nominal ve reel getirisi, TÜFE değişimi ve mevduat faizinin yıllık ortalaması gösterilir. Faiz ortalaması haftalık serinin brüt, yıllık bileşik, stopaj öncesi değeridir; portföyün gerçekleşen getirisi stopaj ve açılış faizi gecikmesi nedeniyle bundan farklıdır.
 
-`mevduat_dogrulama.py`, Mart 2024 mevduat getirisini ham faizden, P7'nin reel CAGR'sini ham TÜFE'den elle hesaplar ve mevduat endeksi için geleceğe bakma testi yapar. Portföy düzeyindeki geleceğe bakma testi P6-P9 için `portfoy_dogrulama.py` içindedir.
+### P4, P7 ve P10 karşılaştırması
+
+P10'un mantığı yarısı döviz bazlı (altın, S&P 500), yarısı TL bazlı (BIST 100, mevduat) bir dağılımdır. `portfoy_ozet.py`, yıllık dengeleme ve filtresiz tam dönem için P4, P7 ve P10'un nominal/reel CAGR, en büyük düşüş (tarih ve toparlanmayla), volatilite ve en kötü yıl ölçülerini ve 2018, 2021-2025 yıllarının reel getirilerini yan yana yazdırır. S&P 500 ve BIST 100 fiyat endeksi olduğundan temettüler bu portföylerin getirisine dahil değildir.
+
+`mevduat_dogrulama.py`, Mart 2024 mevduat getirisini ham faizden, P7'nin reel CAGR'sini ham TÜFE'den elle hesaplar ve mevduat endeksi için geleceğe bakma testi yapar. Portföy düzeyindeki geleceğe bakma testi P6-P10 için `portfoy_dogrulama.py` içindedir.
 
 ## Bilinen sınırlamalar
 
 - **S&P 500 ve BIST 100 serileri fiyat endeksidir, temettüler dahil değildir.** Bu nedenle AL_TUT getirisi olduğundan düşük, piyasa dışında geçen süre ise olduğundan avantajlı görünür.
-- **Portföy kasası kısa süreli negatife düşebilir.** Bir varlığın alımı başka bir varlığın satışından önceki güne denk gelirse kasa geçici olarak negatif olur. Örneğin 1 Ocak'ta mevduat alınırken altın ve S&P 500 ancak 2 Ocak'ta satılabilir. Ölçülen en düşük değerler tek gün için P5'te %8, P8'de %7,7, P7'de %5,3'tür; P2-P4'te en fazla %1,8'dir. Dengeleme bacakları farklı günlerin kuruyla çevrildiğinde de küçük bir artık kalır (P5'te en fazla %0,4), bir sonraki dengelemede sıfırlanır.
+- **Portföy kasası kısa süreli negatife düşebilir.** Bir varlığın alımı başka bir varlığın satışından önceki güne denk gelirse kasa geçici olarak negatif olur. Örneğin 1 Ocak'ta mevduat alınırken altın ve S&P 500 ancak 2 Ocak'ta satılabilir. Ölçülen en düşük değerler tek gün için P5'te %8, P8'de %7,7, P7'de %5,3'tür; P2-P4'te en fazla %1,8'dir. P10'da en düşük değer %8,0'dır ve BIST tatilleri yüzünden birkaç gün sürebilir (yıllık dengelemede 20 yılda toplam 8 gün %1'in altında). Dengeleme bacakları farklı günlerin kuruyla çevrildiğinde de küçük bir artık kalır (P5'te en fazla %0,4), bir sonraki dengelemede sıfırlanır.
 - **Mevduat vadesi bozulmaz varsayılır.** Dengeleme, ay başındaki vadeye birkaç gün kala veya vade içinde yapılabilir ve tahakkuk etmiş faiz korunmuş sayılır. Gerçekte vade bozulursa faiz kaybedilir.
 - **KKM ve benzeri ürünler modellenmemiştir.** Aralık 2021 sonrasında yaygınlaşan kur korumalı mevduat yerine standart TL mevduat faizi kullanılır.

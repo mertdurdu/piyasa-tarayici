@@ -195,6 +195,7 @@ def gelecek_kontrol(veriler, dolar, kur_satirlari):
     denemeler = [
         ("P2", "yillik", "yok"), ("P2", "ceyreklik", "trend"), ("P4", "ceyreklik", "trend"), ("P5", "yillik", "trend"),
         ("P6", "yillik", "yok"), ("P7", "yillik", "yok"), ("P8", "ceyreklik", "yok"), ("P9", "yillik", "yok"),
+        ("P10", "yillik", "yok"),
     ]
     baslangic = veriler["bitcoin"].index[0]
     hata = 0

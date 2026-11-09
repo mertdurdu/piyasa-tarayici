@@ -140,7 +140,7 @@ def motor_mutabakati():
     hata += not tamam
     print(f"   [{durum(tamam)}] P6 son değer: endeksten {beklenen:.8f}, motor {egri.iloc[-1]:.8f}")
 
-    for ad in ["P6", "P7", "P8", "P9"]:
+    for ad in ["P6", "P7", "P8", "P9", "P10"]:
         r = pb.portfoy_calistir(PORTFOYLER[ad]["agirliklar"], "yillik", "yok", baslangic, veriler, dolar, kur_satirlari)
         islemler = [i for i in r["islemler"] if i["kod"] == MEVDUAT_KODU]
         toplam = sum(i["maliyet_tl"] for i in islemler)
