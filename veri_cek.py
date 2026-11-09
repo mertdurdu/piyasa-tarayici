@@ -1,4 +1,5 @@
 import os
+import sys
 
 import yfinance as yf
 
@@ -30,7 +31,7 @@ def veri_indir(ticker):
 def main():
     """Tüm sembolleri sırayla indirir, CSV'ye yazar ve sonucu raporlar.
 
-    Bir sembol hata verirse diğerlerine devam eder.
+    Bir sembol hata verirse diğerlerine devam eder, sonunda hata koduyla çıkar.
     """
     os.makedirs(VERI_KLASORU, exist_ok=True)
     hatalar = []
@@ -50,6 +51,7 @@ def main():
     print(f"Başarılı: {len(SEMBOLLER) - len(hatalar)}, Hatalı: {len(hatalar)}")
     if hatalar:
         print("Hatalı semboller: " + ", ".join(hatalar))
+        sys.exit(1)
 
 
 if __name__ == "__main__":

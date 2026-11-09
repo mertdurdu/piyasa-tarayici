@@ -8,6 +8,7 @@ Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döv
 
 | Dosya | Görevi |
 |---|---|
+| `calistir.py` | Tüm adımları sırayla çalıştırır, veri tazeliğini kontrol eder, üretilen dosyaları özetler |
 | `config.py` | Sembol ve TL varlık listeleri, kapanış saatleri, dosya yolları |
 | `veri_cek.py` | Yahoo Finance'ten günlük veriyi indirip `data/` klasörüne kaydeder |
 | `veri_kontrol.py` | CSV'leri okuyup veri kalitesi tablosunu yazdırır |
@@ -43,6 +44,26 @@ pip install -r requirements.txt
 TCMB verileri için proje klasöründe bir `.env` dosyası oluşturup EVDS anahtarınızı `EVDS_API_KEY` adıyla yazın. Bu dosya `.gitignore` içindedir; anahtarı hiçbir yere kopyalamayın. Kod anahtarı yalnızca çalışma anında okur ve ekrana yazmaz.
 
 ## Çalıştırma
+
+Sanal ortam etkinken tüm adımlar tek komutla çalışır:
+
+```powershell
+python calistir.py
+```
+
+Veriyi yeniden indirmeden mevcut verilerle çalıştırmak için:
+
+```powershell
+python calistir.py --indirmeden
+```
+
+`calistir.py` her adımın adını ve sonucunu yazar; bir adım hata verirse durur ve hangi adımda durduğunu söyler. Sonunda toplam süreyi, bu çalışmada yazılan dosyaları ve ekrana yazılan raporları listeler.
+
+**Tazelik kontrolü:** İndirme adımlarının sonuncusu olan `evds_cek.py`'nin sırasında (`--indirmeden` ile de) her kaynak serinin son kapanmış gününün bugünden kaç iş günü geride olduğu tablo halinde yazılır. 5 iş gününden eski seriler için uyarı verilir ve uyarı sonda tekrarlanır; çalışma durmaz. Son kapanmış gün, TL dönüşümündeki kuralla bulunur. Aylık TÜFE için ay sonu esas alınır. İş günü hafta içi günlerdir, resmi tatiller dikkate alınmaz. Aylık ve haftalık serilerde yayın takvimi nedeniyle bu uyarı veri güncel olsa da çıkabilir.
+
+### Adım adım çalıştırma
+
+Sırasıyla `calistir.py`'nin çalıştırdığı adımlar:
 
 ```powershell
 python veri_cek.py

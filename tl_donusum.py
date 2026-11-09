@@ -1,4 +1,5 @@
 import os
+import sys
 
 import pandas as pd
 
@@ -116,6 +117,7 @@ def main():
     print(f"Başarılı: {len(TL_VARLIKLAR) - len(hatalar)}, Hatalı: {len(hatalar)}")
     if hatalar:
         print("Hatalı varlıklar: " + ", ".join(hatalar))
+        sys.exit(1)
 
 
 if __name__ == "__main__":

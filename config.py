@@ -82,8 +82,8 @@ EVDS_SATIR_SINIRI = 1000
 
 # ad: dosya adı, kod: EVDS seri kodu, aciklama: tablolarda görünen ad
 EVDS_SERILERI = [
-    {"ad": "tufe", "kod": "TP.TUKFIY2025.GENEL", "aciklama": "TÜFE genel endeks (2025=100), aylık"},
-    {"ad": "mevduat_faizi", "kod": "TP.TRY.MT02", "aciklama": "TL mevduat, 3 aya kadar vadeli, akım, ağırlıklı ortalama %, haftalık"},
+    {"ad": "tufe", "kod": "TP.TUKFIY2025.GENEL", "aciklama": "TÜFE genel endeks (2025=100), aylık", "siklik": "aylık"},
+    {"ad": "mevduat_faizi", "kod": "TP.TRY.MT02", "aciklama": "TL mevduat, 3 aya kadar vadeli, akım, ağırlıklı ortalama %, haftalık", "siklik": "haftalık"},
 ]
 
 # Portföy backtest'indeki sabit ağırlıklar (toplamları 1 olmalı).

@@ -1,4 +1,5 @@
 import os
+import sys
 
 import numpy as np
 import pandas as pd
@@ -139,6 +140,7 @@ def main():
     print(f"Başarılı: {len(seriler) - len(hatalar)}, Hatalı: {len(hatalar)}")
     if hatalar:
         print("Hatalı seriler: " + ", ".join(hatalar))
+        sys.exit(1)
 
 
 if __name__ == "__main__":
