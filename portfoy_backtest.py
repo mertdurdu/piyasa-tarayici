@@ -12,11 +12,13 @@ from backtest import (
     veri_hazirla,
 )
 from config import (
-    ISLEM_MALIYETLERI,
     KUR_TICKER,
+    MEVDUAT_KODU,
     PORTFOY_KLASORU,
+    PORTFOY_MALIYETLERI,
     PORTFOYLER,
     TL_VARLIKLAR,
+    evds_dosya_yolu,
     tl_dosya_yolu,
 )
 from tl_donusum import ham_veri_oku
@@ -57,12 +59,36 @@ def girdileri_hazirla():
 
     Dolar değeri data/tl/dolar.csv kapanışıdır; son bilinen değeri, Faz 2a'daki
     kur kuralıyla (t'den sonraki ilk USDTRY satırının Open değeri) birebir aynıdır.
+    TL mevduat Dolar (TL) takviminde üretildiği için portföy takvimini değiştirmez.
     """
     usdtry = ham_veri_oku(KUR_TICKER, pd.Timestamp.now(tz="UTC"))
     dolar = pd.read_csv(tl_dosya_yolu("dolar"), index_col="Date", parse_dates=True)["Close"]
-    kodlar = {kod for portfoy in PORTFOYLER.values() for kod in portfoy["agirliklar"] if kod != "dolar"}
+    kodlar = {kod for portfoy in PORTFOYLER.values() for kod in portfoy["agirliklar"] if kod not in ("dolar", MEVDUAT_KODU)}
     veriler = {kod: veri_hazirla(varlik_bul(kod), usdtry) for kod in kodlar}
+    mevduat = pd.read_csv(tl_dosya_yolu(MEVDUAT_KODU), index_col="Date", parse_dates=True)
+    veriler[MEVDUAT_KODU] = pd.DataFrame({"fiyat_tl": mevduat["Close"]})
     return veriler, dolar, usdtry.index
+
+
+def portfoy_filtreleri(ad):
+    """Portföyün çalıştırılacağı filtreleri döndürür; TL mevduatlı portföyler filtresizdir."""
+    return ["yok"] if MEVDUAT_KODU in PORTFOYLER[ad]["agirliklar"] else FILTRELER
+
+
+def tufe_oku():
+    """Aylık TÜFE endeksini ay sonu tarihleriyle döndürür."""
+    tufe = pd.read_csv(evds_dosya_yolu("tufe"), index_col="Date", parse_dates=True)["Deger"]
+    tufe.index = tufe.index + pd.offsets.MonthEnd(0)
+    return tufe
+
+
+def tufe_degeri(tufe, tarih):
+    """Verilen tarihe en yakın ay sonunun TÜFE değerini döndürür.
+
+    TÜFE aylık olduğu için günlük tarih en yakın ay sonuyla eşleştirilir. Son ayın
+    verisi henüz yoksa eldeki son ay kullanılır.
+    """
+    return tufe.iloc[tufe.index.get_indexer([tarih], method="nearest")[0]]
 
 
 def pozisyon_olustur(veri, kod, filtre):
@@ -199,7 +225,7 @@ def portfoy_calistir(agirliklar, dengeleme, filtre, baslangic, veriler, dolar, k
             if kod in bekleyen and bekleyen[kod][0] == i:
                 aktarim = bekleyen.pop(kod)[1]
             kasa_degisimi, tutar, odenen = kova_islem(
-                kovalar[kod], bool(pozisyon[kod][i]), aktarim, fiyat[kod][i], kur, ISLEM_MALIYETLERI[kod]
+                kovalar[kod], bool(pozisyon[kod][i]), aktarim, fiyat[kod][i], kur, PORTFOY_MALIYETLERI[kod]
             )
             kasa += kasa_degisimi
             if tutar > 0:
@@ -226,7 +252,7 @@ def portfoy_calistir(agirliklar, dengeleme, filtre, baslangic, veriler, dolar, k
                 continue
             uygulama[kod] = takvim.get_loc(gunler[kod][satir])
             if kovalar[kod]["varlikta"] and bool(pozisyon[kod][uygulama[kod]]):
-                maliyetler[kod] = ISLEM_MALIYETLERI[kod]
+                maliyetler[kod] = PORTFOY_MALIYETLERI[kod]
 
         hedefler = hedefleri_hesapla(agirliklar, degerler, toplam, maliyetler)
         for kod, satir_no in uygulama.items():
@@ -248,8 +274,15 @@ def portfoy_calistir(agirliklar, dengeleme, filtre, baslangic, veriler, dolar, k
     }
 
 
-def donem_olc(egri, islem, yillik_gozlem, baslangic, bitis):
-    """Bir eğrinin verilen dönemdeki ölçülerini sözlük olarak döndürür.
+def yil_kismi_mi(yil, egri):
+    """Verilen takvim yılı eğrinin başında veya sonunda yarım kalmışsa True döndürür."""
+    return bool((yil == egri.index[1].year and egri.index[1].month != 1) or (
+        yil == egri.index[-1].year and egri.index[-1].month != 12
+    ))
+
+
+def donem_olc(egri, islem, yillik_gozlem, baslangic, bitis, tufe):
+    """Bir eğrinin verilen dönemdeki nominal ve reel ölçülerini sözlük olarak döndürür.
 
     Dönem sürekli çalışan portföyün bir dilimidir: taban değer dönem öncesindeki son
     kapanıştır. Dönem bir yıldan kısaysa None döndürür.
@@ -267,11 +300,13 @@ def donem_olc(egri, islem, yillik_gozlem, baslangic, bitis):
     volatilite = np.log(parca).diff().dropna().std() * np.sqrt(yillik_gozlem)
     max_dd, tepe, dip, toparlanma = dusus_bilgisi(parca)
     yillik = yillik_getiri_serisi(parca)
-
     kotu_yil = int(yillik.idxmin())
-    kismi = (kotu_yil == parca.index[1].year and parca.index[1].month != 1) or (
-        kotu_yil == parca.index[-1].year and parca.index[-1].month != 12
-    )
+
+    enflasyon = (tufe_degeri(tufe, parca.index[-1]) / tufe_degeri(tufe, parca.index[0])) ** (1 / yil) - 1
+    reel_cagr = (1 + cagr) / (1 + enflasyon) - 1
+    reel_yillik = reel_getiri(yillik, yillik_tufe_serisi(parca, tufe))
+    kotu_reel_yil = int(reel_yillik.idxmin())
+
     return {
         "baslangic": parca.index[0].date(),
         "bitis": parca.index[-1].date(),
@@ -286,7 +321,12 @@ def donem_olc(egri, islem, yillik_gozlem, baslangic, bitis):
         "yillik_islem": islem.iloc[taban + 1 : son + 1].sum() / yil,
         "en_kotu_yil": kotu_yil,
         "en_kotu_yil_getiri_yuzde": yillik.min() * 100,
-        "en_kotu_yil_kismi": kismi,
+        "en_kotu_yil_kismi": yil_kismi_mi(kotu_yil, parca),
+        "yillik_enflasyon_yuzde": enflasyon * 100,
+        "reel_cagr_yuzde": reel_cagr * 100,
+        "en_kotu_reel_yil": kotu_reel_yil,
+        "en_kotu_reel_yil_getiri_yuzde": reel_yillik.min() * 100,
+        "en_kotu_reel_yil_kismi": yil_kismi_mi(kotu_reel_yil, parca),
     }
 
 
@@ -295,7 +335,27 @@ def yillik_getiri_serisi(egri):
     return (1 + egri.pct_change().dropna()).groupby(egri.index[1:].year).prod() - 1
 
 
-def calisma_yurut(calisma, baslangic, portfoyler, veriler, dolar, kur_satirlari):
+def yillik_tufe_serisi(egri, tufe):
+    """Eğrinin her takvim yılı için aynı aralıktaki TÜFE değişimini oran olarak döndürür.
+
+    Tam yıllarda bu, Aralık/Aralık enflasyonudur; yarım yıllarda eğrinin kapsadığı dönemdir.
+    """
+    gunler = egri.index[1:]
+    yil_sonlari = pd.Series(gunler, index=gunler).groupby(gunler.year).max()
+    degisim = {}
+    onceki = egri.index[0]
+    for yil, son in yil_sonlari.items():
+        degisim[yil] = tufe_degeri(tufe, son) / tufe_degeri(tufe, onceki) - 1
+        onceki = son
+    return pd.Series(degisim)
+
+
+def reel_getiri(nominal, enflasyon):
+    """Nominal getiriyi enflasyondan arındırır: (1 + nominal) / (1 + enflasyon) - 1."""
+    return (1 + nominal) / (1 + enflasyon) - 1
+
+
+def calisma_yurut(calisma, baslangic, portfoyler, veriler, dolar, kur_satirlari, tufe):
     """Bir başlangıç tarihi için portföyleri çalıştırıp sonuçları üretir."""
     satirlar, yillik_satirlar, egriler = [], [], {}
     en_dusuk_kasa = 0.0
@@ -303,7 +363,7 @@ def calisma_yurut(calisma, baslangic, portfoyler, veriler, dolar, kur_satirlari)
     for ad in portfoyler:
         agirliklar = PORTFOYLER[ad]["agirliklar"]
         yillik_gozlem = YILLIK_GOZLEM_BITCOINLI if "bitcoin" in agirliklar else YILLIK_GOZLEM_HAFTA_ICI
-        for filtre in FILTRELER:
+        for filtre in portfoy_filtreleri(ad):
             for dengeleme in DENGELEMELER:
                 sonuc = portfoy_calistir(agirliklar, dengeleme, filtre, baslangic, veriler, dolar, kur_satirlari)
                 egri, islem = sonuc["egri"], sonuc["islem"]
@@ -312,14 +372,20 @@ def calisma_yurut(calisma, baslangic, portfoyler, veriler, dolar, kur_satirlari)
                 kimlik = {"calisma": calisma, "portfoy": ad, "filtre": filtre, "dengeleme": dengeleme}
 
                 for donem, bas, bit in DONEMLER:
-                    olcum = donem_olc(egri, islem, yillik_gozlem, bas, bit)
+                    olcum = donem_olc(egri, islem, yillik_gozlem, bas, bit, tufe)
                     if olcum is not None:
                         satirlar.append({**kimlik, "donem": donem, **olcum})
 
                 son_tarih = egri.index[-1]
-                for yil, getiri in yillik_getiri_serisi(egri).items():
+                yillik = yillik_getiri_serisi(egri)
+                enflasyon = yillik_tufe_serisi(egri, tufe)
+                reel = reel_getiri(yillik, enflasyon)
+                for yil, getiri in yillik.items():
                     kismi = int(yil) == son_tarih.year and son_tarih.month != 12
-                    yillik_satirlar.append({**kimlik, "yil": int(yil), "getiri_yuzde": getiri * 100, "kismi": kismi})
+                    yillik_satirlar.append({
+                        **kimlik, "yil": int(yil), "getiri_yuzde": getiri * 100, "kismi": kismi,
+                        "tufe_yuzde": enflasyon[yil] * 100, "reel_getiri_yuzde": reel[yil] * 100,
+                    })
 
     return satirlar, yillik_satirlar, pd.DataFrame(egriler), en_dusuk_kasa
 
@@ -328,6 +394,7 @@ def main():
     """Tüm portföyleri çalıştırıp sonuçları data/portfoy/ klasörüne kaydeder."""
     os.makedirs(PORTFOY_KLASORU, exist_ok=True)
     veriler, dolar, kur_satirlari = girdileri_hazirla()
+    tufe = tufe_oku()
 
     bitcoinsiz = [ad for ad, p in PORTFOYLER.items() if "bitcoin" not in p["agirliklar"]]
     calismalar = [
@@ -337,7 +404,7 @@ def main():
 
     tum_satirlar, tum_yillik = [], []
     for calisma, baslangic, portfoyler in calismalar:
-        satirlar, yillik, egriler, en_dusuk_kasa = calisma_yurut(calisma, baslangic, portfoyler, veriler, dolar, kur_satirlari)
+        satirlar, yillik, egriler, en_dusuk_kasa = calisma_yurut(calisma, baslangic, portfoyler, veriler, dolar, kur_satirlari, tufe)
         tum_satirlar.extend(satirlar)
         tum_yillik.extend(yillik)
         egriler.to_csv(egri_dosyasi(calisma))

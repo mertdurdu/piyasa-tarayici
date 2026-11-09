@@ -5,7 +5,7 @@ import pandas as pd
 
 import backtest as bt
 import portfoy_backtest as pb
-from config import ISLEM_MALIYETLERI, PORTFOYLER, tl_dosya_yolu
+from config import ISLEM_MALIYETLERI, MEVDUAT_KODU, PORTFOYLER, tl_dosya_yolu
 
 TOLERANS = 1e-9
 
@@ -179,6 +179,8 @@ def kur_kurali_kontrol(veriler, dolar):
     print("4) Dolar son bilinen değeri = kur kuralı (t'den sonraki ilk USDTRY Open)")
     hata = 0
     for kod, veri in veriler.items():
+        if kod == MEVDUAT_KODU:  # mevduat zaten TL'dir, kur kullanmaz
+            continue
         fark = float(((dolar.reindex(veri.index, method="ffill") - veri["kur"]).abs() / veri["kur"]).max())
         tamam = fark < TOLERANS
         hata += not tamam
@@ -190,7 +192,10 @@ def gelecek_kontrol(veriler, dolar, kur_satirlari):
     """Veri kesilince veya gelecek bozulunca önceki günlerin değişmediğini test eder."""
     print()
     print("5) Geleceğe bakma testi")
-    denemeler = [("P2", "yillik", "yok"), ("P2", "ceyreklik", "trend"), ("P4", "ceyreklik", "trend"), ("P5", "yillik", "trend")]
+    denemeler = [
+        ("P2", "yillik", "yok"), ("P2", "ceyreklik", "trend"), ("P4", "ceyreklik", "trend"), ("P5", "yillik", "trend"),
+        ("P6", "yillik", "yok"), ("P7", "yillik", "yok"), ("P8", "ceyreklik", "yok"), ("P9", "yillik", "yok"),
+    ]
     baslangic = veriler["bitcoin"].index[0]
     hata = 0
     for ad, dengeleme, filtre in denemeler:
@@ -229,7 +234,8 @@ def emir_zamani_kontrol(veriler, dolar, kur_satirlari):
     hata = 0
     baslangic = veriler["bitcoin"].index[0]
     for ad, portfoy in PORTFOYLER.items():
-        sonuc = pb.portfoy_calistir(portfoy["agirliklar"], "ceyreklik", "trend", baslangic, veriler, dolar, kur_satirlari)
+        filtre = pb.portfoy_filtreleri(ad)[-1]
+        sonuc = pb.portfoy_calistir(portfoy["agirliklar"], "ceyreklik", filtre, baslangic, veriler, dolar, kur_satirlari)
         ihlal = sum(1 for e in sonuc["emirler"] if not (e["uygulama"] > e["karar"] and e["uygulama"] >= e["kur_gunu"]))
         gun_disi = sum(1 for e in sonuc["emirler"] if e["uygulama"] not in veriler[e["kod"]].index)
         hata += ihlal + gun_disi

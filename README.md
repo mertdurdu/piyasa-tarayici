@@ -2,7 +2,7 @@
 
 Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döviz, metal, endeks, kripto) günlük verisini toplayan proje. İleride tüm varlıklar TL bazında trend, momentum ve volatilite açısından analiz edilecek ve kurala dayalı al/sat sinyalleri test edilecek.
 
-**Şu anki aşama (Faz 3b):** Veri çekme, veri kalitesi kontrolü, TL dönüşümü, göstergeler, sabit kurallı backtest ve sabit ağırlıklı portföy backtest'i hazır. Ham fiyatlar `data/`, TL serileri `data/tl/`, göstergeler `data/gostergeler/`, backtest sonuçları `data/backtest/`, portföy sonuçları `data/portfoy/` klasöründe.
+**Şu anki aşama (Faz 3c):** Veri çekme, veri kalitesi kontrolü, TL dönüşümü, göstergeler, sabit kurallı backtest, sabit ağırlıklı portföy backtest'i, TL mevduat varlığı ve enflasyondan arındırılmış (reel) sonuçlar hazır. Ham fiyatlar `data/`, TCMB serileri `data/evds/`, TL serileri `data/tl/`, göstergeler `data/gostergeler/`, backtest sonuçları `data/backtest/`, portföy sonuçları `data/portfoy/` klasöründe.
 
 ## Dosyalar
 
@@ -22,10 +22,13 @@ Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döv
 | `backtest_ozet.py` | Ana sonuç tablosunu yazdırır (TL, tam dönem, aylık kontrol) |
 | `backtest_grafik.py` | Büyüme ve düşüş grafiklerini `grafikler/backtest/` klasörüne kaydeder |
 | `backtest_dogrulama.py` | Backtest'i bağımsız işlem-işlem simülatörüyle yeniden kurar ve geleceğe bakma olmadığını test eder |
-| `portfoy_backtest.py` | Sabit ağırlıklı portföyleri çalıştırır; sonuçları `data/portfoy/` klasörüne kaydeder |
-| `portfoy_ozet.py` | Ana portföy tablosunu ve yıl yıl getirileri yazdırır |
+| `evds_cek.py` | TCMB EVDS'den TÜFE ve mevduat faizini indirip `data/evds/` klasörüne kaydeder |
+| `tl_mevduat.py` | Aylık yenilenen TL mevduatın günlük endeksini üretip `data/tl/tl_mevduat.csv` dosyasına kaydeder |
+| `portfoy_backtest.py` | Sabit ağırlıklı portföyleri çalıştırır; nominal ve reel sonuçları `data/portfoy/` klasörüne kaydeder |
+| `portfoy_ozet.py` | Nominal/reel ana tabloları, yıl yıl getirileri ve Aralık 2021 testini yazdırır |
 | `portfoy_grafik.py` | Portföy büyüme ve düşüş grafiklerini `grafikler/portfoy/` klasörüne kaydeder |
 | `portfoy_dogrulama.py` | Dengeleme işlemlerini elle hesaplayıp motorla karşılaştırır, geleceğe bakma testi yapar |
+| `mevduat_dogrulama.py` | Bir ayın mevduat getirisini ve reel CAGR'yi elle hesaplar, mevduat için geleceğe bakma testi yapar |
 
 ## Kurulum
 
@@ -36,6 +39,8 @@ python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
+
+TCMB verileri için proje klasöründe bir `.env` dosyası oluşturup EVDS anahtarınızı `EVDS_API_KEY` adıyla yazın. Bu dosya `.gitignore` içindedir; anahtarı hiçbir yere kopyalamayın. Kod anahtarı yalnızca çalışma anında okur ve ekrana yazmaz.
 
 ## Çalıştırma
 
@@ -53,10 +58,13 @@ python backtest.py
 python backtest_ozet.py
 python backtest_grafik.py
 python backtest_dogrulama.py
+python evds_cek.py
+python tl_mevduat.py
 python portfoy_backtest.py
 python portfoy_ozet.py
 python portfoy_grafik.py
 python portfoy_dogrulama.py
+python mevduat_dogrulama.py
 ```
 
 `veri_cek.py` her çalıştığında sembollerin tüm geçmişini yeniden indirir ve eski CSV'lerin üzerine yazar.
@@ -168,8 +176,12 @@ Ağırlıklar sabittir, optimizasyon yapılmaz; tüm hesaplar TL cinsindendir. P
 | P3 | %40 gram altın, %40 S&P 500, %20 dolar |
 | P4 | %20'şer: gram altın, gram gümüş, BIST 100, S&P 500, dolar |
 | P5 | P2'nin %90'ı + %10 Bitcoin |
+| P6 | %100 TL mevduat (kıyaslama) |
+| P7 | %40 gram altın, %40 S&P 500, %20 TL mevduat |
+| P8 | 1/3 gram altın, 1/3 S&P 500, 1/3 TL mevduat |
+| P9 | %25 gram altın, %25 S&P 500, %25 dolar, %25 TL mevduat |
 
-Her portföy üç dengelemeyle (yok, yıllık, çeyreklik) ve filtreli/filtresiz çalıştırılır. Tüm kombinasyonlar `data/portfoy/sonuclar.csv`, yıl yıl getiriler `data/portfoy/yillik_getiriler.csv` dosyasındadır.
+Her portföy üç dengelemeyle (yok, yıllık, çeyreklik) çalıştırılır. P0-P5 filtreli ve filtresiz, TL mevduatlı P6-P9 yalnızca filtresizdir. Tüm kombinasyonlar `data/portfoy/sonuclar.csv`, yıl yıl getiriler `data/portfoy/yillik_getiriler.csv` dosyasındadır.
 
 ### Kurallar
 
@@ -183,7 +195,43 @@ Her portföy üç dengelemeyle (yok, yıllık, çeyreklik) ve filtreli/filtresiz
 
 `portfoy_dogrulama.py`, ilk dengelemeleri ham verilerden elle hesaplar, dengelemesiz portföyleri Faz 3 kova eğrilerinin ağırlıklı toplamıyla karşılaştırır ve geleceğe bakma testleri yapar.
 
+## TL mevduat ve reel getiri
+
+### EVDS serileri
+
+| Veri | EVDS kodu | Veri grubu | Sıklık |
+|---|---|---|---|
+| TÜFE genel endeksi (2025=100) | `TP.TUKFIY2025.GENEL` | `bie_tukfiy2025` | Aylık, 2005-01'den |
+| TL mevduat, 3 aya kadar vadeli, ağırlıklı ortalama, akım | `TP.TRY.MT02` | `bie_mt100h` | Haftalık (Cuma), 2002-01'den |
+
+Seri kodları EVDS'nin kendi veri grubu ve seri listesinden alınmıştır.
+
+- **Neden akım?** Stok seri (`TP.MT210AGS.TRY.MT02`) o an bankalarda duran tüm mevduatın ortalamasıdır, faiz değişimini geç yansıtır ve aylıktır. Akım seri ilgili haftada açılan veya yenilenen mevduatı ölçer; her ay yenilenen mevduat varsayımına uyan budur.
+- **Neden toplam TL, tasarruf değil?** Tasarruf mevduatı ayrımı (`TP.TRYTAS.MT02`) 2012-07'de başlar, portföyler 2006'da. Toplam seri tasarruf ve ticari mevduatı birlikte içerir; iki serinin yıllık ortalamaları 2012 sonrasında yakındır (en büyük fark 2023'te yaklaşık 1 puan).
+- **TÜFE tabanı:** Güncel resmi taban 2025=100'dür. Eski 2003=100 serisiyle (`TP.GENENDEKS.T1`) aylık değişimler arasında en fazla 0,007 puan fark vardır.
+- **API:** Adres `evds3.tcmb.gov.tr/igmevdsms-dis/`, anahtar HTTP başlığında gönderilir. API tek istekte en fazla 1000 satır döndürdüğü için veri beşer yıllık parçalar halinde çekilir; satır sınırına ulaşılırsa kod hata verir.
+
+### Mevduat endeksi
+
+- **Faiz yorumu:** TCMB'nin metaverisine göre bu oran **yıllık bileşik** (efektif) faizdir. Bu yüzden `d` günlük brüt getiri `(1 + faiz) ^ (d / 365) - 1` olarak hesaplanır, `faiz × d / 365` olarak değil. Oranı basit faiz gibi kullanmak 2006'dan bu yana yıllık getiriyi yaklaşık %16,0'dan %18,2'ye şişirirdi.
+- **Açılış faizi:** Her ayın ilk günü açılan mevduat, ay başından kesin olarak önceki son haftalık faizi alır, böylece ayın sonraki haftalarının faizi kullanılmaz. Ayın kendi ortalamasını kullanmanın farkı küçüktür (%16,07'ye karşı %16,02) ama geleceğe bakma içerirdi.
+- **Vade ve tahakkuk:** Bir aylık mevduat, 3 aya kadar vadeli serinin faiziyle hesaplanır. Faiz ay içinde gün sayısıyla doğrusal tahakkuk eder; her ayın ilk günü anapara ve net faiz yenilenir.
+- **Stopaj:** Faiz gelirinden `config.py` içindeki `MEVDUAT_STOPAJ_ORANI` (varsayılan %15) düşülür. **Gerçekte stopaj oranı tarih içinde değişmiştir ve vadeye göre farklılaşmıştır; tek oran kullanmak bir basitleştirmedir.** Stopajsız durumda mevduatın yıllık getirisi yaklaşık %19,1, %15 stopajla %16,0'dır.
+- **Takvim ve maliyet:** Endeks Dolar (TL) takvimindedir, bu yüzden P0-P5'in takvimi ve sonuçları değişmez. İşlem maliyeti sıfırdır.
+- **Portföyde:** Para diğer varlıklarda olduğu gibi dolarda başlar, mevduat ilk işlem gününde alınır. P6'nın −%0,7'lik en büyük düşüşü, ilk gün dolarda geçen bu güne aittir, mevduatın kendisinden gelmez.
+
+### Reel getiri
+
+- **Yöntem:** Reel CAGR = `(1 + nominal CAGR) / (1 + yıllık ortalama enflasyon) - 1`. Yıllık ortalama enflasyon, dönemin toplam TÜFE değişiminin yıllıklaştırılmış halidir.
+- **Tarih eşleştirme:** TÜFE aylık olduğundan her tarih en yakın ay sonunun endeksiyle eşleştirilir. 2006-01-03 başlangıcı Aralık 2005, Kasım 2026 başı Ekim 2026 endeksini kullanır. Tam yıllarda yıllık değişim Aralık/Aralık enflasyonudur; 2026 gibi yarım yıllarda eğrinin kapsadığı dönemdir.
+- **Sonuç dosyaları:** `sonuclar.csv` dosyasına `reel_cagr_yuzde`, `yillik_enflasyon_yuzde` ve en kötü reel yıl sütunları, `yillik_getiriler.csv` dosyasına `tufe_yuzde` ve `reel_getiri_yuzde` eklendi.
+- **Resmi TÜFE kullanılmıştır.** Farklı kurumların enflasyon ölçümleri farklı sonuç verebilir; daha yüksek bir enflasyon ölçüsü tüm reel getirileri düşürür.
+
+`mevduat_dogrulama.py`, Mart 2024 mevduat getirisini ham faizden, P7'nin reel CAGR'sini ham TÜFE'den elle hesaplar ve mevduat endeksi için geleceğe bakma testi yapar. Portföy düzeyindeki geleceğe bakma testi P6-P9 için `portfoy_dogrulama.py` içindedir.
+
 ## Bilinen sınırlamalar
 
 - **S&P 500 ve BIST 100 serileri fiyat endeksidir, temettüler dahil değildir.** Bu nedenle AL_TUT getirisi olduğundan düşük, piyasa dışında geçen süre ise olduğundan avantajlı görünür.
-- **Portföy kasası kısa süreli negatife düşebilir.** Bir varlığın alımı başka bir varlığın satışından önceki güne denk gelirse kasa geçici olarak negatif olur; ölçülen en düşük değer P5'te tek gün için portföyün %8'idir, P5 dışında %1,8'dir. Dengeleme bacakları farklı günlerin kuruyla çevrildiğinde de küçük bir artık kalır (P5'te en fazla %0,4), bir sonraki dengelemede sıfırlanır.
+- **Portföy kasası kısa süreli negatife düşebilir.** Bir varlığın alımı başka bir varlığın satışından önceki güne denk gelirse kasa geçici olarak negatif olur. Örneğin 1 Ocak'ta mevduat alınırken altın ve S&P 500 ancak 2 Ocak'ta satılabilir. Ölçülen en düşük değerler tek gün için P5'te %8, P8'de %7,7, P7'de %5,3'tür; P2-P4'te en fazla %1,8'dir. Dengeleme bacakları farklı günlerin kuruyla çevrildiğinde de küçük bir artık kalır (P5'te en fazla %0,4), bir sonraki dengelemede sıfırlanır.
+- **Mevduat vadesi bozulmaz varsayılır.** Dengeleme, ay başındaki vadeye birkaç gün kala veya vade içinde yapılabilir ve tahakkuk etmiş faiz korunmuş sayılır. Gerçekte vade bozulursa faiz kaybedilir.
+- **KKM ve benzeri ürünler modellenmemiştir.** Aralık 2021 sonrasında yaygınlaşan kur korumalı mevduat yerine standart TL mevduat faizi kullanılır.

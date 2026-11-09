@@ -61,6 +61,27 @@ ISLEM_MALIYETLERI = {
 # Maliyet duyarlılık testi: 1 = normal maliyet, 2 = tüm maliyetlerin iki katı
 MALIYET_CARPANLARI = [1, 2]
 
+# TL mevduat varlığının kodu ve faiz gelirinden kesilen stopaj oranı (0.15 = %15).
+# Gerçekte stopaj tarih içinde değişmiştir; tek oran kullanmak bir basitleştirmedir.
+MEVDUAT_KODU = "tl_mevduat"
+MEVDUAT_STOPAJ_ORANI = 0.15
+
+# Portföy backtest'indeki tek yön maliyetler. Mevduat yalnızca portföyde kullanıldığı
+# için Faz 3 backtest'ine (ISLEM_MALIYETLERI) girmez.
+PORTFOY_MALIYETLERI = {**ISLEM_MALIYETLERI, MEVDUAT_KODU: 0.0}
+
+# TCMB EVDS API ayarları. Anahtar kodda tutulmaz, .env dosyasından okunur.
+EVDS_ADRESI = "https://evds3.tcmb.gov.tr/igmevdsms-dis/"
+EVDS_BASLANGIC = "2002-01-01"
+EVDS_PENCERE_YIL = 5  # API tek istekte en fazla 1000 satır döndürdüğü için veri parça parça çekilir
+EVDS_SATIR_SINIRI = 1000
+
+# ad: dosya adı, kod: EVDS seri kodu, aciklama: tablolarda görünen ad
+EVDS_SERILERI = [
+    {"ad": "tufe", "kod": "TP.TUKFIY2025.GENEL", "aciklama": "TÜFE genel endeks (2025=100), aylık"},
+    {"ad": "mevduat_faizi", "kod": "TP.TRY.MT02", "aciklama": "TL mevduat, 3 aya kadar vadeli, akım, ağırlıklı ortalama %, haftalık"},
+]
+
 # Portföy backtest'indeki sabit ağırlıklar (toplamları 1 olmalı).
 PORTFOYLER = {
     "P0": {"ad": "%100 dolar", "agirliklar": {"dolar": 1.0}},
@@ -72,6 +93,13 @@ PORTFOYLER = {
         "agirliklar": {"gram_altin": 0.2, "gram_gumus": 0.2, "bist100": 0.2, "sp500": 0.2, "dolar": 0.2},
     },
     "P5": {"ad": "P2'nin %90'ı + %10 Bitcoin", "agirliklar": {"gram_altin": 0.45, "sp500": 0.45, "bitcoin": 0.10}},
+    "P6": {"ad": "%100 TL mevduat (kıyaslama)", "agirliklar": {"tl_mevduat": 1.0}},
+    "P7": {"ad": "%40 gram altın, %40 S&P 500, %20 TL mevduat", "agirliklar": {"gram_altin": 0.4, "sp500": 0.4, "tl_mevduat": 0.2}},
+    "P8": {"ad": "1/3 gram altın, 1/3 S&P 500, 1/3 TL mevduat", "agirliklar": {"gram_altin": 1 / 3, "sp500": 1 / 3, "tl_mevduat": 1 / 3}},
+    "P9": {
+        "ad": "%25 gram altın, %25 S&P 500, %25 dolar, %25 TL mevduat",
+        "agirliklar": {"gram_altin": 0.25, "sp500": 0.25, "dolar": 0.25, "tl_mevduat": 0.25},
+    },
 }
 
 # CSV dosyalarının kaydedileceği klasörler
@@ -80,6 +108,7 @@ TL_KLASORU = "data/tl"
 GOSTERGE_KLASORU = "data/gostergeler"
 BACKTEST_KLASORU = "data/backtest"
 PORTFOY_KLASORU = "data/portfoy"
+EVDS_KLASORU = "data/evds"
 
 # PNG grafiklerin kaydedileceği klasörler
 GRAFIK_KLASORU = "grafikler"
@@ -101,6 +130,11 @@ def dosya_yolu(ticker):
 def tl_dosya_yolu(kod):
     """Verilen varlık kodunun TL serisi CSV dosyasının yolunu döndürür."""
     return f"{TL_KLASORU}/{kod}.csv"
+
+
+def evds_dosya_yolu(ad):
+    """Verilen EVDS serisinin CSV dosyasının yolunu döndürür."""
+    return f"{EVDS_KLASORU}/{ad}.csv"
 
 
 def gosterge_dosya_yolu(kod, taban):

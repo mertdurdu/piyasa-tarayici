@@ -20,7 +20,7 @@ KIYAS_RENK = "#333333"
 
 
 def grafik_ciz(portfoy):
-    """Portföyün yıllık dengelemeli filtreli ve filtresiz eğrilerini P0 ile çizer."""
+    """Portföyün yıllık dengelemeli eğrilerini (filtreli versiyonu varsa onu da) P0 ile çizer."""
     calisma = "btc" if "bitcoin" in PORTFOYLER[portfoy]["agirliklar"] else "2006"
     egriler = pd.read_csv(egri_dosyasi(calisma), index_col="Date", parse_dates=True)
 
@@ -29,6 +29,7 @@ def grafik_ciz(portfoy):
         (f"{portfoy}|trend|yillik", f"{portfoy} trend filtreli", FILTRELI_RENK, "-", 1.5),
         ("P0|yok|yillik", "P0 (%100 dolar)", KIYAS_RENK, "--", 1.3),
     ]
+    cizgiler = [cizgi for cizgi in cizgiler if cizgi[0] in egriler.columns]
 
     fig, (ust, alt) = plt.subplots(2, 1, figsize=(11, 7.5), sharex=True, height_ratios=[3, 1.4])
     for sutun, etiket, renk, stil, kalinlik in cizgiler:
