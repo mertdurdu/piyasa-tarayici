@@ -70,6 +70,10 @@ MEVDUAT_STOPAJ_ORANI = 0.15
 # için Faz 3 backtest'ine (ISLEM_MALIYETLERI) girmez.
 PORTFOY_MALIYETLERI = {**ISLEM_MALIYETLERI, MEVDUAT_KODU: 0.0}
 
+# Bir ayın TÜFE'sinin izleyen ayın kaçıncı günü yayımlanmış sayılacağı (reel düşüş hesabı).
+# EVDS yayın tarihini vermez; TÜİK genelde ayın ilk günlerinde yayımladığı için temkinli bir gün seçildi.
+TUFE_YAYIN_GUNU = 5
+
 # TCMB EVDS API ayarları. Anahtar kodda tutulmaz, .env dosyasından okunur.
 EVDS_ADRESI = "https://evds3.tcmb.gov.tr/igmevdsms-dis/"
 EVDS_BASLANGIC = "2002-01-01"

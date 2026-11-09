@@ -25,7 +25,7 @@ Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döv
 | `evds_cek.py` | TCMB EVDS'den TÜFE ve mevduat faizini indirip `data/evds/` klasörüne kaydeder |
 | `tl_mevduat.py` | Aylık yenilenen TL mevduatın günlük endeksini üretip `data/tl/tl_mevduat.csv` dosyasına kaydeder |
 | `portfoy_backtest.py` | Sabit ağırlıklı portföyleri çalıştırır; nominal ve reel sonuçları `data/portfoy/` klasörüne kaydeder |
-| `portfoy_ozet.py` | Nominal/reel ana tabloları, yıl yıl getirileri ve Aralık 2021 testini yazdırır |
+| `portfoy_ozet.py` | Nominal/reel ana tabloları, yıl yıl getirileri, Aralık 2021 testini, reel düşüş ve son dönem tablolarını yazdırır |
 | `portfoy_grafik.py` | Portföy büyüme ve düşüş grafiklerini `grafikler/portfoy/` klasörüne kaydeder |
 | `portfoy_dogrulama.py` | Dengeleme işlemlerini elle hesaplayıp motorla karşılaştırır, geleceğe bakma testi yapar |
 | `mevduat_dogrulama.py` | Bir ayın mevduat getirisini ve reel CAGR'yi elle hesaplar, mevduat için geleceğe bakma testi yapar |
@@ -226,6 +226,14 @@ Seri kodları EVDS'nin kendi veri grubu ve seri listesinden alınmıştır.
 - **Tarih eşleştirme:** TÜFE aylık olduğundan her tarih en yakın ay sonunun endeksiyle eşleştirilir. 2006-01-03 başlangıcı Aralık 2005, Kasım 2026 başı Ekim 2026 endeksini kullanır. Tam yıllarda yıllık değişim Aralık/Aralık enflasyonudur; 2026 gibi yarım yıllarda eğrinin kapsadığı dönemdir.
 - **Sonuç dosyaları:** `sonuclar.csv` dosyasına `reel_cagr_yuzde`, `yillik_enflasyon_yuzde` ve en kötü reel yıl sütunları, `yillik_getiriler.csv` dosyasına `tufe_yuzde` ve `reel_getiri_yuzde` eklendi.
 - **Resmi TÜFE kullanılmıştır.** Farklı kurumların enflasyon ölçümleri farklı sonuç verebilir; daha yüksek bir enflasyon ölçüsü tüm reel getirileri düşürür.
+
+### Reel düşüş ve son dönem tabloları
+
+- **Reel düşüş:** Günlük TL eğrisi, o güne kadar yayımlanmış son TÜFE değerine bölünür ve en büyük düşüş bu reel eğri üzerinden hesaplanır. Tablo P0-P9 için yıllık dengeleme ve filtresiz tam dönemdir; P5 Bitcoin döneminden başlar.
+- **Yayın günü varsayımı:** EVDS yayın tarihini vermediği için bir ayın endeksi izleyen ayın 5. günü yayımlanmış sayılır (`config.py` içinde `TUFE_YAYIN_GUNU`). Yayın gününü 3 veya 10 yapmak düşüşleri en fazla 1,6 puan değiştirir (P1, 10. gün); diğer portföylerde değişim 0,3 puanın altındadır.
+- **Reel CAGR ile farkı:** Reel CAGR ve yıllık reel getiriler, dönem sınırlarını en yakın ay sonuna eşleştirir. Reel düşüş ise yayın gecikmesini kullanır, çünkü her gün yalnızca o gün bilinen TÜFE ile hesaplanır.
+- **Yorum:** Reel düşüşler çoğunlukla Aralık 2021'deki kısa süreli kur zirvesinden başlar, bu yüzden tepe değeri o haftanın aşırı fiyatlarını içerir. Ayrıca TÜFE aylık basamaklarla değiştiği için reel eğri yayın günlerinde sıçrar.
+- **Son dönem:** 2023-2026 (kısmi) için P0, P1, P2, P6, P7 ve P8'in nominal ve reel getirisi, TÜFE değişimi ve mevduat faizinin yıllık ortalaması gösterilir. Faiz ortalaması haftalık serinin brüt, yıllık bileşik, stopaj öncesi değeridir; portföyün gerçekleşen getirisi stopaj ve açılış faizi gecikmesi nedeniyle bundan farklıdır.
 
 `mevduat_dogrulama.py`, Mart 2024 mevduat getirisini ham faizden, P7'nin reel CAGR'sini ham TÜFE'den elle hesaplar ve mevduat endeksi için geleceğe bakma testi yapar. Portföy düzeyindeki geleceğe bakma testi P6-P9 için `portfoy_dogrulama.py` içindedir.
 
