@@ -33,6 +33,8 @@ ADIMLAR = [
     "portfoy_grafik.py",
     "portfoy_dogrulama.py",
     "mevduat_dogrulama.py",
+    "arac_maliyet.py",
+    "arac_dogrulama.py",
 ]
 
 # --indirmeden seçeneğinde atlanan adımlar
@@ -42,7 +44,7 @@ INDIRME_ADIMLARI = {"veri_cek.py", "evds_cek.py"}
 SON_INDIRME_ADIMI = "evds_cek.py"
 
 # Yalnızca ekrana tablo yazan adımlar
-EKRAN_RAPORLARI = ["veri_kontrol.py", "tl_kontrol.py", "gosterge_ozet.py", "backtest_ozet.py", "portfoy_ozet.py"]
+EKRAN_RAPORLARI = ["veri_kontrol.py", "tl_kontrol.py", "gosterge_ozet.py", "backtest_ozet.py", "portfoy_ozet.py", "arac_maliyet.py"]
 
 # Üretilen dosyaların arandığı klasörler
 CIKTI_KLASORLERI = ["data", "grafikler"]

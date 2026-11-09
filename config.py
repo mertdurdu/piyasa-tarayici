@@ -110,6 +110,25 @@ PORTFOYLER = {
     },
 }
 
+# Faz 4: P10'un gerçek araç maliyet testi (arac_maliyet.py). Bu değerler yalnızca
+# yeni testte kullanılır, mevcut portföy sonuçlarını değiştirmez. Oranlar: 0.01 = %1.
+ARAC_MEVDUAT_STOPAJ = 0.175  # 6 aya kadar vade, Karar 10041
+ARAC_FON_STOPAJ = 0.175  # hisse yoğun olmayan fonlar, Karar 10041 ve 11107
+ARAC_BIST_FON_UCRETLERI = [0.005, 0.015, 0.025]  # hisse yoğun endeks fonu, stopaj %0
+ARAC_ALTIN_MAKAS = 0.015  # banka altın hesabı alış-satış farkı toplamı; VARSAYIM, her yöne yarısı
+ARAC_ALTIN_BSMV = 0.002  # altın hesabı alımında binde 2 BSMV
+ARAC_ALTIN_FON_UCRETLERI = [0.01, 0.02]
+ARAC_YABANCI_FON_UCRETLERI = [0.015, 0.025]
+ARAC_ETF_YILLIK_UCRET = 0.001
+ARAC_ETF_SAKLAMA = 0.0006  # yıllık; Garanti BBVA Yatırım tarifesi (onbinde 6)
+ARAC_ETF_KOMISYON = 0.003  # tek yön; Garanti BBVA Yatırım tarifesi (binde 3)
+ARAC_ETF_DOVIZ_CEVIRME = 0.005  # tek yön; Garanti BBVA Yatırım tarifesi (binde 5)
+ARAC_ETF_KAZANC_VERGISI = 0.15  # beyan edilen değer artışı; en düşük tarife dilimi, gerçek oran kişiye bağlı
+ARAC_ETF_ENDEKSLEME = True  # %10 ve üzeri endeks artışında maliyet endekslenir (Yİ-ÜFE yerine TÜFE kullanılır)
+ARAC_ENDEKSLEME_ESIGI = 0.10
+ARAC_ABD_TEMETTU_STOPAJI = 0.20  # IRS Tablo 1, Türkiye portföy temettüsü
+ARAC_SP500_TEMETTU_VERIMI = 0.015  # yıllık; VARSAYIM, izin verilen kaynaktan temettü serisi alınamadı
+
 # CSV dosyalarının kaydedileceği klasörler
 VERI_KLASORU = "data"
 TL_KLASORU = "data/tl"
@@ -117,6 +136,7 @@ GOSTERGE_KLASORU = "data/gostergeler"
 BACKTEST_KLASORU = "data/backtest"
 PORTFOY_KLASORU = "data/portfoy"
 EVDS_KLASORU = "data/evds"
+ARAC_KLASORU = "data/araclar"
 
 # PNG grafiklerin kaydedileceği klasörler
 GRAFIK_KLASORU = "grafikler"

@@ -30,6 +30,8 @@ Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döv
 | `portfoy_grafik.py` | Portföy büyüme ve düşüş grafiklerini `grafikler/portfoy/` klasörüne kaydeder |
 | `portfoy_dogrulama.py` | Dengeleme işlemlerini elle hesaplayıp motorla karşılaştırır, geleceğe bakma testi yapar |
 | `mevduat_dogrulama.py` | Bir ayın mevduat getirisini ve reel CAGR'yi elle hesaplar, mevduat için geleceğe bakma testi yapar |
+| `arac_maliyet.py` | P10'u gerçek araç maliyet ve vergi varsayımlarıyla çalıştırır; sonuçları `data/araclar/` klasörüne kaydeder |
+| `arac_dogrulama.py` | Yeni motorun eski P10'u birebir ürettiğini, FIFO ve endeksleme hesabını, geleceğe bakmayı test eder |
 
 ## Kurulum
 
@@ -86,6 +88,8 @@ python portfoy_ozet.py
 python portfoy_grafik.py
 python portfoy_dogrulama.py
 python mevduat_dogrulama.py
+python arac_maliyet.py
+python arac_dogrulama.py
 ```
 
 `veri_cek.py` her çalıştığında sembollerin tüm geçmişini yeniden indirir ve eski CSV'lerin üzerine yazar.
@@ -277,6 +281,46 @@ Notlar:
 
 - P10, bu üç portföy içinde reel getirisi en düşük olandır (yıllık +%5,7; P4 +%7,4; P7 +%7,9).
 - P10 tanımlanırken P0-P9'un sonuçları biliniyordu. Bu yüzden P10'un sonucu tamamen bağımsız bir sınama sayılmaz.
+
+## Gerçek araçlar
+
+P10 endekslerle test edildi; bu bölüm aynı portföyü gerçek araç maliyetleri ve vergilerle yeniden çalıştırır. **Gerçek fon fiyatı kullanılmaz:** fon geçmişini kurallara uygun otomatik çekecek bir kaynak bulunamadı. Bu bir öneri değil, karşılaştırmadır. Ayrıntılı rapor `raporlar/faz4_araclar.md` dosyasındadır (yerel).
+
+### Doğrulanan vergi kuralları
+
+| Konu | Kural | Kaynak |
+|---|---|---|
+| Altın, yabancı hisse, para piyasası fonları | %17,5 (9.7.2025 ve sonrası alımlar) | [Karar 10041](https://www.resmigazete.gov.tr/eskiler/2025/07/20250709-6.pdf), [Karar 11107](https://www.resmigazete.gov.tr/eskiler/2026/03/20260327-5.pdf) |
+| Hisse senedi yoğun fonlar (TEFAS dışı serbest fonlar hariç) | %0 | Karar 11107 |
+| TL mevduat, vadesiz ve 6 aya kadar | %17,5 | Karar 10041 m.2-3 |
+| ABD temettüsü, Türkiye'de oturan portföy yatırımcısı | %20 | [IRS Tablo 1](https://www.irs.gov/pub/irs-lbi/tax-treaty-table-1.pdf) (Mayıs 2023 sürümü) |
+| Yurt dışı borsa alım-satım kazancı | Değer artışı kazancı, yıllık beyanname. Maliyet Yİ-ÜFE ile endekslenir (artış %10 ve üzeriyse, satış ayı hariç) | [GİB Diğer Kazanç Rehberi 2026](https://intvrg.gib.gov.tr/hazirbeyan/assets/pdf/DUYURU_UNIVERSAL_2026_Diger_Kazanc_ve_Iratlar_2026.pdf) s.7-8, 16 |
+| BES devlet katkısı | %20 (1.1.2026'dan) | [Karar 10811](https://www.resmigazete.gov.tr/eskiler/2026/01/20260107-1.pdf) |
+| BES hak kazanma | 3 yıl %15, 6 yıl %35, 10 yıl %60; emeklilik, vefat ve malullükte tamamı | [4632 sayılı Kanun ek m.1](https://www.mevzuat.gov.tr/mevzuatmetin/1.5.4632.pdf) |
+
+Doğrulanamayanlar: banka altın hesabında vergi yokluğu ve binde 2 BSMV ikincil kaynaklıdır, katılım hesabının vade ayrımı ve BES'ten çıkış stopajının güncel oranı resmî metinden teyit edilmedi. Fon stopajı alım tarihine bağlıdır; test bugünkü oranları tüm geçmişe uygular.
+
+### Yöntem
+
+- **Motor:** `arac_maliyet.py` zamanlama kurallarında `portfoy_backtest.py` ile aynıdır, yıllık dengeleme ve filtresizdir. Mevcut sonuçlar değişmez. Maliyet ve vergi kapalıyken 5.434 günlük eski P10 eğrisini sıfır farkla üretir.
+- **Ücretler:** Yıllık ücret fiyat serisine gün sayısıyla bileşik işlenir.
+- **Vergi:** Gerçekleşen kazanç üzerinden, ilk giren ilk çıkar sırasıyla, dengeleme satışlarında ve dönem sonunda alınır. Dönem sonunda her varlık satılmış sayılır; CAGR bu net değerden, en büyük düşüş vergisiz günlük eğriden hesaplanır.
+- **Parametreler:** `config.py` içindeki `ARAC_` sabitleridir.
+- **Komisyonlar:** ETF komisyon, kur çevirme ve saklama oranları [Garanti BBVA Yatırım tarifesindendir](https://www.garantibbvayatirim.com.tr/urunlerimiz/ucret-ve-komisyonlar).
+
+### Sonuç
+
+Mevcut endeksli P10: nominal %25,66, reel %5,73, en büyük düşüş −%22,90. 27 senaryo kombinasyonu nominal %22,50 ile %25,28, reel %3,07 ile %5,41 arasındadır; en büyük düşüş −%22,85 ile −%22,98 arasında kalır.
+
+En çok etkileyen varsayımlar (referans kombinasyon banka altın hesabı, ETF ve %1,5 BIST fonu; nominal CAGR aralığı): altın aracı 1,22 puan, ETF kazanç vergisi oranı (%0-%40) 1,20 puan, S&P 500 aracı 0,90 puan, BIST 100 fon ücreti 0,62 puan.
+
+### Bu testin sınırları
+
+- **Temettü varsayımı:** İzin verilen bir kaynaktan temettü serisi alınamadığı için S&P 500 temettü verimi yıllık %1,5 varsayılır (`ARAC_SP500_TEMETTU_VERIMI`) ve %20 ABD stopajıyla hem ETF hem fon senaryolarına eklenir. Mevcut P10'da temettü yoktur, bu yüzden "fark" sütunu temettüyü de içerir: temettü bu farkı yaklaşık 0,34 puan iyileştirir.
+- **BIST 100 temettüsü yoktur:** Seri fiyat endeksidir, BIST senaryoları bu yönden temkinlidir.
+- **ETF kazanç vergisi kişiye bağlıdır:** Varsayılan %15 en düşük tarife dilimidir ve ETF'yi kolaylaştırır. Endekslemede Yİ-ÜFE yerine TÜFE kullanılır; yurt dışı temettünün Türkiye'deki beyanı modellenmemiştir.
+- **S&P 500 fonu tam karşılık değildir:** İzin verilen kaynaklarda karşılaştırma ölçütü S&P 500 olan bir TEFAS yatırım fonu doğrulanamadı. Fon senaryosu endeksi ücret kadar geriden izlediğini varsayar.
+- **Takip farkı ve valör modellenmemiştir,** altın makası varsayımdır.
 
 ## Bilinen sınırlamalar
 
