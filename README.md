@@ -242,6 +242,16 @@ P10'un mantığı yarısı döviz bazlı (altın, S&P 500), yarısı TL bazlı (
 
 `mevduat_dogrulama.py`, Mart 2024 mevduat getirisini ham faizden, P7'nin reel CAGR'sini ham TÜFE'den elle hesaplar ve mevduat endeksi için geleceğe bakma testi yapar. Portföy düzeyindeki geleceğe bakma testi P6-P10 için `portfoy_dogrulama.py` içindedir.
 
+## Karar
+
+Hedef portföy **P10**: %25 gram altın, %25 S&P 500, %25 BIST 100, %25 TL mevduat; yıllık dengeleme, filtresiz.
+
+Gerekçe:
+
+- P4, P7 ve P10 karşılaştırmasında nominal en büyük düşüşü en düşük (−%22,9) ve dalgalanması en az (yıllık %11,5) olan portföydür.
+- Yarısı döviz bazlı (altın, S&P 500), yarısı TL bazlı (BIST 100, mevduat) ilkesiyle testten önce tanımlandı.
+- P7, 2022'de reel −%24,6 ile en kırılgan çıktı.
+
 ## Bilinen sınırlamalar
 
 - **S&P 500 ve BIST 100 serileri fiyat endeksidir, temettüler dahil değildir.** Bu nedenle AL_TUT getirisi olduğundan düşük, piyasa dışında geçen süre ise olduğundan avantajlı görünür.
