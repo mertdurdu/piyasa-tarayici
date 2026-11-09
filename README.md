@@ -2,7 +2,7 @@
 
 Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döviz, metal, endeks, kripto) günlük verisini toplayan proje. İleride tüm varlıklar TL bazında trend, momentum ve volatilite açısından analiz edilecek ve kurala dayalı al/sat sinyalleri test edilecek.
 
-**Şu anki aşama (Faz 3):** Veri çekme, veri kalitesi kontrolü, TL dönüşümü, göstergeler ve sabit kurallı backtest hazır. Ham fiyatlar `data/`, TL serileri `data/tl/`, göstergeler `data/gostergeler/`, backtest sonuçları `data/backtest/` klasöründe.
+**Şu anki aşama (Faz 3b):** Veri çekme, veri kalitesi kontrolü, TL dönüşümü, göstergeler, sabit kurallı backtest ve sabit ağırlıklı portföy backtest'i hazır. Ham fiyatlar `data/`, TL serileri `data/tl/`, göstergeler `data/gostergeler/`, backtest sonuçları `data/backtest/`, portföy sonuçları `data/portfoy/` klasöründe.
 
 ## Dosyalar
 
@@ -22,6 +22,10 @@ Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döv
 | `backtest_ozet.py` | Ana sonuç tablosunu yazdırır (TL, tam dönem, aylık kontrol) |
 | `backtest_grafik.py` | Büyüme ve düşüş grafiklerini `grafikler/backtest/` klasörüne kaydeder |
 | `backtest_dogrulama.py` | Backtest'i bağımsız işlem-işlem simülatörüyle yeniden kurar ve geleceğe bakma olmadığını test eder |
+| `portfoy_backtest.py` | Sabit ağırlıklı portföyleri çalıştırır; sonuçları `data/portfoy/` klasörüne kaydeder |
+| `portfoy_ozet.py` | Ana portföy tablosunu ve yıl yıl getirileri yazdırır |
+| `portfoy_grafik.py` | Portföy büyüme ve düşüş grafiklerini `grafikler/portfoy/` klasörüne kaydeder |
+| `portfoy_dogrulama.py` | Dengeleme işlemlerini elle hesaplayıp motorla karşılaştırır, geleceğe bakma testi yapar |
 
 ## Kurulum
 
@@ -49,6 +53,10 @@ python backtest.py
 python backtest_ozet.py
 python backtest_grafik.py
 python backtest_dogrulama.py
+python portfoy_backtest.py
+python portfoy_ozet.py
+python portfoy_grafik.py
+python portfoy_dogrulama.py
 ```
 
 `veri_cek.py` her çalıştığında sembollerin tüm geçmişini yeniden indirir ve eski CSV'lerin üzerine yazar.
@@ -148,6 +156,34 @@ Her kural TL ve USD sinyal tabanıyla, günlük, haftalık ve aylık kontrolle �
 - **Yıllık volatilite:** Eğrinin günlük log getirilerinin standart sapması, varlığın yıllık gözlem sayısıyla yıllıklaştırılır. Getiri/volatilite oranı CAGR bölü bu değerdir.
 - **En kötü takvim yılı:** Yıl tam değilse `en_kotu_yil_kismi` True olur.
 
+## Portföy backtest'i
+
+Ağırlıklar sabittir, optimizasyon yapılmaz; tüm hesaplar TL cinsindendir. Portföyler `config.py` içindeki `PORTFOYLER` ile tanımlıdır.
+
+| Portföy | İçerik |
+|---|---|
+| P0 | %100 dolar (kıyaslama) |
+| P1 | %100 gram altın |
+| P2 | %50 gram altın, %50 S&P 500 |
+| P3 | %40 gram altın, %40 S&P 500, %20 dolar |
+| P4 | %20'şer: gram altın, gram gümüş, BIST 100, S&P 500, dolar |
+| P5 | P2'nin %90'ı + %10 Bitcoin |
+
+Her portföy üç dengelemeyle (yok, yıllık, çeyreklik) ve filtreli/filtresiz çalıştırılır. Tüm kombinasyonlar `data/portfoy/sonuclar.csv`, yıl yıl getiriler `data/portfoy/yillik_getiriler.csv` dosyasındadır.
+
+### Kurallar
+
+- **Kovalar:** Dolar dışındaki her varlık kendi kovasında tutulur. Kova ya varlıkta ya dolardadır. Dolar payı ve aktarımların nakit akışı kasada durur.
+- **Trend filtresi:** Her varlığın kovası, Faz 3'teki TREND kuralına göre (USD sinyali, aylık kontrol, ertesi gün işlem, kur gecikmesi istisnası) trend altındayken dolara geçer, trende dönünce geri alınır. Filtre tüm varlıklara aynı uygulanır. Filtre dışı hâlde kova hep varlıktadır.
+- **Değerleme:** Portföy her gün her varlığın son bilinen TL değeriyle hesaplanır. Takvim tüm varlıkların birleşimidir; Bitcoin takvimi yalnızca P5'te kullanılır, bu yüzden P5 7 gün, diğerleri hafta içi takvimindedir (yıllık gözlem 365 ve 261).
+- **Dengeleme:** Karar, yılın veya çeyreğin son portföy gününün değerleriyle alınır. Hedef tutar `ağırlık × (toplam değer − tahmini maliyet)` olur, böylece işlem maliyeti de karşılanır. Her varlığın emri, kararın ardından kendi bir sonraki işlem gününde (ve karar gününün kuru oluştuktan sonra) kapanıştan uygulanır. Kovası dolardaki varlıkta aktarım dolar olarak yapılır, maliyet oluşmaz.
+- **Aynı gün filtre ve dengeleme:** Önce filtre çıkışı, sonra aktarım, en son filtre girişi yapılır; aynı varlık o gün bir işlem sayılır.
+- **Başlangıç ve maliyet:** Para dolarda başlar, her kova ilk işlem gününde varlığa geçer ve giriş maliyeti öder. Maliyetler Faz 3 oranlarıdır, dolar kovasında maliyet yoktur. Dönem sonunda satış yapılmış sayılmaz.
+- **Dönemler:** Tam dönem 2006-01-03'te başlar. P5 için Bitcoin dönemi 2015-09-17'de başlar; karşılaştırma için tüm portföyler bu tarihten ayrıca çalıştırılır (`calisma` sütunu "btc"). Alt dönemler kesintisiz çalışmanın dilimleridir.
+
+`portfoy_dogrulama.py`, ilk dengelemeleri ham verilerden elle hesaplar, dengelemesiz portföyleri Faz 3 kova eğrilerinin ağırlıklı toplamıyla karşılaştırır ve geleceğe bakma testleri yapar.
+
 ## Bilinen sınırlamalar
 
 - **S&P 500 ve BIST 100 serileri fiyat endeksidir, temettüler dahil değildir.** Bu nedenle AL_TUT getirisi olduğundan düşük, piyasa dışında geçen süre ise olduğundan avantajlı görünür.
+- **Portföy kasası kısa süreli negatife düşebilir.** Bir varlığın alımı başka bir varlığın satışından önceki güne denk gelirse kasa geçici olarak negatif olur; ölçülen en düşük değer P5'te tek gün için portföyün %8'idir, P5 dışında %1,8'dir. Dengeleme bacakları farklı günlerin kuruyla çevrildiğinde de küçük bir artık kalır (P5'te en fazla %0,4), bir sonraki dengelemede sıfırlanır.

@@ -61,16 +61,31 @@ ISLEM_MALIYETLERI = {
 # Maliyet duyarlılık testi: 1 = normal maliyet, 2 = tüm maliyetlerin iki katı
 MALIYET_CARPANLARI = [1, 2]
 
+# Portföy backtest'indeki sabit ağırlıklar (toplamları 1 olmalı).
+PORTFOYLER = {
+    "P0": {"ad": "%100 dolar", "agirliklar": {"dolar": 1.0}},
+    "P1": {"ad": "%100 gram altın", "agirliklar": {"gram_altin": 1.0}},
+    "P2": {"ad": "%50 gram altın, %50 S&P 500", "agirliklar": {"gram_altin": 0.5, "sp500": 0.5}},
+    "P3": {"ad": "%40 gram altın, %40 S&P 500, %20 dolar", "agirliklar": {"gram_altin": 0.4, "sp500": 0.4, "dolar": 0.2}},
+    "P4": {
+        "ad": "Eşit ağırlık: altın, gümüş, BIST 100, S&P 500, dolar",
+        "agirliklar": {"gram_altin": 0.2, "gram_gumus": 0.2, "bist100": 0.2, "sp500": 0.2, "dolar": 0.2},
+    },
+    "P5": {"ad": "P2'nin %90'ı + %10 Bitcoin", "agirliklar": {"gram_altin": 0.45, "sp500": 0.45, "bitcoin": 0.10}},
+}
+
 # CSV dosyalarının kaydedileceği klasörler
 VERI_KLASORU = "data"
 TL_KLASORU = "data/tl"
 GOSTERGE_KLASORU = "data/gostergeler"
 BACKTEST_KLASORU = "data/backtest"
+PORTFOY_KLASORU = "data/portfoy"
 
 # PNG grafiklerin kaydedileceği klasörler
 GRAFIK_KLASORU = "grafikler"
 GOSTERGE_GRAFIK_KLASORU = "grafikler/gostergeler"
 BACKTEST_GRAFIK_KLASORU = "grafikler/backtest"
+PORTFOY_GRAFIK_KLASORU = "grafikler/portfoy"
 
 
 def dosya_yolu(ticker):
