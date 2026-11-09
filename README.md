@@ -2,7 +2,7 @@
 
 Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döviz, metal, endeks, kripto) günlük verisini toplayan proje. İleride tüm varlıklar TL bazında trend, momentum ve volatilite açısından analiz edilecek ve kurala dayalı al/sat sinyalleri test edilecek.
 
-**Şu anki aşama (Faz 2b):** Veri çekme, veri kalitesi kontrolü, TL dönüşümü ve trend, momentum, volatilite göstergeleri hazır. Ham fiyatlar `data/`, TL serileri `data/tl/`, göstergeler `data/gostergeler/` klasöründe. Al/sat sinyalleri ve backtest Faz 3'te eklenecek.
+**Şu anki aşama (Faz 3):** Veri çekme, veri kalitesi kontrolü, TL dönüşümü, göstergeler ve sabit kurallı backtest hazır. Ham fiyatlar `data/`, TL serileri `data/tl/`, göstergeler `data/gostergeler/`, backtest sonuçları `data/backtest/` klasöründe.
 
 ## Dosyalar
 
@@ -18,6 +18,10 @@ Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döv
 | `gosterge_ozet.py` | Son kapanmış günün özet tablosunu yazdırır |
 | `gosterge_grafik.py` | İki panelli gösterge grafiklerini `grafikler/gostergeler/` klasörüne kaydeder |
 | `gosterge_dogrulama.py` | Göstergeleri bağımsız yöntemle yeniden hesaplar ve geleceğe bakma olmadığını test eder |
+| `backtest.py` | Kuralları çalıştırır; sonuçları ve büyüme eğrilerini `data/backtest/` klasörüne kaydeder |
+| `backtest_ozet.py` | Ana sonuç tablosunu yazdırır (TL, tam dönem, aylık kontrol) |
+| `backtest_grafik.py` | Büyüme ve düşüş grafiklerini `grafikler/backtest/` klasörüne kaydeder |
+| `backtest_dogrulama.py` | Backtest'i bağımsız işlem-işlem simülatörüyle yeniden kurar ve geleceğe bakma olmadığını test eder |
 
 ## Kurulum
 
@@ -41,6 +45,10 @@ python gostergeler.py
 python gosterge_ozet.py
 python gosterge_grafik.py
 python gosterge_dogrulama.py
+python backtest.py
+python backtest_ozet.py
+python backtest_grafik.py
+python backtest_dogrulama.py
 ```
 
 `veri_cek.py` her çalıştığında sembollerin tüm geçmişini yeniden indirir ve eski CSV'lerin üzerine yazar.
@@ -109,3 +117,37 @@ Volatilite, High-Low yerine kapanış getirilerinden hesaplanır. Böylece altı
 **Yıllık gözlem sayısı** `config.py`'de varlık başına sabittir: Dolar ve Euro 260, altın, gümüş ve S&P 500 252, BIST 100 250, kripto 365. Bu değerler verideki gerçek yıllık satır sayısına karşılık gelir. Çalışma anında veriden hesaplanmaz, çünkü o zaman seri uzadıkça geçmiş günlerin volatilitesi de değişirdi.
 
 `gosterge_dogrulama.py`, ortalama, volatilite ve yüzdelik sırayı pandas `rolling` kullanmadan yeniden hesaplar. Ayrıca tüm serilerde son 30 gün silindiğinde, seri ortadan kesildiğinde ve gelecek fiyatlar bozulduğunda önceki değerlerin hiç değişmediğini test eder.
+
+## Backtest
+
+Parametreler sabittir, optimizasyon yapılmaz. Varlıklar: gram altın, gram gümüş, BIST 100, S&P 500, Bitcoin, Ethereum. Piyasa dışı varlık dolardır.
+
+| Kural | Varlıkta kalma koşulu |
+|---|---|
+| AL_TUT | Her zaman (kıyaslama) |
+| TREND | Kapanış 280 günlük ortalamanın üstünde |
+| MOMENTUM | 12 aylık momentum pozitif |
+| TREND_MOMENTUM | İkisi birden |
+| SADECE_DOLAR | Hiçbir zaman (kıyaslama) |
+
+Her kural TL ve USD sinyal tabanıyla, günlük, haftalık ve aylık kontrolle çalıştırılır; işlem her durumda varlık ile dolar arasındadır. Tüm kombinasyonlar `data/backtest/sonuclar.csv` dosyasındadır (`maliyet_carpani` 1 normal, 2 iki kat maliyet). AL_TUT ve SADECE_DOLAR sinyal kullanmadığı için tek satırdır (`sinyal_tabani` ve `siklik` "-"). Maliyetler `config.py` içindeki `ISLEM_MALIYETLERI` ile değiştirilebilir.
+
+### Varsayımlar
+
+- **Dolarda beklerken getiri sıfırdır.** Dolar faizi yok sayılır. Bu, dolarda geçirilen süreyi gerçekte olabileceğinden kötü gösterir.
+- **İşlem zamanı:** Kontrol gününün kapanışındaki sinyal, varlığın bir sonraki işlem günü kapanışında uygulanır. Kontrol günü, varlığın kendi takvimindeki haftanın veya ayın son işlem günüdür.
+- **Kur gecikmesi istisnası:** Sinyal fiyatı kurdan geçiyorsa (TL sinyalleri ve BIST 100'ün USD sinyali), işlem o kurun oluştuğu ilk kapanıştan önce yapılamaz. Kriptonun Cuma ve Cumartesi TL fiyatları Pazartesi kurunu içerdiği için bu günlerin sinyali Pazartesi kapanışında uygulanır; aynı güne birden çok karar düşerse sonuncusu geçerlidir. Bu kural olmasaydı işlem, henüz oluşmamış kuru görmüş olurdu.
+- **Maliyet:** Her yön değişiminde pozisyon değerinin üzerinden tek yön maliyet düşülür. Dönem sonunda varlık satılmış sayılmaz.
+- **Başlangıç:** Para dolarda başlar, ilk pozisyon ilk geçerli günün sinyaliyle bir sonraki kapanışta alınır. Bu yüzden AL_TUT da bir giriş maliyeti öder.
+- **Ortak başlangıç tarihi:** Tüm kurallar, TL ve USD sinyallerinin hepsinin geçerli olduğu ilk günde başlar. Gerekli 12 aylık geçmiş nedeniyle bu tarih altın, gümüş, BIST ve S&P için 2006-01-03, Bitcoin için 2015-09-17, Ethereum için 2018-11-09'dur.
+- **Takvim ve kur:** Her varlık kendi işlem günlerinde çalışır. TL değeri, USD değeri çarpı `t`'den sonraki ilk USDTRY satırının `Open` değeridir.
+
+### Ölçüler
+
+- **Dönemler:** Tam dönem, 2005-2015 ve 2016-2026. Alt dönemler aynı kesintisiz çalışmanın dilimleridir, her dönem yeniden başlatılmaz; taban değer dönem öncesindeki son kapanıştır. Bir yıldan kısa dönemler için ölçü üretilmez, bu yüzden Bitcoin ve Ethereum'un 2005-2015 satırı yoktur.
+- **Yıllık volatilite:** Eğrinin günlük log getirilerinin standart sapması, varlığın yıllık gözlem sayısıyla yıllıklaştırılır. Getiri/volatilite oranı CAGR bölü bu değerdir.
+- **En kötü takvim yılı:** Yıl tam değilse `en_kotu_yil_kismi` True olur.
+
+## Bilinen sınırlamalar
+
+- **S&P 500 ve BIST 100 serileri fiyat endeksidir, temettüler dahil değildir.** Bu nedenle AL_TUT getirisi olduğundan düşük, piyasa dışında geçen süre ise olduğundan avantajlı görünür.

@@ -47,14 +47,30 @@ KUR_TICKER = "USDTRY=X"
 # TL serilerinin başladığı tarih (USDTRY verisi bu tarihte başlıyor)
 BASLANGIC_TARIHI = "2005-01-03"
 
+# Backtest'te işlem görecek varlıklar ve tek yön işlem maliyetleri (0.01 = %1,0).
+# Maliyet, her yön değişiminde (varlık->dolar veya dolar->varlık) bir kez uygulanır.
+ISLEM_MALIYETLERI = {
+    "gram_altin": 0.010,
+    "gram_gumus": 0.010,
+    "bist100": 0.005,
+    "sp500": 0.003,
+    "bitcoin": 0.005,
+    "ethereum": 0.005,
+}
+
+# Maliyet duyarlılık testi: 1 = normal maliyet, 2 = tüm maliyetlerin iki katı
+MALIYET_CARPANLARI = [1, 2]
+
 # CSV dosyalarının kaydedileceği klasörler
 VERI_KLASORU = "data"
 TL_KLASORU = "data/tl"
 GOSTERGE_KLASORU = "data/gostergeler"
+BACKTEST_KLASORU = "data/backtest"
 
 # PNG grafiklerin kaydedileceği klasörler
 GRAFIK_KLASORU = "grafikler"
 GOSTERGE_GRAFIK_KLASORU = "grafikler/gostergeler"
+BACKTEST_GRAFIK_KLASORU = "grafikler/backtest"
 
 
 def dosya_yolu(ticker):
