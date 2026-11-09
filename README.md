@@ -252,6 +252,11 @@ Gerekçe:
 - Yarısı döviz bazlı (altın, S&P 500), yarısı TL bazlı (BIST 100, mevduat) ilkesiyle testten önce tanımlandı.
 - P7, 2022'de reel −%24,6 ile en kırılgan çıktı.
 
+Notlar:
+
+- P10, bu üç portföy içinde reel getirisi en düşük olandır (yıllık +%5,7; P4 +%7,4; P7 +%7,9).
+- P10 tanımlanırken P0-P9'un sonuçları biliniyordu. Bu yüzden P10'un sonucu tamamen bağımsız bir sınama sayılmaz.
+
 ## Bilinen sınırlamalar
 
 - **S&P 500 ve BIST 100 serileri fiyat endeksidir, temettüler dahil değildir.** Bu nedenle AL_TUT getirisi olduğundan düşük, piyasa dışında geçen süre ise olduğundan avantajlı görünür.
