@@ -5,3 +5,4 @@ __pycache__/
 .env
 raporlar/
 config_yerel.py
+.claude/settings.local.json
