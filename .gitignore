@@ -4,3 +4,4 @@ grafikler/
 __pycache__/
 .env
 raporlar/
+config_yerel.py

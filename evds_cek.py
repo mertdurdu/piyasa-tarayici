@@ -29,12 +29,12 @@ def anahtar_oku():
     return anahtar
 
 
-def pencereler(baslangic, bitis):
+def pencereler(baslangic, bitis, yil=EVDS_PENCERE_YIL):
     """Tarih aralığını, API satır sınırına takılmayacak parçalara böler."""
     parcalar = []
     bas = pd.Timestamp(baslangic)
     while bas <= bitis:
-        son = min(bas + pd.DateOffset(years=EVDS_PENCERE_YIL) - pd.Timedelta(days=1), bitis)
+        son = min(bas + pd.DateOffset(years=yil) - pd.Timedelta(days=1), bitis)
         parcalar.append((bas, son))
         bas = son + pd.Timedelta(days=1)
     return parcalar
@@ -62,11 +62,14 @@ def tarih_coz(metin):
     return pd.to_datetime(metin, format=bicim)
 
 
-def seri_cek(seri_kodu, anahtar):
-    """Bir serinin tüm geçmişini çekip değeri boş olmayan satırları döndürür."""
+def seri_cek(seri_kodu, anahtar, pencere_yil=EVDS_PENCERE_YIL):
+    """Bir serinin tüm geçmişini çekip değeri boş olmayan satırları döndürür.
+
+    Günlük serilerde parça kısa tutulur (pencere_yil), yoksa satır sınırı aşılır.
+    """
     kolon = seri_kodu.replace(".", "_")
     tarihler, degerler = [], []
-    for bas, son in pencereler(EVDS_BASLANGIC, pd.Timestamp.now().normalize()):
+    for bas, son in pencereler(EVDS_BASLANGIC, pd.Timestamp.now().normalize(), pencere_yil):
         for satir in parca_cek(seri_kodu, bas, son, anahtar):
             if satir.get(kolon) is not None:
                 tarihler.append(tarih_coz(satir["Tarih"]))
@@ -80,15 +83,31 @@ def seri_cek(seri_kodu, anahtar):
     return seri[~seri.index.duplicated()]
 
 
+def secilen_seriler(adlar):
+    """Komut satırında ad verildiyse yalnızca o serileri, verilmediyse hepsini döndürür."""
+    if not adlar:
+        return EVDS_SERILERI
+    bilinmeyen = set(adlar) - {t["ad"] for t in EVDS_SERILERI}
+    if bilinmeyen:
+        print(f"[HATA] Bilinmeyen seri adı: {', '.join(sorted(bilinmeyen))}")
+        sys.exit(1)
+    return [t for t in EVDS_SERILERI if t["ad"] in adlar]
+
+
 def main():
-    """Tüm EVDS serilerini indirip data/evds/ klasörüne kaydeder."""
+    """EVDS serilerini indirip data/evds/ klasörüne kaydeder.
+
+    Örnek: `python evds_cek.py bist100_getiri` yalnızca o seriyi indirir; ad
+    verilmezse tüm seriler indirilir.
+    """
+    tanimlar = secilen_seriler(sys.argv[1:])
     anahtar = anahtar_oku()
     os.makedirs(EVDS_KLASORU, exist_ok=True)
 
     hata_sayisi = 0
-    for tanim in EVDS_SERILERI:
+    for tanim in tanimlar:
         try:
-            seri = seri_cek(tanim["kod"], anahtar)
+            seri = seri_cek(tanim["kod"], anahtar, tanim.get("pencere_yil", EVDS_PENCERE_YIL))
         except (requests.RequestException, RuntimeError, KeyError, ValueError) as hata:
             hata_sayisi += 1
             print(f"[HATA] {tanim['ad']} ({tanim['kod']}): {type(hata).__name__}: {str(hata).replace(anahtar, '***')}")

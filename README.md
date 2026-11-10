@@ -23,14 +23,14 @@ Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döv
 | `backtest_ozet.py` | Ana sonuç tablosunu yazdırır (TL, tam dönem, aylık kontrol) |
 | `backtest_grafik.py` | Büyüme ve düşüş grafiklerini `grafikler/backtest/` klasörüne kaydeder |
 | `backtest_dogrulama.py` | Backtest'i bağımsız işlem-işlem simülatörüyle yeniden kurar ve geleceğe bakma olmadığını test eder |
-| `evds_cek.py` | TCMB EVDS'den TÜFE ve mevduat faizini indirip `data/evds/` klasörüne kaydeder |
+| `evds_cek.py` | TCMB EVDS'den TÜFE, mevduat faizi ve BIST 100 getiri endeksini indirip `data/evds/` klasörüne kaydeder; seri adı verilirse yalnızca o seriyi indirir |
 | `tl_mevduat.py` | Aylık yenilenen TL mevduatın günlük endeksini üretip `data/tl/tl_mevduat.csv` dosyasına kaydeder |
 | `portfoy_backtest.py` | Sabit ağırlıklı portföyleri çalıştırır; nominal ve reel sonuçları `data/portfoy/` klasörüne kaydeder |
 | `portfoy_ozet.py` | Nominal/reel ana tabloları, yıl yıl getirileri, Aralık 2021 testini, reel düşüş, son dönem ve P4-P7-P10 karşılaştırma tablolarını yazdırır |
 | `portfoy_grafik.py` | Portföy büyüme ve düşüş grafiklerini `grafikler/portfoy/` klasörüne kaydeder |
 | `portfoy_dogrulama.py` | Dengeleme işlemlerini elle hesaplayıp motorla karşılaştırır, geleceğe bakma testi yapar |
 | `mevduat_dogrulama.py` | Bir ayın mevduat getirisini ve reel CAGR'yi elle hesaplar, mevduat için geleceğe bakma testi yapar |
-| `arac_maliyet.py` | P10'u gerçek araç maliyet ve vergi varsayımlarıyla çalıştırır; sonuçları `data/araclar/` klasörüne kaydeder |
+| `arac_maliyet.py` | P10'u gerçek araç maliyet ve vergi varsayımlarıyla çalıştırır, seçilen enstrümanlarla ayrı bir satır hesaplar; sonuçları `data/araclar/` klasörüne kaydeder |
 | `arac_dogrulama.py` | Yeni motorun eski P10'u birebir ürettiğini, FIFO ve endeksleme hesabını, geleceğe bakmayı test eder |
 
 ## Kurulum
@@ -229,13 +229,14 @@ Her portföy üç dengelemeyle (yok, yıllık, çeyreklik) çalıştırılır. P
 |---|---|---|---|
 | TÜFE genel endeksi (2025=100) | `TP.TUKFIY2025.GENEL` | `bie_tukfiy2025` | Aylık, 2005-01'den |
 | TL mevduat, 3 aya kadar vadeli, ağırlıklı ortalama, akım | `TP.TRY.MT02` | `bie_mt100h` | Haftalık (Cuma), 2002-01'den |
+| BIST 100 getiri endeksi (XU100-CFNNTLTL), kapanış | `TP.MK.G.BILESIK` | `bie_mkbrgn` | İş günü, 2002-01'den indirilir |
 
-Seri kodları EVDS'nin kendi veri grubu ve seri listesinden alınmıştır.
+Seri kodları EVDS'nin kendi veri grubu ve seri listesinden alınmıştır. Getiri endeksi temettüleri yeniden yatırılmış (brüt) sayar ve BIST fonlarının takip başarısını ölçmek için kullanılır; mevcut backtest'ler fiyat serisiyle çalışmaya devam eder. EVDS'de BIST 30 getiri endeksi yoktur.
 
 - **Neden akım?** Stok seri (`TP.MT210AGS.TRY.MT02`) o an bankalarda duran tüm mevduatın ortalamasıdır, faiz değişimini geç yansıtır ve aylıktır. Akım seri ilgili haftada açılan veya yenilenen mevduatı ölçer; her ay yenilenen mevduat varsayımına uyan budur.
 - **Neden toplam TL, tasarruf değil?** Tasarruf mevduatı ayrımı (`TP.TRYTAS.MT02`) 2012-07'de başlar, portföyler 2006'da. Toplam seri tasarruf ve ticari mevduatı birlikte içerir; iki serinin yıllık ortalamaları 2012 sonrasında yakındır (en büyük fark 2023'te yaklaşık 1 puan).
 - **TÜFE tabanı:** Güncel resmi taban 2025=100'dür. Eski 2003=100 serisiyle (`TP.GENENDEKS.T1`) aylık değişimler arasında en fazla 0,007 puan fark vardır.
-- **API:** Adres `evds3.tcmb.gov.tr/igmevdsms-dis/`, anahtar HTTP başlığında gönderilir. API tek istekte en fazla 1000 satır döndürdüğü için veri beşer yıllık parçalar halinde çekilir; satır sınırına ulaşılırsa kod hata verir.
+- **API:** Adres `evds3.tcmb.gov.tr/igmevdsms-dis/`, anahtar HTTP başlığında gönderilir. API tek istekte en fazla 1000 satır döndürdüğü için veri beşer yıllık, günlük serilerde üçer yıllık parçalar halinde çekilir (`pencere_yil`); satır sınırına ulaşılırsa kod hata verir. `python evds_cek.py bist100_getiri` yalnızca adı verilen seriyi indirir, diğer dosyalara dokunmaz.
 
 ### Mevduat endeksi
 
@@ -310,13 +311,28 @@ Doğrulanamayanlar: banka altın hesabında vergi yokluğu ve binde 2 BSMV ikinc
 
 ### Sonuç
 
-Mevcut endeksli P10: nominal %25,66, reel %5,73, en büyük düşüş −%22,90. 36 senaryo kombinasyonu nominal %22,38 ile %25,28, reel %2,97 ile %5,41 arasındadır; en büyük düşüş −%22,84 ile −%22,98 arasında kalır. S&P 500 fon senaryolarından biri, AFA'nın gerçek yönetim ücreti olan yıllık %2,9'dur.
+Mevcut endeksli P10: nominal %25,66, reel %5,73, en büyük düşüş −%22,90. 36 senaryo kombinasyonu nominal %22,38 ile %25,28, reel %2,97 ile %5,41 arasındadır; en büyük düşüş −%22,84 ile −%22,98 arasında kalır. S&P 500 fon senaryolarından biri, AFA'nın gerçek yönetim ücreti olan yıllık %2,9'dur. Bu rakamlar `config.py` varsayımlarıyla (altın makası %1,5) hesaplanmıştır; `config_yerel.py` varsa sonuçlar kişisel oranlarla üretilir. ETF senaryoları `sonuclar.csv` içinde "kullanılmayacak" diye işaretlidir. `arac_maliyet.py` ayrıca seçilen enstrümanlarla tek bir satır hesaplayıp `data/araclar/secilen.csv` dosyasına yazar.
 
 En çok etkileyen varsayımlar (referans kombinasyon banka altın hesabı, ETF ve %1,5 BIST fonu; nominal CAGR aralığı): altın aracı 1,22 puan, ETF kazanç vergisi oranı (%0-%40) 1,20 puan, S&P 500 aracı 1,02 puan, BIST 100 fon ücreti 0,62 puan.
 
 ### Değerleme kararı
 
 S&P 500 için otomatik bir kaynak aranmayacak. Yerel geçmiş seri backtest için olduğu gibi kalır. Dashboard'da değerleme endeksle değil, tutulan enstrümanın fiyatıyla yapılacak: fon seçilirse TEFAS'tan elle indirilen dosya, ETF seçilirse elle girilen fiyat kullanılır.
+
+### Enstrüman kararları
+
+| Varlık | Enstrüman | Yedek |
+|---|---|---|
+| Gram altın | Banka altın cari hesabı | |
+| TL | 6 aylık katılma hesabı; yılda iki vade, ikinci vade aralık sonundan önce dolacak şekilde | |
+| S&P 500 | **TMG** (İş Portföy Yabancı Hisse Senedi Fonu), İşCep | AFA |
+| BIST 100 | **DZE** (Deniz Portföy BIST 100 Endeksi Hisse Senedi Fonu), İşCep | AKU (DZE kapanır veya takibi bozulursa) |
+
+- **Yurt dışı ETF kullanılmayacak.** Bu karar, yukarıdaki değerleme kararındaki ETF seçeneğinin yerine geçer. Maliyet testindeki ETF senaryoları karşılaştırma için kalır ve "kullanılmayacak" diye işaretlidir.
+- **Fon seçiminin gerekçesi:** 5 yılda, temettü düzeltmeli yıllık getiri farkı DZE için −0,3, TMG için −1,8, AFA için −4,7 puan. BIST fonları EVDS'deki BIST 100 getiri endeksiyle, S&P 500 fonları yerel S&P 500 serisinin TL karşılığıyla (yıllık %1,5 temettü verimi eklenerek) karşılaştırıldı. Veri, TEFAS'ın 10.11.2026 tarihli dönem getirileridir.
+- **Karşılaştırma yaklaşıktır:** TMG'nin ölçütü S&P 500 değil, %95 S&P Global 100 NTR + %5 repodur; S&P 500'e yakınlığının bir kısmı bu endeks farkından gelebilir. AKU ise BIST 30'u izler ve EVDS'de BIST 30 getiri endeksi bulunmadığı için takibi ölçülemedi.
+- **Ücretler:** DZE'nin yıllık yönetim ücreti %1,9'dur (Deniz Portföy fon sayfası). TMG'nin %2,5'lik ücreti resmî sayfadan doğrulanamadı. Değerler `config.py` içindeki `ARAC_SECILEN_` sabitlerindedir.
+- **Kişisel maliyet oranları:** Kod bu oranları, varsa git'e girmeyen `config_yerel.py` dosyasından okur; dosya yoksa `config.py`'deki varsayımlar kullanılır.
 
 ### Bu testin sınırları
 

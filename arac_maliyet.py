@@ -23,6 +23,8 @@ from config import (
     ARAC_FON_STOPAJ,
     ARAC_KLASORU,
     ARAC_MEVDUAT_STOPAJ,
+    ARAC_SECILEN_BIST_UCRETI,
+    ARAC_SECILEN_SP_UCRETI,
     ARAC_SP500_TEMETTU_VERIMI,
     ARAC_YABANCI_FON_UCRETLERI,
     MEVDUAT_KODU,
@@ -33,6 +35,9 @@ from config import (
 
 SONUC_DOSYASI = f"{ARAC_KLASORU}/sonuclar.csv"
 DUYARLILIK_DOSYASI = f"{ARAC_KLASORU}/duyarlilik.csv"
+SECILEN_DOSYASI = f"{ARAC_KLASORU}/secilen.csv"
+# Yurt dışı ETF kullanılmayacak (README "Enstrüman kararları"); senaryolar karşılaştırma için kalır
+KULLANILMAYACAK = "kullanılmayacak"
 AGIRLIKLAR = PORTFOYLER["P10"]["agirliklar"]
 
 
@@ -365,6 +370,19 @@ def yuzde(deger):
     return f"{deger:+.2f}".replace(".", ",")
 
 
+def secilen_portfoy(girdiler, referans):
+    """Seçilen enstrümanlarla P10'u çalıştırır ve mevcut endeksli P10 ile yan yana döndürür.
+
+    Altın: banka hesabı (makas config'den, varsa config_yerel.py'den); S&P 500: TMG ücreti;
+    BIST 100: DZE ücreti.
+    """
+    olcum = calistir(altin_banka(), sp_fon(ARAC_SECILEN_SP_UCRETI), bist_fon(ARAC_SECILEN_BIST_UCRETI), girdiler)
+    return pd.DataFrame([
+        {"portfoy": "Mevcut endeksli P10", **referans},
+        {"portfoy": "Seçilen portföy", **olcum},
+    ])
+
+
 def main():
     """Tüm kombinasyonları çalıştırır, sonuçları data/araclar/ klasörüne yazar ve tabloları yazdırır."""
     os.makedirs(ARAC_KLASORU, exist_ok=True)
@@ -380,17 +398,25 @@ def main():
             "nominal_fark": olcum["nominal_cagr"] - referans["nominal_cagr"],
             "reel_fark": olcum["reel_cagr"] - referans["reel_cagr"],
             "dd_fark": olcum["max_dd"] - referans["max_dd"],
+            "durum": KULLANILMAYACAK if sp["ad"] == "ETF" else "",
         })
     tablo = pd.DataFrame(satirlar).sort_values("nominal_cagr", ascending=False).reset_index(drop=True)
     tablo.to_csv(SONUC_DOSYASI, index=False)
 
     print(f"Mevcut endeksli P10: nominal %{ondalik(referans['nominal_cagr'])}, reel %{ondalik(referans['reel_cagr'])}, en büyük düşüş %{ondalik(referans['max_dd'])}")
+    print(f"Altın makası: %{ARAC_ALTIN_MAKAS * 100:g}".replace(".", ","))
     print()
     gosterim = tablo.copy()
     for sutun in ["nominal_cagr", "reel_cagr", "max_dd", "nominal_fark", "reel_fark", "dd_fark"]:
         gosterim[sutun] = gosterim[sutun].map(yuzde)
-    gosterim.columns = ["Altın", "S&P 500", "BIST 100", "Nominal", "Reel", "En büyük düşüş", "Nominal fark", "Reel fark", "Düşüş farkı"]
+    gosterim.columns = ["Altın", "S&P 500", "BIST 100", "Nominal", "Reel", "En büyük düşüş", "Nominal fark", "Reel fark", "Düşüş farkı", "Durum"]
     print(gosterim.to_string(index=False))
+
+    secilen = secilen_portfoy(girdiler, referans)
+    secilen.to_csv(SECILEN_DOSYASI, index=False)
+    print(f"\nSeçilen portföy (altın banka hesabı, S&P 500 {fon_adi(ARAC_SECILEN_SP_UCRETI)}, BIST 100 {fon_adi(ARAC_SECILEN_BIST_UCRETI)}):")
+    for _, satir in secilen.iterrows():
+        print(f"  {satir['portfoy']:<20} nominal %{ondalik(satir['nominal_cagr'])}, reel %{ondalik(satir['reel_cagr'])}, en büyük düşüş %{ondalik(satir['max_dd'])}")
 
     print(f"\nAraç başına ortalama nominal CAGR ({len(tablo)} kombinasyon):")
     for sutun, baslik in [("altin", "Altın"), ("sp500", "S&P 500"), ("bist100", "BIST 100")]:
@@ -400,7 +426,7 @@ def main():
     temel = calistir(altin_banka(), sp_etf(), bist_fon(0.015), girdiler)
     etki = duyarlilik(girdiler, temel)
     etki.to_csv(DUYARLILIK_DOSYASI, index=False)
-    print("\nTek varsayım duyarlılığı (referans: banka altın hesabı, ETF, BIST fonu %1,5):")
+    print(f"\nTek varsayım duyarlılığı (referans: banka altın hesabı, ETF ({KULLANILMAYACAK}), BIST fonu %1,5):")
     print(f"Referans: nominal %{ondalik(temel['nominal_cagr'])}, reel %{ondalik(temel['reel_cagr'])}, en büyük düşüş %{ondalik(temel['max_dd'])}")
     aralik = etki.groupby("varsayim")["nominal_cagr"].agg(lambda s: s.max() - s.min()).sort_values(ascending=False)
     print("\nNominal CAGR aralığı (puan):")

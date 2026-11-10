@@ -80,10 +80,14 @@ EVDS_BASLANGIC = "2002-01-01"
 EVDS_PENCERE_YIL = 5  # API tek istekte en fazla 1000 satır döndürdüğü için veri parça parça çekilir
 EVDS_SATIR_SINIRI = 1000
 
-# ad: dosya adı, kod: EVDS seri kodu, aciklama: tablolarda görünen ad
+# ad: dosya adı, kod: EVDS seri kodu, aciklama: tablolarda görünen ad,
+# pencere_yil (isteğe bağlı): tek istekteki yıl sayısı; günlük serilerde satır sınırı için kısa tutulur.
+# EVDS'de BIST 30 getiri endeksi yok (2026-11-10'da seri listesinden kontrol edildi).
 EVDS_SERILERI = [
     {"ad": "tufe", "kod": "TP.TUKFIY2025.GENEL", "aciklama": "TÜFE genel endeks (2025=100), aylık", "siklik": "aylık"},
     {"ad": "mevduat_faizi", "kod": "TP.TRY.MT02", "aciklama": "TL mevduat, 3 aya kadar vadeli, akım, ağırlıklı ortalama %, haftalık", "siklik": "haftalık"},
+    {"ad": "bist100_getiri", "kod": "TP.MK.G.BILESIK", "aciklama": "BIST 100 getiri endeksi (XU100-CFNNTLTL), günlük",
+     "siklik": "günlük", "pencere_yil": 3},
 ]
 
 # Portföy backtest'indeki sabit ağırlıklar (toplamları 1 olmalı).
@@ -116,9 +120,17 @@ ARAC_MEVDUAT_STOPAJ = 0.175  # 6 aya kadar vade, Karar 10041
 ARAC_FON_STOPAJ = 0.175  # hisse yoğun olmayan fonlar, Karar 10041 ve 11107
 ARAC_BIST_FON_UCRETLERI = [0.005, 0.015, 0.025]  # hisse yoğun endeks fonu, stopaj %0
 ARAC_ALTIN_MAKAS = 0.015  # banka altın hesabı alış-satış farkı toplamı; VARSAYIM, her yöne yarısı
+try:
+    # Kişisel oran varsa git'e girmeyen config_yerel.py dosyasından okunur
+    from config_yerel import ARAC_ALTIN_MAKAS  # noqa: F401
+except ImportError:
+    pass
 ARAC_ALTIN_BSMV = 0.002  # altın hesabı alımında binde 2 BSMV
 ARAC_ALTIN_FON_UCRETLERI = [0.01, 0.02]
 ARAC_YABANCI_FON_UCRETLERI = [0.015, 0.025, 0.029]  # %2,9: AFA'nın yönetim ücreti
+# Seçilen enstrümanlar (README "Enstrüman kararları"): S&P 500 = TMG, BIST 100 = DZE.
+ARAC_SECILEN_SP_UCRETI = 0.025  # TMG yönetim ücreti; arama sonuçlarından, resmî sayfadan doğrulanmadı
+ARAC_SECILEN_BIST_UCRETI = 0.019  # DZE yönetim ücreti; Deniz Portföy fon sayfası, 2026-11-10
 ARAC_ETF_YILLIK_UCRET = 0.001
 ARAC_ETF_SAKLAMA = 0.0006  # yıllık; Garanti BBVA Yatırım tarifesi (onbinde 6)
 ARAC_ETF_KOMISYON = 0.003  # tek yön; Garanti BBVA Yatırım tarifesi (binde 3)
