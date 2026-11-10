@@ -333,6 +333,7 @@ def duyarlilik(girdiler, temel):
         ("S&P 500 aracı", "ETF", dict(sp=sp_etf())),
         ("S&P 500 aracı", "Fon %1,5", dict(sp=sp_fon(0.015))),
         ("S&P 500 aracı", "Fon %2,5", dict(sp=sp_fon(0.025))),
+        ("S&P 500 aracı", "Fon %2,9", dict(sp=sp_fon(0.029))),
         ("ETF kazanç vergisi", "%0", dict(sp=sp_etf(vergi=0.0))),
         ("ETF kazanç vergisi", "%15", dict(sp=sp_etf(vergi=0.15))),
         ("ETF kazanç vergisi", "%27", dict(sp=sp_etf(vergi=0.27))),
@@ -391,7 +392,7 @@ def main():
     gosterim.columns = ["Altın", "S&P 500", "BIST 100", "Nominal", "Reel", "En büyük düşüş", "Nominal fark", "Reel fark", "Düşüş farkı"]
     print(gosterim.to_string(index=False))
 
-    print("\nAraç başına ortalama nominal CAGR (27 kombinasyon):")
+    print(f"\nAraç başına ortalama nominal CAGR ({len(tablo)} kombinasyon):")
     for sutun, baslik in [("altin", "Altın"), ("sp500", "S&P 500"), ("bist100", "BIST 100")]:
         ortalama = tablo.groupby(sutun)["nominal_cagr"].mean().sort_values(ascending=False)
         print(f"  {baslik}: " + "; ".join(f"{ad} %{ondalik(deger)}" for ad, deger in ortalama.items()))

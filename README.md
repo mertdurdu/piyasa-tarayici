@@ -310,9 +310,13 @@ Doğrulanamayanlar: banka altın hesabında vergi yokluğu ve binde 2 BSMV ikinc
 
 ### Sonuç
 
-Mevcut endeksli P10: nominal %25,66, reel %5,73, en büyük düşüş −%22,90. 27 senaryo kombinasyonu nominal %22,50 ile %25,28, reel %3,07 ile %5,41 arasındadır; en büyük düşüş −%22,85 ile −%22,98 arasında kalır.
+Mevcut endeksli P10: nominal %25,66, reel %5,73, en büyük düşüş −%22,90. 36 senaryo kombinasyonu nominal %22,38 ile %25,28, reel %2,97 ile %5,41 arasındadır; en büyük düşüş −%22,84 ile −%22,98 arasında kalır. S&P 500 fon senaryolarından biri, AFA'nın gerçek yönetim ücreti olan yıllık %2,9'dur.
 
-En çok etkileyen varsayımlar (referans kombinasyon banka altın hesabı, ETF ve %1,5 BIST fonu; nominal CAGR aralığı): altın aracı 1,22 puan, ETF kazanç vergisi oranı (%0-%40) 1,20 puan, S&P 500 aracı 0,90 puan, BIST 100 fon ücreti 0,62 puan.
+En çok etkileyen varsayımlar (referans kombinasyon banka altın hesabı, ETF ve %1,5 BIST fonu; nominal CAGR aralığı): altın aracı 1,22 puan, ETF kazanç vergisi oranı (%0-%40) 1,20 puan, S&P 500 aracı 1,02 puan, BIST 100 fon ücreti 0,62 puan.
+
+### Değerleme kararı
+
+S&P 500 için otomatik bir kaynak aranmayacak. Yerel geçmiş seri backtest için olduğu gibi kalır. Dashboard'da değerleme endeksle değil, tutulan enstrümanın fiyatıyla yapılacak: fon seçilirse TEFAS'tan elle indirilen dosya, ETF seçilirse elle girilen fiyat kullanılır.
 
 ### Bu testin sınırları
 
