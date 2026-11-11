@@ -9,7 +9,7 @@ Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döv
 | Dosya | Görevi |
 |---|---|
 | `calistir.py` | Tüm adımları sırayla çalıştırır, veri tazeliğini kontrol eder, üretilen dosyaları özetler |
-| `config.py` | Sembol ve TL varlık listeleri, kapanış saatleri, dosya yolları |
+| `config.py` | Sembol ve TL varlık listeleri, kapanış saatleri, dosya yolları, veritabanı yolu |
 | `veri_cek.py` | Yahoo Finance'ten günlük veriyi indirip `data/` klasörüne kaydeder |
 | `veri_kontrol.py` | CSV'leri okuyup veri kalitesi tablosunu yazdırır |
 | `tl_donusum.py` | Ham serilerden TL bazında OHLC serilerini üretip `data/tl/` klasörüne kaydeder |
@@ -32,10 +32,15 @@ Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döv
 | `mevduat_dogrulama.py` | Bir ayın mevduat getirisini ve reel CAGR'yi elle hesaplar, mevduat için geleceğe bakma testi yapar |
 | `arac_maliyet.py` | P10'u gerçek araç maliyet ve vergi varsayımlarıyla çalıştırır, seçilen enstrümanlarla ayrı bir satır hesaplar; sonuçları `data/araclar/` klasörüne kaydeder |
 | `arac_dogrulama.py` | Yeni motorun eski P10'u birebir ürettiğini, FIFO ve endeksleme hesabını, geleceğe bakmayı test eder |
+| `veritabani.py` | İşlem veritabanının bağlantısı, şeması, göçleri ve sayı dönüşümleri |
+| `portfoy_kayit.py` | Veritabanına doğrulamalı yazma fonksiyonları (komut satırı ve ileride dashboard ortak kullanır) |
+| `islem_ekle.py` | Komut satırından kurum, hesap, işlem, vade ve fiyat girer; kaydetmeden önce özet gösterip onay ister |
+| `portfoy_durum.py` | Hesap ve kova değerlerini, P10 ağırlıklarını, FIFO maliyeti ve uyarıları ekrana yazar; dosya yazmaz |
+| `veritabani_dogrulama.py` | Geçici veritabanında örnek senaryoyu elle hesaplanmış değerlerle karşılaştırır, kısıtları ve geleceğe bakmayı test eder |
 
 ## Kurulum
 
-Sanal ortam oluşturup etkinleştirin ve paketleri kurun (Windows PowerShell):
+Python 3.12 veya üstü gerekir; işlem veritabanı `sqlite3`'ün `autocommit` ayarını kullanır. Sanal ortam oluşturup etkinleştirin ve paketleri kurun (Windows PowerShell):
 
 ```powershell
 python -m venv .venv
@@ -90,6 +95,7 @@ python portfoy_dogrulama.py
 python mevduat_dogrulama.py
 python arac_maliyet.py
 python arac_dogrulama.py
+python veritabani_dogrulama.py
 ```
 
 `veri_cek.py` her çalıştığında sembollerin tüm geçmişini yeniden indirir ve eski CSV'lerin üzerine yazar.
@@ -341,6 +347,77 @@ S&P 500 için otomatik bir kaynak aranmayacak. Yerel geçmiş seri backtest içi
 - **ETF kazanç vergisi kişiye bağlıdır:** Varsayılan %15 en düşük tarife dilimidir ve ETF'yi kolaylaştırır. Endekslemede Yİ-ÜFE yerine TÜFE kullanılır; yurt dışı temettünün Türkiye'deki beyanı modellenmemiştir.
 - **S&P 500 fonu tam karşılık değildir:** İzin verilen kaynaklarda karşılaştırma ölçütü S&P 500 olan bir TEFAS yatırım fonu doğrulanamadı. Fon senaryosu endeksi ücret kadar geriden izlediğini varsayar.
 - **Takip farkı ve valör modellenmemiştir,** altın makası varsayımdır.
+
+## İşlem veritabanı
+
+Gerçek işlemler (alış, satış, para yatırma ve çekme, kâr payı, hesaplar arası aktarım) yerel bir SQLite dosyasında tutulur. Dosya varsayılan olarak `veritabani/portfoy.db` yolundadır; başka bir yol `config_yerel.py` içinde `VERITABANI_YOLU` ile verilebilir. Veritabanı ve yan dosyaları git dışındadır. Yeni paket gerekmez, Python'un `sqlite3` modülü kullanılır.
+
+### Kurulum ve kullanım
+
+```powershell
+python islem_ekle.py kur            # veritabanını oluşturur; var olanın üzerine yazmaz
+python islem_ekle.py kurum-ekle
+python islem_ekle.py varlik-ekle    # örnek: kripto coinleri
+python islem_ekle.py hesap-ekle     # kurum + varlık + kova
+python islem_ekle.py kova-hedef ACIL <tutar>
+python islem_ekle.py acilis         # açılış bakiyeleri; maliyet bilinmiyorsa boş bırakılır
+python islem_ekle.py fiyat          # elle fiyat
+python portfoy_durum.py             # güncel durum; --tarih YYYY-AA-GG ile geçmiş bir gün
+```
+
+Diğer komutlar: `alis`, `satis`, `yatir`, `cek`, `masraf`, `aktar`, `kar-payi`, `vade-ac`, `vade-kapat`, `fiyat-sil <no>`, `iptal <no>`, `liste`. Hepsi için: `python islem_ekle.py -h`.
+
+Komutlar eksik bilgileri sırayla sorar ve her girdiyi hemen doğrular. Kayıt önce kaydedilmeden denetlenir; bu denetimde bütün kurallar ve veritabanı kısıtları çalışır. Ardından özet ve işlem sonrası bakiyeler gösterilir. Onay sorusunun varsayılan cevabı "hayır"dır. Ondalık ayırıcı virgüldür (`2,75`); nokta, binlik ayırıcı ve işaret kabul edilmez.
+
+### Yapı
+
+- **Kovalar:** P10, Acil durum, Plan dışı. Kova hesaba bağlıdır; kovası olmayan TL hesapları "dağıtılmamış nakit" olarak ayrı gösterilir ve P10 ağırlıklarına girmez. P10'un hedef ağırlıkları `config.py`'deki P10 tanımından okunur. Kova hedef tutarları kişisel olduğu için kodda değil, veritabanında tutulur.
+- **Kurulumda eklenenler:** Üç kova ve beş genel varlık (gram altın, gram gümüş, TMG, DZE, TL). Kurumlar, hesaplar, kripto varlıkları ve hedef tutarlar kullanıcı tarafından girilir.
+- **İşlemler:** Her işlem bir başlık ve hesap başına bir bacaktan oluşur; örneğin alışta TL hesabından çıkış ve varlık hesabına giriş. Türler: ACILIS, YATIRMA, CEKME, ALIS, SATIS, AKTARIM, KAR_PAYI, MASRAF, IPTAL. Alış ve satış aynı kurumdaki TL hesabıyla yapılır. Aktarımda miktarlar eşit olmalıdır; ücret varsa ayrı bir MASRAF kaydıyla girilir.
+- **Karar kaynağı:** Yıllık dengeleme, düzenli birikim ya da kendi kararım. ACILIS, KAR_PAYI, MASRAF ve IPTAL kayıtlarında boş kalabilir.
+- **Değişmezlik:** İşlemler silinmez ve değiştirilmez; veritabanı tetikleyicileri bunu engeller. Yanlış kayıt `iptal` ile, bacaklarının tersini içeren ve asıl işlemin tarihini taşıyan bir kayıtla düzeltilir. İptal edilen işlem ve onun iptal kaydı hesaplarda birlikte dışarıda kalır.
+- **Bakiye:** Hiçbir hesabın gün sonu bakiyesi hiçbir tarihte eksiye düşemez. Geçmiş tarihli bir kayıt girildiğinde sonraki günler de kontrol edilir. Gelecek tarihli işlem ve fiyat girilemez.
+- **Vadeler:** Katılma hesabı için başlangıç, bitiş, anapara ve ilan edilen yıllık brüt oran tutulur. Vade sonunda yatan kâr payı, KAR_PAYI işlemine bağlanır ve vade "doldu" olur.
+- **Fiyatlar:** Kaynağı ve tarihiyle ayrı bir tabloda tutulur. Değerlemede, değerleme tarihindeki ya da ondan önceki en yeni fiyat kullanılır. Aynı günde birden fazla kaynak varsa öncelik elle > TEFAS dosyası > EVDS sırasıyladır. Şu an yalnızca elle giriş vardır. Altın ve gümüş, bankanın kullanıcıdan alış fiyatıyla (kullanıcının satış fiyatı) değerlenir. Kripto fiyatı TL olarak girilir.
+
+### Sayıların saklanması
+
+Veritabanında kayan nokta tutulmaz:
+
+- TL tutarlar kuruş cinsinden tam sayıdır.
+- Miktar ve birim fiyat 10⁻⁸ ölçekli tam sayıdır; bu, kriptonun 8 ondalığına yeter.
+- Oranlar baz puandır (%42,50 = 4250).
+
+Değer, `miktar × fiyat` çarpımı Python tam sayılarıyla hesaplanıp kuruşa yarım yukarı yuvarlanarak bulunur. Fazla ondalık içeren girdi yuvarlanmaz, reddedilir. Tablolar STRICT tanımlıdır, yani yanlış tipte değer yazılamaz. Yabancı anahtar denetimi her bağlantıda açılır ve açık olduğu doğrulanır.
+
+### Hesaplar (`portfoy_durum.py`)
+
+- **Değer:** Hesap ve kova bazında değer ile genel toplam. Fiyatı olmayan varlığın değeri "bilinmiyor" olur ve kovası "eksik" diye işaretlenir; sıfır sayılmaz.
+- **P10:** Her ayağın değeri, ağırlığı, hedefi ve hedeften farkı (puan ve TL). P10'da fiyatı eksik bir hesap varsa ağırlıklar hesaplanmaz.
+- **Acil durum:** Güncel tutar, hedef, fark ve doluluk.
+- **Maliyet (FIFO):** Satış ve aktarım en eski partiden başlar. Aktarımda partiler maliyetleri ve tarihleriyle birlikte taşınır. Alış fiyatı bilinmeyen partiler "bilinmiyor" olarak ayrı gösterilir. Satışta tüketilen partilerden biri bile bilinmiyorsa o satışın kâr ve zararı "bilinmiyor" olur. Aynı gündeki işlemlerde önce girişler, sonra aktarımlar, en son satışlar işlenir.
+- **Beklenen kâr payı:** Açık vadeler için `anapara × oran × gün / 365` ile brüt hesaplanır. Yalnızca bilgi içindir, değere eklenmez.
+- **Uyarılar:** Değerleme tarihine göre 5 iş gününden eski fiyat, fiyatı hiç olmayan varlık, 30 gün içinde dolacak vade, süresi geçtiği halde kapatılmamış vade, hedefi girilmemiş acil durum kovası.
+
+İşlem, fiyat ve kâr payına bağlı vade sonuçları yalnızca değerleme tarihine bağlıdır: bu tarihten sonraki işlem ve fiyatlar sonucu değiştirmez (`veritabani_dogrulama.py` bunu test eder). Rapor yalnızca ekrana yazılır, kişisel tutar içerdiği için dosyaya kaydedilmez. `calistir.py` bu raporu çalıştırmaz.
+
+### Doğrulama
+
+`veritabani_dogrulama.py` her testi geçici bir klasörde, uydurma sayılarla kurulmuş yeni bir veritabanında çalıştırır. Gerçek veritabanına ve `data/` klasörüne dokunmaz, `calistir.py`'nin son adımıdır. Kapsadığı testler:
+
+- sayı ve tarih dönüşümleri
+- kurulum ve şema sürümü
+- 8 işlemlik örnek senaryonun elle hesaplanmış miktar, değer, kova, P10 ağırlığı ve FIFO maliyetleriyle karşılaştırılması
+- geçmiş tarihli durum
+- Python kurallarıyla ve doğrudan SQL ile reddedilmesi gereken kayıtlar (CHECK, FOREIGN KEY, STRICT, tetikleyiciler)
+- iptal, kâr payı ile vade bağlantısı, aktarımla maliyet taşıma
+- geleceğe bakma
+
+### Sınırlar
+
+- **Vade durumu tarih taşımaz.** "Bozuldu" ya da kâr payısız "doldu" yapılan vadeler geçmiş tarihli raporda da kapalı görünür. Kâr payına bağlanan vadeler, kâr payının tarihine göre doğru gösterilir.
+- **Kova hedef tutarı tarih taşımaz.** Hedef sonradan değiştirilirse geçmiş tarihli raporda da yeni hedefle fark ve doluluk hesaplanır.
+- **Yedek henüz yok.** Şifreli yedek alma ve geri yükleme ayrı bir adımda eklenecektir. O zamana kadar veritabanını koruyan tek şey diskin şifrelenmesidir.
 
 ## Bilinen sınırlamalar
 

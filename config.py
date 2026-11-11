@@ -150,6 +150,13 @@ PORTFOY_KLASORU = "data/portfoy"
 EVDS_KLASORU = "data/evds"
 ARAC_KLASORU = "data/araclar"
 
+# İşlem veritabanı (git dışında). Kişisel bir yol gerekirse config_yerel.py'de tanımlanır.
+VERITABANI_YOLU = "veritabani/portfoy.db"
+try:
+    from config_yerel import VERITABANI_YOLU  # noqa: F401
+except ImportError:
+    pass
+
 # PNG grafiklerin kaydedileceği klasörler
 GRAFIK_KLASORU = "grafikler"
 GOSTERGE_GRAFIK_KLASORU = "grafikler/gostergeler"

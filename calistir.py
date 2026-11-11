@@ -35,6 +35,8 @@ ADIMLAR = [
     "mevduat_dogrulama.py",
     "arac_maliyet.py",
     "arac_dogrulama.py",
+    # Geçici veritabanında çalışır; gerçek veritabanını ve data/ klasörünü okumaz, yazmaz
+    "veritabani_dogrulama.py",
 ]
 
 # --indirmeden seçeneğinde atlanan adımlar
