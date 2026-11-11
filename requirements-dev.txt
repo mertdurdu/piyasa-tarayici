@@ -1,0 +1,3 @@
+# Yalnızca geliştirme ortamı: bağımlılık güvenlik denetimi (çalışma zamanında gerekmez)
+-r requirements.txt
+pip-audit==2.10.1

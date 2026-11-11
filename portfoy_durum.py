@@ -4,16 +4,20 @@ Hesaplar yalnızca değerleme tarihine (ve veritabanına) bağlıdır; fiyat esk
 vade uyarıları da bu tarihe göre hesaplanır. Komut satırından çalıştırıldığında
 yalnızca ekrana yazar, dosya yazmaz (çıktı kişisel tutar içerir).
 
+Raporun sonundaki "son yedek" satırı istisnadır: değerleme tarihine değil bugüne bakar.
+Bu yüzden durum_hesapla'nın parçası değildir ve geleceğe bakma testini etkilemez.
+
 Kullanım: python portfoy_durum.py [--tarih YYYY-AA-GG] [--veritabani YOL]
 """
 
 import argparse
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 import veritabani as vt
-from config import PORTFOYLER, VERITABANI_YOLU
+import yedek_ortak as yo
+from config import PORTFOYLER, VERITABANI_YOLU, YEDEK_KLASORLERI, YEDEK_UYARI_GUN
 from portfoy_kayit import ETKIN_ISLEM_KOSULU
 
 # calistir.py'deki tazelik eşiğiyle aynı
@@ -281,6 +285,30 @@ def durum_hesapla(baglanti, tarih, hedefler=None):
     }
 
 
+def yedek_durumu(klasorler, simdi, esik_gun=YEDEK_UYARI_GUN):
+    """Son şifreli yedeği anlatan metni ve uyarı olup olmadığını döndürür: (metin, uyarı_mı).
+
+    Yalnızca yedek klasörlerindeki dosya adlarına bakar; parola ve veritabanı gerekmez.
+    """
+    son = yo.son_yedek(klasorler)
+    if son is None:
+        return "Hiç şifreli yedek bulunamadı. 'python yedek_al.py' ile yedek alın.", True
+    yol, zaman = son
+    gun = max((simdi - zaman).days, 0)
+    metin = f"Son yedek {zaman:%Y-%m-%d %H:%M} ({gun} gün önce): {yol.name}"
+    if gun > esik_gun:
+        return f"{metin}. {esik_gun} günden eski; 'python yedek_al.py' ile yeni yedek alın.", True
+    return metin, False
+
+
+def onedrive_uyarisi(vt_yolu):
+    """Canlı veritabanı OneDrive içindeyse uyarı metni, değilse None döndürür."""
+    if yo.onedrive_icinde_mi(vt_yolu):
+        return ("Canlı veritabanı OneDrive içinde. Eşitleme açık bir SQLite dosyasını bozabilir; "
+                "veritabanını OneDrive dışına taşıyın. OneDrive'a yalnızca .ptyedek dosyaları konmalı.")
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Ekran
 # ---------------------------------------------------------------------------
@@ -401,6 +429,12 @@ def main():
             durum_yaz(durum_hesapla(baglanti, secenekler.tarih))
         finally:
             baglanti.close()
+        metin, uyari = yedek_durumu(YEDEK_KLASORLERI, datetime.now())
+        print("\nYEDEK (bugüne göre)")
+        print(f"  {'UYARI: ' if uyari else ''}{metin}")
+        konum = onedrive_uyarisi(secenekler.veritabani)
+        if konum:
+            print(f"  UYARI: {konum}")
     except (vt.VeritabaniHatasi, vt.GirdiHatasi) as hata:
         print(f"[HATA] {hata}")
         sys.exit(1)

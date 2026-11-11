@@ -10,19 +10,29 @@ data/ klasörüne dokunmaz. Sayılar uydurmadır, kişisel veri içermez.
 5) Reddedilmesi gereken kayıtlar ve kısıtlar (plan 6.2)
 6) İptal, kâr payı ve vade bağlantısı, aktarımla maliyet taşıma
 7) Geleceğe bakma testi (plan 6.4)
+8) Şifreli yedek ve geri yükleme (plan 6.3). Parola her çalıştırmada secrets ile
+   rastgele üretilir, koda ve diske yazılmaz. Yedekler yalnızca geçici klasöre yazılır;
+   gerçek yedek klasörlerine (OneDrive) dokunulmaz.
 """
 
+import hashlib
+import io
 import os
+import secrets
 import sqlite3
 import sys
 import tempfile
-from datetime import date
+from contextlib import redirect_stdout
+from datetime import date, datetime
 from decimal import Decimal
 
 import portfoy_durum as pdurum
 import portfoy_kayit as pk
 import veritabani as vt
-from config import PORTFOYLER, VERITABANI_YOLU
+import yedek_al
+import yedek_geri_yukle as ygy
+import yedek_ortak as yo
+from config import PORTFOYLER, VERITABANI_YOLU, YEDEK_KLASORLERI
 from portfoy_kayit import Bacak
 
 BUGUN = date(2026, 11, 10)
@@ -471,10 +481,434 @@ def gelecege_bakma(s, klasor, beklenen):
         b.close()
 
 
+# ---------------------------------------------------------------------------
+# 8) Şifreli yedek
+
+
+def dosya_sha(yol):
+    """Dosyanın SHA-256 değeri."""
+    with open(yol, "rb") as dosya:
+        return hashlib.sha256(dosya.read()).hexdigest()
+
+
+def dosya_oku(yol):
+    with open(yol, "rb") as dosya:
+        return dosya.read()
+
+
+def dosya_yaz(yol, veri):
+    with open(yol, "wb") as dosya:
+        dosya.write(veri)
+
+
+def dokum(yol):
+    """Veritabanının iterdump çıktısı (yazmayan bağlantıyla)."""
+    baglanti = yo.okuma_baglantisi(yol)
+    try:
+        return list(baglanti.iterdump())
+    finally:
+        baglanti.close()
+
+
+def senaryo_veritabani(klasor, ad):
+    """6.1 senaryosunu yeni bir veritabanında kurar, bağlantıyı kapatır ve yolu döndürür."""
+    yol = os.path.join(klasor, ad)
+    vt.kur(yol)
+    b = vt.baglan(yol)
+    try:
+        senaryo(b)
+    finally:
+        b.close()
+    return yol
+
+
+def cli_calistir(modul, argv, **degistir):
+    """modul.main(argv)'yi çıktısını yakalayarak çalıştırır; (çıkış kodu, çıktı) döndürür.
+
+    degistir: test süresince değiştirilen modül özellikleri (parola ve onay soruları gibi).
+    Yakalanmamış bir hata, kullanıcının traceback göreceği anlamına gelir; sonuçta yazılır.
+    """
+    eski = {ad: getattr(modul, ad) for ad in degistir}
+    cikti = io.StringIO()
+    try:
+        for ad, deger in degistir.items():
+            setattr(modul, ad, deger)
+        with redirect_stdout(cikti):
+            try:
+                modul.main(argv)
+                kod = 0
+            except SystemExit as cikis:
+                kod = cikis.code
+            except Exception as hata:
+                kod = f"yakalanmamış {type(hata).__name__}"
+    finally:
+        for ad, deger in eski.items():
+            setattr(modul, ad, deger)
+    return kod, cikti.getvalue()
+
+
+def yedek_ve_geri_yukleme(s, ana_klasor, beklenen):
+    print("\n8) Şifreli yedek ve geri yükleme (plan 6.3; parola rastgele, yalnızca bellekte)")
+    klasor = os.path.join(ana_klasor, "yedek_testi")
+    os.makedirs(klasor)
+    parola = secrets.token_urlsafe(18)
+    yanlis = secrets.token_urlsafe(18)
+    zaman = datetime(2026, 11, 10, 12, 0, 0)
+    kaynak = senaryo_veritabani(klasor, "kaynak.db")
+    yedek_klasoru = os.path.join(klasor, "yedekler")
+
+    def sorucu(*cevaplar):
+        sira = iter(cevaplar)
+        return lambda _mesaj: next(sira)
+
+    s.esit("parola iki kez aynı girilince kabul edilir", yedek_al.parola_iki_kez(sorucu(parola, parola)), parola)
+    s.reddedilmeli("iki parola farklıysa reddedilir", lambda: yedek_al.parola_iki_kez(sorucu(parola, yanlis)),
+                   (yo.YedekHatasi,), "aynı değil")
+    s.reddedilmeli("12 karakterden kısa parola reddedilir", lambda: yedek_al.parola_iki_kez(
+        sorucu("kisa1234567", "kisa1234567")), (yo.YedekHatasi,), "en az 12")
+    s.reddedilmeli("kısa parolayla şifreleme reddedilir", lambda: yo.sifrele(b"x", "kisa"), (yo.YedekHatasi,))
+
+    ust, sonuclar = yedek_al.yedek_al(kaynak, [yedek_klasoru], parola, simdi=zaman)
+    s.kontrol("yedek yazıldı, geri okundu ve doğrulandı", len(sonuclar) == 1 and sonuclar[0]["hata"] is None,
+              str(sonuclar))
+    yedek = sonuclar[0]["yol"]
+    if yedek is None:
+        return
+    s.esit("yedek dosyasının adı", os.path.basename(yedek), "portfoy_20261110_120000.ptyedek")
+    s.esit("yedek klasöründe geçici dosya kalmadı", os.listdir(yedek_klasoru), ["portfoy_20261110_120000.ptyedek"])
+    s.esit("üst bilgide şema sürümü", ust["sema_surumu"], vt.SEMA_SURUMU)
+    veri = dosya_oku(yedek)
+
+    # Test 1: birebir aynı
+    hedef = os.path.join(klasor, "geri.db")
+    ygy.hedefe_yukle(yedek, parola, hedef)
+    s.kontrol("1) geri yüklenen veritabanının iterdump çıktısı kaynakla birebir aynı", dokum(hedef) == dokum(kaynak))
+    g, k = yo.okuma_baglantisi(hedef), yo.okuma_baglantisi(kaynak)
+    try:
+        s.esit("1) tablo tablo bütün satırlar aynı", yo.tablo_ozeti(g)[1], yo.tablo_ozeti(k)[1])
+        s.esit("1) integrity_check = ok", g.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+        s.esit("1) şema sürümü aynı", vt.surum_oku(g), vt.surum_oku(k))
+    finally:
+        g.close()
+        k.close()
+    gb = vt.baglan(hedef)
+    try:
+        s.kontrol("1) 6.1 hesapları geri yüklenen veritabanında aynı sonucu verir",
+                  pdurum.durum_hesapla(gb, DEGERLEME) == beklenen)
+    finally:
+        gb.close()
+    s.reddedilmeli("var olan hedefin üzerine yazılmaz", lambda: ygy.hedefe_yukle(yedek, parola, hedef),
+                   (yo.YedekHatasi,), "zaten var")
+
+    # Test 2-4: reddedilmesi gerekenler; hiçbirinde hedef klasörde dosya oluşmamalı
+    red_klasoru = os.path.join(klasor, "red")
+    os.makedirs(red_klasoru)
+
+    def reddedilen(ad, bozuk_veri, parola_=parola, icerir=None):
+        bozuk = os.path.join(klasor, "bozuk.ptyedek")
+        dosya_yaz(bozuk, bozuk_veri)
+        s.reddedilmeli(ad, lambda: ygy.hedefe_yukle(bozuk, parola_, os.path.join(red_klasoru, "hedef.db")),
+                       (yo.YedekHatasi,), icerir)
+        s.esit("   hedef klasörde dosya (kısmi ya da geçici) oluşmadı", os.listdir(red_klasoru), [])
+
+    def bayt_degistir(konum):
+        degisik = bytearray(veri)
+        degisik[konum] ^= 0x01
+        return bytes(degisik)
+
+    reddedilen("2) yanlış parola reddedilir", veri, yanlis, "parola yanlış")
+    konumlar = {
+        "sihirli metin": 0, "biçim sürümü": 7, "scrypt n": 8, "scrypt r": 9, "scrypt p": 10, "tuz": 11,
+        "nonce": 27, "uzunluk alanı": 46, "şifreli içeriğin ilk baytı": yo.BASLIK.size,
+        "şifreli içeriğin ortası": (yo.BASLIK.size + len(veri)) // 2, "GCM etiketi, son bayt": len(veri) - 1,
+    }
+    for ad, konum in konumlar.items():
+        reddedilen(f"3) tek bayt değişince reddedilir: {ad} ({konum}. bayt)", bayt_degistir(konum))
+    kesikler = {"yarısı": len(veri) // 2, "son bayt eksik": len(veri) - 1, "yalnızca başlık": yo.BASLIK.size,
+                "10 bayt": 10, "boş dosya": 0}
+    for ad, uzunluk in kesikler.items():
+        reddedilen(f"4) kesik dosya reddedilir: {ad}", veri[:uzunluk], icerir="kesik")
+    reddedilen("sonuna veri eklenmiş dosya reddedilir", veri + b"\x00", icerir="fazladan")
+    reddedilen("yedek olmayan dosya (düz SQLite veritabanı) reddedilir", dosya_oku(kaynak), icerir="yedeği")
+
+    # Test 5: aynı veriyle iki yedek
+    ust2, sonuclar2 = yedek_al.yedek_al(kaynak, [yedek_klasoru], parola, simdi=zaman)
+    yedek2 = sonuclar2[0]["yol"] or ""
+    s.esit("5) aynı saniyedeki ikinci yedek ayrı adla yazılır", os.path.basename(yedek2),
+           "portfoy_20261110_120000_2.ptyedek")
+    s.esit("5) ilk yedeğin üzerine yazılmadı", dosya_oku(yedek), veri)
+    veri2 = dosya_oku(yedek2)
+    baslik1, baslik2 = yo.BASLIK.unpack_from(veri), yo.BASLIK.unpack_from(veri2)
+    s.kontrol("5) iki yedeğin tuzu farklı", baslik1[5] != baslik2[5])
+    s.kontrol("5) iki yedeğin nonce'u farklı", baslik1[6] != baslik2[6])
+    s.kontrol("5) iki yedeğin şifreli içeriği farklı", veri[yo.BASLIK.size:] != veri2[yo.BASLIK.size:])
+    s.esit("5) iki yedekteki veritabanı aynı (SHA-256)", ust2["sha256"], ust["sha256"])
+
+    # Test 6: düz metin yok
+    k = yo.okuma_baglantisi(kaynak)
+    try:
+        adlar = [r[0] for r in k.execute("SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'")]
+    finally:
+        k.close()
+    adlar += ["banka_a", "Banka A", "a_vadesiz", "gram_altin"]
+    gecenler = [ad for ad in adlar if ad.encode("utf-8") in veri or ad.encode("utf-8") in veri2]
+    s.esit(f"6) yedekte düz metin tablo, indeks, tetikleyici ya da kayıt adı yok ({len(adlar)} ad arandı)",
+           gecenler, [])
+    s.kontrol("6) yedekte SQLite başlığı yok", b"SQLite format" not in veri and b"SQLite format" not in veri2)
+    s.kontrol("6) yedekte SQL metni ve üst bilgi alanı yok",
+              all(x not in veri for x in (b"CREATE", b"INSERT", b"sha256", b"satir_sayilari")))
+    s.kontrol("6) yedekte parola yok", parola.encode() not in veri and parola.encode() not in veri2)
+    s.esit("6) başlık 'PTYEDEK' ve sürüm 1 ile başlar", veri[:8], b"PTYEDEK\x01")
+
+    # Test 7: canlı veritabanı yerine geri yükleme (geçici klasörde sahte canlı veritabanı)
+    canli_klasoru = os.path.join(klasor, "canli")
+    os.makedirs(canli_klasoru)
+    canli = os.path.join(canli_klasoru, "portfoy.db")
+    vt.kur(canli)
+    b = vt.baglan(canli)
+    try:
+        tanimlar(b)
+    finally:
+        b.close()
+    once_dokum = dokum(canli)
+    once = (dosya_sha(canli), sorted(os.listdir(canli_klasoru)))
+    goruldu = {}
+
+    def hayir(_ust, sayilar, eski):
+        goruldu["eski_ayni"] = bool(eski) and os.path.isfile(eski) and dokum(eski) == once_dokum
+        goruldu["sayilar"] = sayilar
+        return False
+
+    sonuc = ygy.canliya_yukle(yedek, parola, canli, hayir, simdi=zaman)
+    s.esit("7) onay verilmezse sonuç 'vazgecildi'", sonuc["durum"], "vazgecildi")
+    s.kontrol("7) onay sorulmadan önce mevcut veritabanı .eski olarak yedeklenmişti", goruldu.get("eski_ayni"))
+    s.esit("7) onay ekranına mevcut satır sayıları verildi", (goruldu.get("sayilar") or {}).get("hesaplar"), 8)
+    s.esit("7) onay verilmezse canlı veritabanının baytları ve klasör değişmez (.eski silinir)",
+           (dosya_sha(canli), sorted(os.listdir(canli_klasoru))), once)
+    for cevap, beklenen_cevap in [("", False), ("h", False), ("hayır", False), ("x", False), ("e", True),
+                                  ("E", True), ("evet", True)]:
+        s.esit(f"7) onay sorusu: '{cevap}' -> {'evet' if beklenen_cevap else 'hayır'}",
+               ygy.onay_sor("?", girdi=lambda _m, c=cevap: c), beklenen_cevap)
+
+    def kapali_girdi(_mesaj):
+        raise EOFError
+
+    with redirect_stdout(io.StringIO()):
+        eof_cevabi = ygy.onay_sor("?", girdi=kapali_girdi)
+    s.esit("7) onay sorusu: girdi kapanırsa (EOF) hayır", eof_cevabi, False)
+    kod, cikti = cli_calistir(ygy, [yedek, "--veritabani", canli], parola_sor=lambda: parola,
+                              onay_sor=lambda *a, **k: False)
+    s.kontrol("7) komut satırında 'hayır': çıkış 0 ve 'değişmedi' yazar", kod == 0 and "değişmedi" in cikti,
+              f"{kod}: {cikti[-300:]}")
+    s.esit("7) komut satırında 'hayır': canlı veritabanı ve klasör değişmedi",
+           (dosya_sha(canli), sorted(os.listdir(canli_klasoru))), once)
+
+    acik = vt.baglan(canli)
+    try:
+        s.reddedilmeli("başka bağlantı açıkken canlı veritabanının yerine yazılmaz", lambda: ygy.canliya_yukle(
+            yedek, parola, canli, lambda *a: True, simdi=zaman), (yo.YedekHatasi,), "açık")
+    finally:
+        acik.close()
+    s.esit("   bu retten sonra canlı veritabanı ve klasör değişmedi",
+           (dosya_sha(canli), sorted(os.listdir(canli_klasoru))), once)
+
+    sonuc = ygy.canliya_yukle(yedek, parola, canli, lambda *a: True, simdi=zaman)
+    s.esit("onay verilirse sonuç 'yuklendi'", sonuc["durum"], "yuklendi")
+    s.kontrol("onaydan sonra canlı veritabanı yedekle birebir aynı", dokum(canli) == dokum(kaynak))
+    eski = sonuc["eski"] or ""
+    s.kontrol("önceki veritabanı .eski olarak korundu ve eskisiyle aynı",
+              os.path.isfile(eski) and dokum(eski) == once_dokum)
+    s.esit("canlı klasörde yalnızca veritabanı ve .eski var", sorted(os.listdir(canli_klasoru)),
+           ["portfoy.db", "portfoy.db.20261110_120000.eski"])
+
+    # OneDrive: canlı veritabanı oraya yazılmaz (ortam değişkeni geçici klasöre yönlendirilir)
+    sahte_onedrive = os.path.join(klasor, "SahteOneDrive")
+    os.makedirs(sahte_onedrive)
+    eski_ortam = {ad: os.environ.get(ad) for ad in yo.ONEDRIVE_DEGISKENLERI}
+    try:
+        for ad in yo.ONEDRIVE_DEGISKENLERI:
+            os.environ.pop(ad, None)
+        os.environ["OneDrive"] = sahte_onedrive
+        od_hedef = os.path.join(sahte_onedrive, "portfoy.db")
+        s.reddedilmeli("OneDrive içine geri yükleme (--hedef) reddedilir", lambda: ygy.hedefe_yukle(
+            yedek, parola, od_hedef), (yo.YedekHatasi,), "OneDrive")
+        s.reddedilmeli("OneDrive içindeki canlı veritabanına geri yükleme reddedilir", lambda: ygy.canliya_yukle(
+            yedek, parola, od_hedef, lambda *a: True), (yo.YedekHatasi,), "OneDrive")
+        s.esit("   OneDrive klasörüne dosya yazılmadı", os.listdir(sahte_onedrive), [])
+        s.kontrol("OneDrive içindeki yedek klasörü 'OneDrive' olarak tanınır",
+                  yedek_al.konum_notu(os.path.join(sahte_onedrive, "PiyasaTarayiciYedek"), canli).startswith("OneDrive"))
+        s.kontrol("durum raporu: canlı veritabanı OneDrive içindeyse uyarır",
+                  "OneDrive" in (pdurum.onedrive_uyarisi(od_hedef) or ""))
+        s.esit("durum raporu: OneDrive dışındaki veritabanı için uyarı yok", pdurum.onedrive_uyarisi(canli), None)
+    finally:
+        for ad, deger in eski_ortam.items():
+            if deger is None:
+                os.environ.pop(ad, None)
+            else:
+                os.environ[ad] = deger
+
+    # WAL: kaydedilmemiş işlemi olan açık bağlantı varken alınan yedek tutarlı olmalı
+    wal_yol = os.path.join(klasor, "wal.db")
+    vt.kur(wal_yol)
+    b = vt.baglan(wal_yol)
+    try:
+        senaryo(b)
+        s.kontrol("WAL: kaydedilmiş değişiklikler henüz WAL dosyasında", os.path.getsize(wal_yol + "-wal") > 0)
+        b.execute("BEGIN IMMEDIATE")
+        b.execute("INSERT INTO kurumlar (kod, ad) VALUES (?, ?)", ("kaydedilmemis", "Kaydedilmemiş kurum"))
+        _, wal_sonuc = yedek_al.yedek_al(wal_yol, [os.path.join(klasor, "wal_yedek")], parola, simdi=zaman)
+        b.execute("ROLLBACK")
+    finally:
+        b.close()
+    wal_hedef = os.path.join(klasor, "wal_geri.db")
+    ygy.hedefe_yukle(wal_sonuc[0]["yol"], parola, wal_hedef)
+    gb = vt.baglan(wal_hedef)
+    try:
+        s.kontrol("WAL: yedek, WAL'daki kaydedilmiş bütün işlemleri içerir (6.1 sonuçları aynı)",
+                  pdurum.durum_hesapla(gb, DEGERLEME) == beklenen)
+        s.esit("WAL: kaydedilmemiş işlem yedeğe girmedi", gb.execute(
+            "SELECT COUNT(*) FROM kurumlar WHERE kod = ?", ("kaydedilmemis",)).fetchone()[0], 0)
+        s.esit("WAL: integrity_check = ok", gb.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+    finally:
+        gb.close()
+
+    # Denetçi bulguları: eski yan dosyalar, onay sırasında değişen canlı veritabanı
+    bayat_kaynak = os.path.join(klasor, "bayat_kaynak.db")
+    vt.kur(bayat_kaynak)
+    b = vt.baglan(bayat_kaynak)
+    try:
+        b.execute("INSERT INTO kurumlar (kod, ad) VALUES (?, ?)", ("yedekte_yok", "Yedekte olmayan kurum"))
+        bayat_wal = dosya_oku(bayat_kaynak + "-wal")
+    finally:
+        b.close()
+    bayat_klasoru = os.path.join(klasor, "bayat")
+    os.makedirs(bayat_klasoru)
+    bayat_hedef = os.path.join(bayat_klasoru, "hedef.db")
+    dosya_yaz(bayat_hedef + "-wal", bayat_wal)
+    s.reddedilmeli("--hedef yanında eski -wal dosyası varsa yazılmaz (yedeğe karışırdı)",
+                   lambda: ygy.hedefe_yukle(yedek, parola, bayat_hedef), (yo.YedekHatasi,), "yan dosya")
+    s.esit("   hedef oluşmadı, eski -wal yerinde duruyor", sorted(os.listdir(bayat_klasoru)), ["hedef.db-wal"])
+    s.reddedilmeli("canlı veritabanı yokken yanında eski -wal varsa geri yüklenmez",
+                   lambda: ygy.canliya_yukle(yedek, parola, bayat_hedef, lambda *a: True), (yo.YedekHatasi,),
+                   "yan dosya")
+    s.esit("   canlı veritabanı oluşmadı", sorted(os.listdir(bayat_klasoru)), ["hedef.db-wal"])
+
+    def onayda_kayit_gir(*_):
+        # Onay ekranı açıkken başka bir program kayıt girip kapanıyor
+        diger = vt.baglan(canli)
+        try:
+            diger.execute("INSERT INTO kurumlar (kod, ad) VALUES (?, ?)", ("onayda_girilen", "Onayda girilen"))
+        finally:
+            diger.close()
+        return True
+
+    def onayda_girilen_sayisi():
+        k = yo.okuma_baglantisi(canli)
+        try:
+            return k.execute("SELECT COUNT(*) FROM kurumlar WHERE kod = ?", ("onayda_girilen",)).fetchone()[0]
+        finally:
+            k.close()
+
+    canli_once = sorted(os.listdir(canli_klasoru))
+    s.reddedilmeli("onay beklenirken canlı veritabanına kayıt girildiyse geri yüklenmez", lambda: ygy.canliya_yukle(
+        yedek, parola, canli, onayda_kayit_gir, simdi=datetime(2026, 11, 10, 13, 0, 0)), (yo.YedekHatasi,),
+        "yeni kayıt girildi")
+    s.esit("   onayda girilen kayıt canlı veritabanında duruyor", onayda_girilen_sayisi(), 1)
+    s.esit("   bu retten sonra klasörde yeni .eski kalmadı", sorted(os.listdir(canli_klasoru)), canli_once)
+
+    eski_stdin = sys.stdin
+    try:
+        sys.stdin = io.StringIO("parola girdisi\n")
+        s.reddedilmeli("gerçek terminal yoksa parola sorulmaz (ekranda görünebilirdi)",
+                       lambda: yo.parola_al("Parola: "), (yo.YedekHatasi,), "terminal")
+    finally:
+        sys.stdin = eski_stdin
+    p_bozuk = bytearray(veri)
+    p_bozuk[10] = 5
+    reddedilen("scrypt p sınırın üstündeyse scrypt çalışmadan reddedilir", bytes(p_bozuk), icerir="geçersiz")
+
+    # Komut satırı: anlaşılır hata, traceback yok, parola ekranda yok
+    cli_hedef = os.path.join(klasor, "cli_hedef.db")
+    kod, cikti = cli_calistir(ygy, [yedek, "--hedef", cli_hedef], parola_sor=lambda: yanlis)
+    s.esit("komut satırı, yanlış parola: çıkış kodu 1", kod, 1)
+    s.kontrol("komut satırı, yanlış parola: anlaşılır mesaj, traceback yok",
+              "[HATA]" in cikti and "parola yanlış" in cikti and "Traceback" not in cikti, cikti)
+    s.kontrol("komut satırı: parola çıktıda geçmez", parola not in cikti and yanlis not in cikti)
+    s.kontrol("komut satırı, yanlış parola: hedef dosya oluşmadı", not os.path.exists(cli_hedef))
+    kesik = os.path.join(klasor, "kesik.ptyedek")
+    dosya_yaz(kesik, veri[:len(veri) // 2])
+    kod, cikti = cli_calistir(ygy, [kesik, "--hedef", cli_hedef], parola_sor=lambda: parola)
+    s.kontrol("komut satırı, kesik dosya: çıkış 1, 'kesik' mesajı, traceback yok",
+              kod == 1 and "kesik" in cikti and "Traceback" not in cikti, f"{kod}: {cikti}")
+    s.kontrol("komut satırı, kesik dosya: hedef dosya oluşmadı", not os.path.exists(cli_hedef))
+    kod, cikti = cli_calistir(ygy, [yedek, "--hedef", cli_hedef], parola_sor=lambda: parola)
+    s.kontrol("komut satırı, doğru parola: hedefe yazıldı", kod == 0 and dokum(cli_hedef) == dokum(kaynak),
+              f"{kod}: {cikti}")
+    cli_klasoru = os.path.join(klasor, "cli_yedek")
+    kod, cikti = cli_calistir(yedek_al, ["--veritabani", kaynak], YEDEK_KLASORLERI=[cli_klasoru],
+                              parola_iki_kez=lambda: parola)
+    s.kontrol("yedek_al komut satırı: çıkış 0, yedek doğrulandı",
+              kod == 0 and "[TAMAM]" in cikti and len(os.listdir(cli_klasoru)) == 1, f"{kod}: {cikti}")
+    s.kontrol("yedek_al komut satırı: parola çıktıda geçmez", parola not in cikti)
+    kod, cikti = cli_calistir(yedek_al, ["--veritabani", os.path.join(klasor, "yok.db")],
+                              YEDEK_KLASORLERI=[cli_klasoru], parola_iki_kez=lambda: parola)
+    s.kontrol("yedek_al komut satırı: olmayan veritabanı için anlaşılır hata, traceback yok",
+              kod == 1 and "bulunamadı" in cikti and "Traceback" not in cikti, f"{kod}: {cikti}")
+
+    # Durum raporundaki "son yedek" satırı
+    durum_klasoru = os.path.join(klasor, "durum")
+    os.makedirs(durum_klasoru)
+    klasorler = [durum_klasoru, os.path.join(klasor, "olmayan_klasor")]
+    metin, uyari = pdurum.yedek_durumu(klasorler, zaman, 7)
+    s.kontrol("son yedek: hiç yedek yoksa uyarı", uyari and "bulunamadı" in metin, metin)
+    for ad in ["portfoy_20261101_090000.ptyedek", ".gecici_ab12cd34.ptyedek", "portfoy_20261199_000000.ptyedek",
+               "notlar.txt"]:
+        dosya_yaz(os.path.join(durum_klasoru, ad), b"")
+    metin, uyari = pdurum.yedek_durumu(klasorler, zaman, 7)
+    s.kontrol("son yedek: 9 gün önceki yedek 7 günden eski, uyarı", uyari and "9 gün" in metin, metin)
+    dosya_yaz(os.path.join(durum_klasoru, "portfoy_20261109_080000_2.ptyedek"), b"")
+    metin, uyari = pdurum.yedek_durumu(klasorler, zaman, 7)
+    s.kontrol("son yedek: 1 günlük yedek, uyarı yok, en yenisi seçilir",
+              not uyari and "portfoy_20261109_080000_2" in metin, metin)
+
+    # --kontrol: hiçbir şey yazmadan karşılaştırır
+    r = ygy.kontrol_et(yedek, parola, kaynak)
+    s.kontrol("--kontrol: yedek kaynakla aynı", r["sema_ayni"] and all(t["ayni"] for t in r["tablolar"]))
+    b = vt.baglan(kaynak)
+    try:
+        pk.fiyat_ekle(b, "gram_altin", "2026-11-09", vt.fiyat_coz("4900"), bugun=BUGUN)
+    finally:
+        b.close()
+    once_kaynak = (dosya_sha(kaynak), sorted(os.listdir(klasor)))
+    r = ygy.kontrol_et(yedek, parola, kaynak)
+    s.esit("--kontrol: yedekten sonra eklenen fiyat yalnızca fiyatlar tablosunda fark gösterir",
+           [t["tablo"] for t in r["tablolar"] if not t["ayni"]], ["fiyatlar"])
+    s.esit("--kontrol hiçbir dosya yazmaz", (dosya_sha(kaynak), sorted(os.listdir(klasor))), once_kaynak)
+
+
+def gercek_dosyalar():
+    """Gerçek veritabanının boyut ve değişme zamanı ile gerçek yedek klasörlerinin dosya listesi.
+
+    Dosyalar açılmaz, yalnızca bilgileri okunur.
+    """
+    vt_bilgi = None
+    if os.path.exists(VERITABANI_YOLU):
+        bilgi = os.stat(VERITABANI_YOLU)
+        vt_bilgi = (bilgi.st_size, bilgi.st_mtime_ns)
+    klasorler = {}
+    for klasor in YEDEK_KLASORLERI:
+        try:
+            klasorler[str(klasor)] = sorted(os.listdir(klasor))
+        except OSError:
+            klasorler[str(klasor)] = None
+    return vt_bilgi, klasorler
+
+
 def main():
     """Bütün doğrulamaları çalıştırır; biri bile hatalıysa hata koduyla çıkar."""
     sys.stdout.reconfigure(encoding="utf-8")
     gercek_vt_vardi = os.path.exists(VERITABANI_YOLU)
+    gercek_once = gercek_dosyalar()
     s = Sayac()
     donusumler(s)
     with tempfile.TemporaryDirectory(prefix="vt_dogrulama_", ignore_cleanup_errors=True) as klasor:
@@ -489,7 +923,9 @@ def main():
             b.close()
         iptal_ve_bagli_kayitlar(s, klasor)
         gelecege_bakma(s, klasor, beklenen)
+        yedek_ve_geri_yukleme(s, klasor, beklenen)
     s.esit("gerçek veritabanı dosyasının varlığı değişmedi", os.path.exists(VERITABANI_YOLU), gercek_vt_vardi)
+    s.kontrol("gerçek veritabanı ve gerçek yedek klasörleri (OneDrive) değişmedi", gercek_dosyalar() == gercek_once)
 
     print()
     print(f"Toplam {s.tamam + s.hata} kontrol: {s.tamam} TAMAM, {s.hata} HATA")

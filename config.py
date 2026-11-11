@@ -1,3 +1,5 @@
+import os
+
 # Takip edilen sembollerin listesi.
 # ticker: yfinance'te kullanılan kod
 # ad: okunabilir ad
@@ -156,6 +158,22 @@ try:
     from config_yerel import VERITABANI_YOLU  # noqa: F401
 except ImportError:
     pass
+
+# Şifreli yedeklerin (.ptyedek) yazılacağı klasörler. yedek_al.py her yedeği hepsine yazar.
+# Varsayılan: OneDrive klasörünün içinde PiyasaTarayiciYedek/. OneDrive'ın yeri Windows'un
+# OneDrive ortam değişkeninden okunur, kodda kişisel yol yoktur. OneDrive yoksa proje
+# içindeki yedekler/ kullanılır (aynı disk olduğu için yedek_al.py uyarır).
+# USB gibi ek ya da farklı yollar config_yerel.py'de tanımlanır, örnek:
+#     YEDEK_KLASORLERI = [r"C:\Kullanici\OneDrive\PiyasaTarayiciYedek", r"E:\PiyasaTarayiciYedek"]
+# Canlı veritabanı OneDrive'a konmaz; oraya yalnızca şifreli yedekler gider.
+_ONEDRIVE = os.environ.get("OneDrive")
+YEDEK_KLASORLERI = [os.path.join(_ONEDRIVE, "PiyasaTarayiciYedek")] if _ONEDRIVE else ["yedekler"]
+try:
+    from config_yerel import YEDEK_KLASORLERI  # noqa: F401
+except ImportError:
+    pass
+# portfoy_durum.py son yedek bu kadar günden eskiyse ya da hiç yedek yoksa uyarır
+YEDEK_UYARI_GUN = 7
 
 # PNG grafiklerin kaydedileceği klasörler
 GRAFIK_KLASORU = "grafikler"

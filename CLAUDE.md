@@ -19,9 +19,9 @@ Tüm Python betikleri kök dizindedir (paket yapısı yok). Aşağıdakilerin he
 | `grafikler/` | Üretilen grafikler |
 | `raporlar/` | Faz raporları (yerel) |
 | `.env` | EVDS API anahtarı |
-| `config_yerel.py` | Kişisel maliyet oranları, isteğe bağlı veritabanı yolu |
+| `config_yerel.py` | Kişisel maliyet oranları, isteğe bağlı veritabanı yolu ve yedek klasörleri |
 | `veritabani/` | İşlem veritabanı (`portfoy.db`) ve SQLite yan dosyaları |
-| `yedekler/` | Şifreli veritabanı yedekleri (3b'de eklenecek) |
+| `yedekler/` | Şifreli yedekler (`*.ptyedek`); yalnızca OneDrive yoksa kullanılan yedek klasörü |
 
 ## Önemli dosyalar
 
@@ -29,15 +29,16 @@ Tüm Python betikleri kök dizindedir (paket yapısı yok). Aşağıdakilerin he
 - `config.py`: Semboller, portföyler, maliyet ve vergi varsayımları, dosya yolları. `config_yerel.py` varsa kişisel oranları oradan okur.
 - `veri_cek.py` (Yahoo), `evds_cek.py` (EVDS): İndirme adımları.
 - `tl_donusum.py`, `gostergeler.py`, `backtest.py`, `tl_mevduat.py`, `portfoy_backtest.py`, `arac_maliyet.py`: Hesap motorları.
-- İşlem veritabanı: `veritabani.py` (bağlantı, şema, göç, sayı dönüşümleri), `portfoy_kayit.py` (doğrulamalı yazma; dashboard da bunu kullanacak), `islem_ekle.py` (komut satırından kayıt), `portfoy_durum.py` (durum raporu, dosya yazmaz).
+- İşlem veritabanı: `veritabani.py` (bağlantı, şema, göç, sayı dönüşümleri), `portfoy_kayit.py` (doğrulamalı yazma; dashboard da bunu kullanacak), `islem_ekle.py` (komut satırından kayıt), `portfoy_durum.py` (durum raporu ve son yedek uyarısı, dosya yazmaz).
+- Şifreli yedek: `yedek_ortak.py` (anlık görüntü, AES-256-GCM, scrypt, güvenli dosya yazma), `yedek_al.py`, `yedek_geri_yukle.py` (`--kontrol`, `--hedef` ya da onaylı canlı geri yükleme). Yedek klasörleri `config.py`'deki `YEDEK_KLASORLERI`; varsayılan OneDrive içinde `PiyasaTarayiciYedek/`.
 - `*_ozet.py`, `*_grafik.py`: Rapor tabloları ve grafikler.
-- Doğrulama betikleri: `gosterge_dogrulama.py`, `backtest_dogrulama.py`, `portfoy_dogrulama.py`, `mevduat_dogrulama.py`, `arac_dogrulama.py`, `veritabani_dogrulama.py`. Sonuçları bağımsız yöntemle yeniden hesaplar ve geleceğe bakma testi yaparlar. Dosya yazmazlar. `veritabani_dogrulama.py` yalnızca geçici klasörde, uydurma sayılarla çalışır.
+- Doğrulama betikleri: `gosterge_dogrulama.py`, `backtest_dogrulama.py`, `portfoy_dogrulama.py`, `mevduat_dogrulama.py`, `arac_dogrulama.py`, `veritabani_dogrulama.py`. Sonuçları bağımsız yöntemle yeniden hesaplar ve geleceğe bakma testi yaparlar. Dosya yazmazlar. `veritabani_dogrulama.py` yalnızca geçici klasörde, uydurma sayılarla ve rastgele üretilen parolayla çalışır.
 
 ## Adım sırası
 
 1. Sağlamlaştırma: bitti.
 2. Araç seçimi: bitti.
-3. İşlem veritabanı ve yedek: 3a (veritabanı, kayıt, durum raporu) uygulandı, kullanıcı incelemesinde. 3b (şifreli yedek) ve fiyat dosyası yükleyici ayrı onay bekliyor. Plan: `raporlar/faz5_veritabani_plan.md`.
+3. İşlem veritabanı ve yedek: 3a (veritabanı, kayıt, durum raporu) bitti (commit 580fef1). 3b (şifreli yedek) uygulandı, kullanıcı incelemesinde. Fiyat dosyası yükleyici ayrı onay bekliyor. Plan: `raporlar/faz5_veritabani_plan.md`.
 4. Dashboard.
 
 Her yeni iş için önce plan yazılır ve kullanıcıya sunulur. Onay olmadan kod yazılmaz.
@@ -56,6 +57,9 @@ Her yeni iş için önce plan yazılır ve kullanıcıya sunulur. Onay olmadan k
 - Her commit öncesi `git status` ve `git diff --staged` kontrol edilir.
 - SQL sorguları parametreli yazılır. Değerler sorguya f-string, `%`, `+` ya da `.format` ile eklenmez.
 - Dashboard yalnızca `127.0.0.1` üzerinde çalışır. `0.0.0.0` ya da dış arayüz kullanılmaz.
+- Yedek parolası yalnızca `getpass` ile alınır. Dosyaya, loga, ekrana, ortam değişkenine ya da komut satırı argümanına yazılmaz. Şifresiz veritabanı görüntüsü diske geçici dosya olarak da yazılmaz.
+- Canlı veritabanı OneDrive'a konmaz. OneDrive'a yalnızca `.ptyedek` dosyaları gider.
+- Testler gerçek veritabanına ve gerçek yedek klasörlerine dokunmaz.
 
 ## Web istekleri
 
@@ -64,9 +68,9 @@ Her yeni iş için önce plan yazılır ve kullanıcıya sunulur. Onay olmadan k
 
 ## Bağımlılıklar
 
-- Yeni paket `requirements.txt`'e sabit sürümle (`paket==x.y.z`) eklenir.
+- Yeni paket `requirements.txt`'e sabit sürümle (`paket==x.y.z`) eklenir. Yalnızca geliştirmede gereken araçlar (`pip-audit` gibi) `requirements-dev.txt`'e girer.
 - Gerekçesi planda ve commit mesajında yazılır.
-- `pip-audit` çalıştırılır, sonucu rapora eklenir.
+- `pip-audit -r requirements.txt` çalıştırılır, sonucu rapora eklenir.
 
 ## Sonuçları etkileyebilecek değişiklikler
 

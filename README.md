@@ -9,7 +9,7 @@ Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döv
 | Dosya | Görevi |
 |---|---|
 | `calistir.py` | Tüm adımları sırayla çalıştırır, veri tazeliğini kontrol eder, üretilen dosyaları özetler |
-| `config.py` | Sembol ve TL varlık listeleri, kapanış saatleri, dosya yolları, veritabanı yolu |
+| `config.py` | Sembol ve TL varlık listeleri, kapanış saatleri, dosya yolları, veritabanı yolu, yedek klasörleri |
 | `veri_cek.py` | Yahoo Finance'ten günlük veriyi indirip `data/` klasörüne kaydeder |
 | `veri_kontrol.py` | CSV'leri okuyup veri kalitesi tablosunu yazdırır |
 | `tl_donusum.py` | Ham serilerden TL bazında OHLC serilerini üretip `data/tl/` klasörüne kaydeder |
@@ -35,8 +35,11 @@ Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döv
 | `veritabani.py` | İşlem veritabanının bağlantısı, şeması, göçleri ve sayı dönüşümleri |
 | `portfoy_kayit.py` | Veritabanına doğrulamalı yazma fonksiyonları (komut satırı ve ileride dashboard ortak kullanır) |
 | `islem_ekle.py` | Komut satırından kurum, hesap, işlem, vade ve fiyat girer; kaydetmeden önce özet gösterip onay ister |
-| `portfoy_durum.py` | Hesap ve kova değerlerini, P10 ağırlıklarını, FIFO maliyeti ve uyarıları ekrana yazar; dosya yazmaz |
-| `veritabani_dogrulama.py` | Geçici veritabanında örnek senaryoyu elle hesaplanmış değerlerle karşılaştırır, kısıtları ve geleceğe bakmayı test eder |
+| `portfoy_durum.py` | Hesap ve kova değerlerini, P10 ağırlıklarını, FIFO maliyeti, uyarıları ve son yedeğin yaşını ekrana yazar; dosya yazmaz |
+| `yedek_ortak.py` | Şifreli yedeğin ortak parçaları: anlık görüntü, AES-256-GCM şifreleme ve çözme, güvenli dosya yazma |
+| `yedek_al.py` | Veritabanının şifreli yedeğini alır, tanımlı her klasöre yazar ve her dosyayı geri okuyarak doğrular |
+| `yedek_geri_yukle.py` | Yedeği çözüp kontrol eder; yeni bir dosyaya ya da onayla canlı veritabanının yerine yükler, `--kontrol` ile yalnızca karşılaştırır |
+| `veritabani_dogrulama.py` | Geçici veritabanında örnek senaryoyu elle hesaplanmış değerlerle karşılaştırır; kısıtları, geleceğe bakmayı, yedekleme ve geri yüklemeyi test eder |
 
 ## Kurulum
 
@@ -46,6 +49,7 @@ Python 3.12 veya üstü gerekir; işlem veritabanı `sqlite3`'ün `autocommit` a
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+pip install -r requirements-dev.txt   # yalnızca geliştirme: pip-audit ile bağımlılık denetimi
 ```
 
 TCMB verileri için proje klasöründe bir `.env` dosyası oluşturup EVDS anahtarınızı `EVDS_API_KEY` adıyla yazın. Bu dosya `.gitignore` içindedir; anahtarı hiçbir yere kopyalamayın. Kod anahtarı yalnızca çalışma anında okur ve ekrana yazmaz.
@@ -350,7 +354,7 @@ S&P 500 için otomatik bir kaynak aranmayacak. Yerel geçmiş seri backtest içi
 
 ## İşlem veritabanı
 
-Gerçek işlemler (alış, satış, para yatırma ve çekme, kâr payı, hesaplar arası aktarım) yerel bir SQLite dosyasında tutulur. Dosya varsayılan olarak `veritabani/portfoy.db` yolundadır; başka bir yol `config_yerel.py` içinde `VERITABANI_YOLU` ile verilebilir. Veritabanı ve yan dosyaları git dışındadır. Yeni paket gerekmez, Python'un `sqlite3` modülü kullanılır.
+Gerçek işlemler (alış, satış, para yatırma ve çekme, kâr payı, hesaplar arası aktarım) yerel bir SQLite dosyasında tutulur. Dosya varsayılan olarak `veritabani/portfoy.db` yolundadır; başka bir yol `config_yerel.py` içinde `VERITABANI_YOLU` ile verilebilir. Veritabanı ve yan dosyaları git dışındadır. Veritabanı için Python'un `sqlite3` modülü kullanılır; yalnızca şifreli yedek için `cryptography` paketi gerekir. Canlı veritabanı OneDrive gibi eşitlenen bir klasöre konmamalıdır, çünkü eşitleme açık bir SQLite dosyasını bozabilir.
 
 ### Kurulum ve kullanım
 
@@ -363,6 +367,7 @@ python islem_ekle.py kova-hedef ACIL <tutar>
 python islem_ekle.py acilis         # açılış bakiyeleri; maliyet bilinmiyorsa boş bırakılır
 python islem_ekle.py fiyat          # elle fiyat
 python portfoy_durum.py             # güncel durum; --tarih YYYY-AA-GG ile geçmiş bir gün
+python yedek_al.py                  # şifreli yedek (bkz. "Şifreli yedek")
 ```
 
 Diğer komutlar: `alis`, `satis`, `yatir`, `cek`, `masraf`, `aktar`, `kar-payi`, `vade-ac`, `vade-kapat`, `fiyat-sil <no>`, `iptal <no>`, `liste`. Hepsi için: `python islem_ekle.py -h`.
@@ -412,12 +417,55 @@ Değer, `miktar × fiyat` çarpımı Python tam sayılarıyla hesaplanıp kuruş
 - Python kurallarıyla ve doğrudan SQL ile reddedilmesi gereken kayıtlar (CHECK, FOREIGN KEY, STRICT, tetikleyiciler)
 - iptal, kâr payı ile vade bağlantısı, aktarımla maliyet taşıma
 - geleceğe bakma
+- şifreli yedek: yedek alıp geri yükleyince verinin birebir aynı çıkması; yanlış parolanın, başlıkta ya da şifreli içerikte tek baytı değişmiş dosyanın ve kesik dosyanın reddedilmesi (hiçbir durumda hedefte dosya oluşmaması); aynı veriyle alınan iki yedeğin tuz, nonce ve şifreli içeriğinin farklı olması; dosyada düz metin tablo adı ve SQLite başlığı bulunmaması; onay verilmezse canlı veritabanının değişmemesi; başka bir bağlantı açıkken, onay beklenirken canlı veritabanı değiştiğinde, hedefin yanında eski `-wal` dosyası varken ve OneDrive içine geri yüklemenin reddedilmesi; gerçek terminal yokken parolanın sorulmaması; WAL kipinde, açık bir işlem varken alınan yedeğin tutarlı olması; komut satırında traceback ve parola görünmemesi
+
+Yedek testlerinin parolası her çalıştırmada `secrets` ile rastgele üretilir ve yalnızca bellekte durur. Testler gerçek yedek klasörlerine yazmaz; sonda gerçek veritabanının ve yedek klasörlerinin değişmediği de kontrol edilir.
 
 ### Sınırlar
 
 - **Vade durumu tarih taşımaz.** "Bozuldu" ya da kâr payısız "doldu" yapılan vadeler geçmiş tarihli raporda da kapalı görünür. Kâr payına bağlanan vadeler, kâr payının tarihine göre doğru gösterilir.
 - **Kova hedef tutarı tarih taşımaz.** Hedef sonradan değiştirilirse geçmiş tarihli raporda da yeni hedefle fark ve doluluk hesaplanır.
-- **Yedek henüz yok.** Şifreli yedek alma ve geri yükleme ayrı bir adımda eklenecektir. O zamana kadar veritabanını koruyan tek şey diskin şifrelenmesidir.
+- **Canlı veritabanı şifresizdir.** Bilgisayardaki dosyayı disk şifrelemesi (Windows "Cihaz şifrelemesi" ya da BitLocker) korur. Yedekler ayrıca şifrelenir.
+- **Parola unutulursa yedek açılamaz.** Kurtarma yolu yoktur. Parola bir parola yöneticisinde saklanmalıdır.
+- **Eski yedekler otomatik silinmez.** Yedekler küçük dosyalardır, gerekirse elle silinir.
+- **Parola bellekten silinemez.** Python metinleri bellekte üzerine yazılamadığı için parola, program kapanana kadar süreç belleğinde kalabilir. Diske, ekrana ya da loga yazılmaz.
+
+### Şifreli yedek
+
+```powershell
+python yedek_al.py                                            # parolayı iki kez sorar
+python yedek_geri_yukle.py <dosya>.ptyedek --kontrol          # veriyi değiştirmeden canlı veritabanıyla karşılaştırır
+python yedek_geri_yukle.py <dosya>.ptyedek --hedef deneme.db  # yeni dosyaya yükler, canlıya dokunmaz
+python yedek_geri_yukle.py <dosya>.ptyedek                    # canlı veritabanının yerine yükler (onaylı)
+```
+
+**Nereye yazılır:** `config.py`'deki `YEDEK_KLASORLERI` listesindeki her klasöre. Varsayılan klasör OneDrive içindeki `PiyasaTarayiciYedek/`'tir. OneDrive'ın yeri Windows'un `OneDrive` ortam değişkeninden okunur, bu yüzden kodda kişisel bir yol yoktur. OneDrive yoksa proje içindeki `yedekler/` kullanılır ve "aynı disk" uyarısı verilir. USB bellek gibi ek klasörler `config_yerel.py` içinde tanımlanır (bu dosya git dışındadır):
+
+```python
+# config_yerel.py (örnek yollar)
+YEDEK_KLASORLERI = [r"C:\Kullanici\OneDrive\PiyasaTarayiciYedek", r"E:\PiyasaTarayiciYedek"]
+```
+
+Takılı olmayan bir USB klasörü atlanır ve sonunda hata olarak bildirilir. OneDrive'a yalnızca şifreli `.ptyedek` dosyaları gider. Dosya yüklenmeden önce şifrelendiği için bulut sağlayıcısı içeriği göremez.
+
+**Yöntem:**
+
+1. **Anlık görüntü:** Canlı dosya kopyalanmaz. `sqlite3` backup API ile bellekte tutarlı bir görüntü alınır. Böylece WAL dosyasındaki kaydedilmiş değişiklikler dahil olur, başka bir programın yarım kalmış işlemi dahil olmaz. Görüntü `PRAGMA integrity_check` ve `foreign_key_check`'ten geçirilir. Şifresiz hali hiçbir zaman diske yazılmaz.
+2. **Şifreleme:** AES-256-GCM kullanılır. Anahtar paroladan scrypt ile türetilir (n = 2¹⁷, r = 8, p = 1). Bu yaklaşık 128 MB bellek ister ve yarım saniye sürer. Her yedekte 16 baytlık tuz ve 12 baytlık nonce rastgele üretilir. GCM şifrelerken bütünlüğü de korur: dosyada tek bir bayt değişse yedek açılmaz.
+3. **Dosya biçimi:** Başlıkta sihirli metin `PTYEDEK`, biçim sürümü, scrypt ayarları, tuz, nonce ve şifreli içeriğin uzunluğu bulunur. Başlık şifrelenmez ama GCM'nin ek doğrulanan verisi olarak korunur. Şifreli kısımda küçük bir üst bilgi (oluşturma zamanı, şema sürümü, SHA-256, tablo satır sayıları) ve veritabanı durur. Tablo adları dahil hiçbir veri dosyada düz metin olarak geçmez. Bayt düzeninin ayrıntısı `yedek_ortak.py`'nin başındadır.
+4. **Yazma ve doğrulama:** Yedek önce aynı klasörde geçici bir dosyaya yazılır, sonra tek adımda `portfoy_YYYYMMDD_HHMMSS.ptyedek` adına taşınır. Böylece yarım yedek kalmaz. Ardından dosya diskten geri okunup çözülür ve anlık görüntüyle karşılaştırılır. Tutmazsa dosya silinir ve hata bildirilir.
+
+**Parola:** `getpass` ile sorulur ve ekranda görünmez. Gerçek bir terminal yoksa (bazı IDE konsolları gibi) parola ekranda görünebileceği için hiç sorulmaz; komut PowerShell ya da Komut İstemi penceresinde çalıştırılır. Yedek alırken iki kez sorulur, en az 12 karakter olmalıdır. Parola dosyaya, loga, ekrana, ortam değişkenine ya da komut satırı argümanına yazılmaz. Argüman ve ortam değişkeni kabuk geçmişine ve süreç listesine düşebildiği için bilerek desteklenmez.
+
+**Geri yükleme:** Yedek önce bellekte çözülür ve kontrol edilir: GCM bütünlüğü, içerideki SHA-256, `integrity_check`, `foreign_key_check` ve şema sürümü. Yanlış parolada, bozuk ya da kesik dosyada anlaşılır bir hata mesajı yazılır. Traceback gösterilmez, hiçbir dosya yazılmaz.
+
+- `--hedef YOL`: Yedek yeni bir dosyaya yazılır, canlı veritabanına dokunulmaz. Var olan bir dosyanın üzerine yazılmaz.
+- Hedefin yanında eski bir `-wal`, `-shm` ya da `-journal` dosyası varsa geri yükleme reddedilir. Böyle bir dosya, yeni yazılan veritabanına ilk açılışta uygulanır ve yedeği eski veriyle karıştırır. Bozuk bir veritabanı elle taşınacaksa yan dosyalarıyla birlikte taşınmalıdır.
+- Seçeneksiz: Mevcut veritabanı önce aynı klasöre `portfoy.db.<zaman>.eski` adıyla yedeklenir. Ardından yedeğin ve mevcut veritabanının tablo satır sayıları gösterilir ve onay sorulur. Varsayılan cevap "hayır"dır. Hayır denirse canlı veritabanı değişmez, `.eski` kopyası silinir. Evet denirse önce, onay beklenirken canlı veritabanına yeni kayıt girilip girilmediğine bakılır. Girildiyse o kayıt `.eski` kopyasında olmadığı için geri yükleme yapılmaz. Ardından veritabanının başka bir programda açık olmadığı kontrol edilir. Yedek önce geçici bir dosyaya yazılıp kontrol edilir, sonra tek adımda canlı dosyanın yerine konur.
+- `--kontrol`: Veriyi değiştirmeden ve dosya oluşturmadan yedeği canlı veritabanıyla tablo tablo karşılaştırır. Ayda bir çalıştırılması önerilir. (SQLite bağlantıyı kapatırken WAL'daki kayıtları ana dosyaya aktarabilir. İçerik aynı kalır, dosyanın değişme zamanı değişebilir.)
+- Hedef ya da canlı veritabanı OneDrive içindeyse geri yükleme reddedilir.
+
+**Son yedek uyarısı:** `portfoy_durum.py` raporun sonunda son yedeğin tarihini yazar. Hiç yedek yoksa ya da son yedek `YEDEK_UYARI_GUN` (7) günden eskiyse uyarır. Bu satır değerleme tarihine değil bugüne bakar. Yalnızca dosya adlarını okur, parola istemez. Canlı veritabanı OneDrive içindeyse ayrıca uyarı verir.
 
 ## Bilinen sınırlamalar
 
