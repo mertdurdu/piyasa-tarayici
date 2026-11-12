@@ -38,7 +38,7 @@ Tüm Python betikleri kök dizindedir (paket yapısı yok). Aşağıdakilerin he
 
 1. Sağlamlaştırma: bitti.
 2. Araç seçimi: bitti.
-3. İşlem veritabanı ve yedek: 3a (veritabanı, kayıt, durum raporu) bitti (commit 580fef1). 3b (şifreli yedek) uygulandı, kullanıcı incelemesinde. Fiyat dosyası yükleyici ayrı onay bekliyor. Plan: `raporlar/faz5_veritabani_plan.md`.
+3. İşlem veritabanı ve yedek: 3a (veritabanı, kayıt, durum raporu) bitti (commit 580fef1). 3b (şifreli yedek) bitti (commit d45bf42). Fiyat dosyası yükleyici ayrı onay bekliyor. Plan: `raporlar/faz5_veritabani_plan.md`.
 4. Dashboard.
 
 Her yeni iş için önce plan yazılır ve kullanıcıya sunulur. Onay olmadan kod yazılmaz.
@@ -60,6 +60,8 @@ Her yeni iş için önce plan yazılır ve kullanıcıya sunulur. Onay olmadan k
 - Yedek parolası yalnızca `getpass` ile alınır. Dosyaya, loga, ekrana, ortam değişkenine ya da komut satırı argümanına yazılmaz. Şifresiz veritabanı görüntüsü diske geçici dosya olarak da yazılmaz.
 - Canlı veritabanı OneDrive'a konmaz. OneDrive'a yalnızca `.ptyedek` dosyaları gider.
 - Testler gerçek veritabanına ve gerçek yedek klasörlerine dokunmaz.
+- `.claude/settings.json` izin kuralları Claude'un şu dosyaları okumasını ve yazmasını engeller: çalışma klasörü içinde `.env` ve `.env.*`, `config_yerel.py`, `veritabani/`, `yedekler/` ve `*.db*`; diskin tamamında yalnızca `*.ptyedek` ve `portfoy.db*`. Ayrıca `git push --force`, `git reset --hard` ve `git clean` komutlarını engeller. Bu bir kaza önleyicidir, güvenlik sınırı değildir; buradaki kurallar aynen geçerlidir.
+- Denetçinin sızıntı ve kişisel oran kontrolleri `.env`'yi ve `config_yerel.py`'yi Bash'te Python ile (`dotenv_values`, `runpy`) okur ve değer yazdırmaz. Bu komutları engelleyen kural eklenmez.
 
 ## Web istekleri
 
