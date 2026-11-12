@@ -34,8 +34,8 @@ Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döv
 | `arac_dogrulama.py` | Yeni motorun eski P10'u birebir ürettiğini, FIFO ve endeksleme hesabını, geleceğe bakmayı test eder |
 | `veritabani.py` | İşlem veritabanının bağlantısı, şeması, göçleri ve sayı dönüşümleri |
 | `portfoy_kayit.py` | Veritabanına doğrulamalı yazma fonksiyonları (komut satırı ve ileride dashboard ortak kullanır) |
-| `islem_ekle.py` | Komut satırından kurum, hesap, işlem, vade ve fiyat girer; kaydetmeden önce özet gösterip onay ister |
-| `portfoy_durum.py` | Hesap ve kova değerlerini, P10 ağırlıklarını, FIFO maliyeti, uyarıları ve son yedeğin yaşını ekrana yazar; dosya yazmaz |
+| `islem_ekle.py` | Komut satırından kurum, hesap, ayak, strateji, işlem, vade ve fiyat girer; kaydetmeden önce özet gösterip onay ister |
+| `portfoy_durum.py` | Hesap ve kova değerlerini, geçerli stratejinin ağırlıklarını, yeni para dağılımı hesabını, FIFO maliyeti, uyarıları ve son yedeğin yaşını ekrana yazar; dosya yazmaz |
 | `yedek_ortak.py` | Şifreli yedeğin ortak parçaları: anlık görüntü, AES-256-GCM şifreleme ve çözme, güvenli dosya yazma |
 | `yedek_al.py` | Veritabanının şifreli yedeğini alır, tanımlı her klasöre yazar ve her dosyayı geri okuyarak doğrular |
 | `yedek_geri_yukle.py` | Yedeği çözüp kontrol eder; yeni bir dosyaya ya da onayla canlı veritabanının yerine yükler, `--kontrol` ile yalnızca karşılaştırır |
@@ -366,18 +366,23 @@ python islem_ekle.py hesap-ekle     # kurum + varlık + kova
 python islem_ekle.py kova-hedef ACIL <tutar>
 python islem_ekle.py acilis         # açılış bakiyeleri; maliyet bilinmiyorsa boş bırakılır
 python islem_ekle.py fiyat          # elle fiyat
+python islem_ekle.py strateji-liste # stratejiler ve hedefleri; bugün geçerli olan işaretli
+python islem_ekle.py strateji-ekle  # yeni strateji (ör. P10'dan P7'ye geçiş)
 python portfoy_durum.py             # güncel durum; --tarih YYYY-AA-GG ile geçmiş bir gün
+python portfoy_durum.py --yeni-para 20000   # yeni paranın ayaklara dağılımı (hesap, tavsiye değil)
 python yedek_al.py                  # şifreli yedek (bkz. "Şifreli yedek")
 ```
 
-Diğer komutlar: `alis`, `satis`, `yatir`, `cek`, `masraf`, `aktar`, `kar-payi`, `vade-ac`, `vade-kapat`, `fiyat-sil <no>`, `iptal <no>`, `liste`. Hepsi için: `python islem_ekle.py -h`.
+Diğer komutlar: `alis`, `satis`, `yatir`, `cek`, `masraf`, `aktar`, `kar-payi`, `vade-ac`, `vade-kapat`, `fiyat-sil <no>`, `iptal <no>`, `liste`, `ayak-ekle`, `strateji-sil <başlangıç tarihi>`. Hepsi için: `python islem_ekle.py -h`.
 
 Komutlar eksik bilgileri sırayla sorar ve her girdiyi hemen doğrular. Kayıt önce kaydedilmeden denetlenir; bu denetimde bütün kurallar ve veritabanı kısıtları çalışır. Ardından özet ve işlem sonrası bakiyeler gösterilir. Onay sorusunun varsayılan cevabı "hayır"dır. Ondalık ayırıcı virgüldür (`2,75`); nokta, binlik ayırıcı ve işaret kabul edilmez.
 
 ### Yapı
 
-- **Kovalar:** P10, Acil durum, Plan dışı. Kova hesaba bağlıdır; kovası olmayan TL hesapları "dağıtılmamış nakit" olarak ayrı gösterilir ve P10 ağırlıklarına girmez. P10'un hedef ağırlıkları `config.py`'deki P10 tanımından okunur. Kova hedef tutarları kişisel olduğu için kodda değil, veritabanında tutulur.
-- **Kurulumda eklenenler:** Üç kova ve beş genel varlık (gram altın, gram gümüş, TMG, DZE, TL). Kurumlar, hesaplar, kripto varlıkları ve hedef tutarlar kullanıcı tarafından girilir.
+- **Kovalar:** Strateji portföyü (`STRATEJI`), Acil durum, Plan dışı. Kova hesaba bağlıdır; kovası olmayan TL hesapları "dağıtılmamış nakit" olarak ayrı gösterilir ve strateji ağırlıklarına girmez. Strateji kovasına yalnızca bir ayağa bağlı varlık konur; ayağın o an geçerli stratejide olup olmaması fark etmez. Kova hedef tutarları kişisel olduğu için kodda değil, veritabanında tutulur.
+- **Ayaklar:** Stratejinin varlık sınıflarıdır (gram_altin, sp500, bist100, tl_mevduat …). Her varlık en çok bir ayağa bağlanır (TMG → sp500, DZE → bist100, TL → tl_mevduat). Yeni ayak `ayak-ekle` ile tek kayıt olarak eklenir; şema değişmez. Ayak kodu değiştirilemez; hesabı olan varlığın ayağı da değiştirilemez.
+- **Stratejiler:** Kod, ad, başlangıç tarihi ve ayak başına hedef ağırlık (baz puan, toplam tam %100, her ağırlık %0'dan büyük). Bir tarihte geçerli strateji, başlangıcı o tarihe eşit ya da ondan önce olan en son stratejidir; bitiş tarihi saklanmaz, bir sonrakinin başlangıcı bitiştir. Stratejinin kimliği başlangıç tarihidir; kod tekrar edebilir (P10 → P7 → P10). Strateji ve hedefleri değiştirilemez; başlamış strateji (başlangıcı bugün ya da önce) silinemez, yalnızca başlangıcı gelecekte olan strateji `strateji-sil` ile silinebilir. Başlangıcı geçmişte olan strateji geçmiş raporları değiştirdiği için ayrıca uyarı ve onayla eklenir. Toplamın %100 olması veritabanında da denetlenir: hedefler ve strateji satırı aynı işlemde yazılır, strateji kaydedildikten sonra ona hedef eklenemez.
+- **Kurulumda eklenenler:** Üç kova, P10'un dört ayağı, beş genel varlık (gram altın, gram gümüş, TMG, DZE, TL) ve tek strateji: P10, başlangıç 2026-01-01. P10'un ağırlıkları kurulum anında `config.py`'deki P10 tanımından baz puana çevrilerek alınır; tam baz puana denk gelmeyen ağırlık kurulumu durdurur. Kurumlar, hesaplar, kripto varlıkları ve hedef tutarlar kullanıcı tarafından girilir.
 - **İşlemler:** Her işlem bir başlık ve hesap başına bir bacaktan oluşur; örneğin alışta TL hesabından çıkış ve varlık hesabına giriş. Türler: ACILIS, YATIRMA, CEKME, ALIS, SATIS, AKTARIM, KAR_PAYI, MASRAF, IPTAL. Alış ve satış aynı kurumdaki TL hesabıyla yapılır. Aktarımda miktarlar eşit olmalıdır; ücret varsa ayrı bir MASRAF kaydıyla girilir.
 - **Karar kaynağı:** Yıllık dengeleme, düzenli birikim ya da kendi kararım. ACILIS, KAR_PAYI, MASRAF ve IPTAL kayıtlarında boş kalabilir.
 - **Değişmezlik:** İşlemler silinmez ve değiştirilmez; veritabanı tetikleyicileri bunu engeller. Yanlış kayıt `iptal` ile, bacaklarının tersini içeren ve asıl işlemin tarihini taşıyan bir kayıtla düzeltilir. İptal edilen işlem ve onun iptal kaydı hesaplarda birlikte dışarıda kalır.
@@ -391,14 +396,15 @@ Veritabanında kayan nokta tutulmaz:
 
 - TL tutarlar kuruş cinsinden tam sayıdır.
 - Miktar ve birim fiyat 10⁻⁸ ölçekli tam sayıdır; bu, kriptonun 8 ondalığına yeter.
-- Oranlar baz puandır (%42,50 = 4250).
+- Oranlar baz puandır (%42,50 = 4250). Strateji hedef ağırlıkları da baz puandır (%25 = 2500).
 
 Değer, `miktar × fiyat` çarpımı Python tam sayılarıyla hesaplanıp kuruşa yarım yukarı yuvarlanarak bulunur. Fazla ondalık içeren girdi yuvarlanmaz, reddedilir. Tablolar STRICT tanımlıdır, yani yanlış tipte değer yazılamaz. Yabancı anahtar denetimi her bağlantıda açılır ve açık olduğu doğrulanır.
 
 ### Hesaplar (`portfoy_durum.py`)
 
 - **Değer:** Hesap ve kova bazında değer ile genel toplam. Fiyatı olmayan varlığın değeri "bilinmiyor" olur ve kovası "eksik" diye işaretlenir; sıfır sayılmaz.
-- **P10:** Her ayağın değeri, ağırlığı, hedefi ve hedeften farkı (puan ve TL). P10'da fiyatı eksik bir hesap varsa ağırlıklar hesaplanmaz.
+- **Strateji ağırlıkları:** Değerleme tarihinde geçerli stratejiyle, strateji kovasındaki her ayağın değeri, ağırlığı, hedefi ve hedeften farkı (puan ve TL). Rapor başlığında stratejinin kodu, adı ve başlangıcı yazar. Elde olup hedefte olmayan ayak (ör. P7'ye geçince BIST) "hedef %0, hedefte yok" satırıyla, hedefte olup elde olmayan ayak değer 0 ile görünür. Strateji kovasında fiyatı eksik bir hesap varsa ağırlıklar hesaplanmaz. O tarihte geçerli strateji yoksa "strateji tanımlı değil" yazar.
+- **Yeni para dağılımı (`--yeni-para TUTAR`):** Yeni paranın ayaklara nasıl bölünürse hedefe en çok yaklaşılacağını "su doldurma" yöntemiyle hesaplar. Ayağın doluluk oranı değer / hedef ağırlıktır. Oranı en düşük ayaklardan başlayarak oranlar eşitlenecek şekilde para eklenir; bütün açıklar kapanırsa kalan para hedef ağırlıklarla bölünür. Satış yoktur, hedefi %0 olan ayağa para gitmez, toplam tam yeni paraya eşittir. Tam kuruşa çevirmede kalan kuruşlar kesir payı en büyük ayaklara birer birer verilir, eşitlikte ayak kodunun alfabetik sırası belirler. Fiyatı eksik hesap varsa ya da strateji tanımlı değilse hesap yapılmaz, nedeni yazılır. Bu bir hesaptır, al-sat tavsiyesi değildir.
 - **Acil durum:** Güncel tutar, hedef, fark ve doluluk.
 - **Maliyet (FIFO):** Satış ve aktarım en eski partiden başlar. Aktarımda partiler maliyetleri ve tarihleriyle birlikte taşınır. Alış fiyatı bilinmeyen partiler "bilinmiyor" olarak ayrı gösterilir. Satışta tüketilen partilerden biri bile bilinmiyorsa o satışın kâr ve zararı "bilinmiyor" olur. Aynı gündeki işlemlerde önce girişler, sonra aktarımlar, en son satışlar işlenir.
 - **Beklenen kâr payı:** Açık vadeler için `anapara × oran × gün / 365` ile brüt hesaplanır. Yalnızca bilgi içindir, değere eklenmez.
@@ -411,10 +417,13 @@ Değer, `miktar × fiyat` çarpımı Python tam sayılarıyla hesaplanıp kuruş
 `veritabani_dogrulama.py` her testi geçici bir klasörde, uydurma sayılarla kurulmuş yeni bir veritabanında çalıştırır. Gerçek veritabanına ve `data/` klasörüne dokunmaz, `calistir.py`'nin son adımıdır. Kapsadığı testler:
 
 - sayı ve tarih dönüşümleri
-- kurulum ve şema sürümü
-- 8 işlemlik örnek senaryonun elle hesaplanmış miktar, değer, kova, P10 ağırlığı ve FIFO maliyetleriyle karşılaştırılması
+- kurulum ve şema sürümü; kurulumdaki P10 hedeflerinin `config.py` ile aynı olması; 3c öncesi şemalı veritabanının açılmaması
+- 8 işlemlik örnek senaryonun elle hesaplanmış miktar, değer, kova, strateji ağırlığı ve FIFO maliyetleriyle karşılaştırılması
 - geçmiş tarihli durum
-- Python kurallarıyla ve doğrudan SQL ile reddedilmesi gereken kayıtlar (CHECK, FOREIGN KEY, STRICT, tetikleyiciler)
+- Python kurallarıyla ve doğrudan SQL ile reddedilmesi gereken kayıtlar (CHECK, FOREIGN KEY, STRICT, tetikleyiciler); strateji kuralları: toplamı %100 olmayan strateji, başlamış stratejinin hedefini değiştirme ve silme, kaydedilmiş stratejiye hedef ekleme
+- strateji geçişi: 2026-01-01 P10 ve 2027-06-01 uydurma bir P7 ile 2027-05-31 raporunun P10, 2027-06-01 raporunun P7 hedefiyle hesaplanması; hedefte olmayan ayağın %0 satırı; aynı kodla farklı tarihte ikinci strateji; strateji yokken raporun çökmemesi; yalnızca gelecekteki stratejinin silinebilmesi
+- yeni para dağılımı: elle hesaplanmış örnekler ve sabit tohumlu 3000 rastgele durumda toplamın yeni paraya eşitliği, kuruş kuruş dağıtan bağımsız yöntemle en çok 1 kuruş fark
+- komut satırı: `--yeni-para`, geçmiş tarihli `strateji-ekle`'nin ayrı onayı, `strateji-liste`, `strateji-sil`
 - iptal, kâr payı ile vade bağlantısı, aktarımla maliyet taşıma
 - geleceğe bakma
 - şifreli yedek: yedek alıp geri yükleyince verinin birebir aynı çıkması; yanlış parolanın, başlıkta ya da şifreli içerikte tek baytı değişmiş dosyanın ve kesik dosyanın reddedilmesi (hiçbir durumda hedefte dosya oluşmaması); aynı veriyle alınan iki yedeğin tuz, nonce ve şifreli içeriğinin farklı olması; dosyada düz metin tablo adı ve SQLite başlığı bulunmaması; onay verilmezse canlı veritabanının değişmemesi; başka bir bağlantı açıkken, onay beklenirken canlı veritabanı değiştiğinde, hedefin yanında eski `-wal` dosyası varken ve OneDrive içine geri yüklemenin reddedilmesi; gerçek terminal yokken parolanın sorulmaması; WAL kipinde, açık bir işlem varken alınan yedeğin tutarlı olması; komut satırında traceback ve parola görünmemesi
@@ -425,6 +434,10 @@ Yedek testlerinin parolası her çalıştırmada `secrets` ile rastgele üretili
 
 - **Vade durumu tarih taşımaz.** "Bozuldu" ya da kâr payısız "doldu" yapılan vadeler geçmiş tarihli raporda da kapalı görünür. Kâr payına bağlanan vadeler, kâr payının tarihine göre doğru gösterilir.
 - **Kova hedef tutarı tarih taşımaz.** Hedef sonradan değiştirilirse geçmiş tarihli raporda da yeni hedefle fark ve doluluk hesaplanır.
+- **Varlığın ayağı tarih taşımaz.** Bu yüzden hesabı olan varlığın ayağı değiştirilemez.
+- **Strateji silme kuralı bilgisayarın saatine bağlıdır.** "Başlamış" kararı yerel tarihe göre verilir; saat yanlışsa sonuç da yanlış olur.
+- **Hedefte olmayan ayak satılmadıkça hedef yüzdelerine tam ulaşılamaz.** Yeni para dağılımı satış önermez; böyle bir ayak elde durdukça hedefli ayaklar ancak kendi aralarında dengelenir.
+- **3c öncesi veritabanı ve yedek açılmaz.** Strateji tabloları olmayan sürüm-1 veritabanına bağlanılmaz, böyle bir yedek geri yüklenmez.
 - **Canlı veritabanı şifresizdir.** Bilgisayardaki dosyayı disk şifrelemesi (Windows "Cihaz şifrelemesi" ya da BitLocker) korur. Yedekler ayrıca şifrelenir.
 - **Parola unutulursa yedek açılamaz.** Kurtarma yolu yoktur. Parola bir parola yöneticisinde saklanmalıdır.
 - **Eski yedekler otomatik silinmez.** Yedekler küçük dosyalardır, gerekirse elle silinir.

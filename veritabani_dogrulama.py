@@ -5,7 +5,7 @@ data/ klasörüne dokunmaz. Sayılar uydurmadır, kişisel veri içermez.
 
 1) Sayı ve tarih dönüşümleri
 2) Kurulum, şema sürümü, yabancı anahtar
-3) Örnek senaryo: elle hesaplanmış miktar, değer, kova, P10 ağırlığı, FIFO maliyet (plan 6.1)
+3) Örnek senaryo: elle hesaplanmış miktar, değer, kova, strateji ağırlığı, FIFO maliyet (plan 6.1)
 4) Geçmiş tarihli durum (--tarih)
 5) Reddedilmesi gereken kayıtlar ve kısıtlar (plan 6.2)
 6) İptal, kâr payı ve vade bağlantısı, aktarımla maliyet taşıma
@@ -13,19 +13,29 @@ data/ klasörüne dokunmaz. Sayılar uydurmadır, kişisel veri içermez.
 8) Şifreli yedek ve geri yükleme (plan 6.3). Parola her çalıştırmada secrets ile
    rastgele üretilir, koda ve diske yazılmaz. Yedekler yalnızca geçici klasöre yazılır;
    gerçek yedek klasörlerine (OneDrive) dokunulmaz.
+9) Strateji geçişi (3c plan 7.2): iki stratejili senaryo, hedefte olmayan ayak, strateji yokken
+   rapor, aynı kodla ikinci strateji, silme kuralları
+10) Yeni para dağılımı (su doldurma): plan 5.3 örnekleri, sabit tohumlu rastgele durumlarda
+    bağımsız kuruş kuruş yöntemle karşılaştırma
+11) Komut satırı: --yeni-para, strateji-ekle geçmiş tarih onayı, strateji-liste, strateji-sil
+Strateji kuralları (Python ve doğrudan SQL) 5. bölümde, kurulumdaki P10'un config ile
+karşılaştırması 2. bölümdedir.
 """
 
 import hashlib
 import io
 import os
+import random
 import secrets
 import sqlite3
 import sys
 import tempfile
+import time
 from contextlib import redirect_stdout
 from datetime import date, datetime
 from decimal import Decimal
 
+import islem_ekle
 import portfoy_durum as pdurum
 import portfoy_kayit as pk
 import veritabani as vt
@@ -100,10 +110,10 @@ def tanimlar(b):
     hesaplar = [
         ("a_vadesiz", "banka_a", "TL", None, "vadesiz"),
         ("b_vadesiz", "banka_b", "TL", None, "vadesiz"),
-        ("a_altin", "banka_a", "gram_altin", "P10", "altin_hesabi"),
-        ("a_katilma", "banka_a", "TL", "P10", "katilma"),
-        ("b_tmg", "banka_b", "TMG", "P10", "fon"),
-        ("b_dze", "banka_b", "DZE", "P10", "fon"),
+        ("a_altin", "banka_a", "gram_altin", "STRATEJI", "altin_hesabi"),
+        ("a_katilma", "banka_a", "TL", "STRATEJI", "katilma"),
+        ("b_tmg", "banka_b", "TMG", "STRATEJI", "fon"),
+        ("b_dze", "banka_b", "DZE", "STRATEJI", "fon"),
         ("a_hosgeldin", "banka_a", "TL", "ACIL", "katilma"),
         ("a_gumus", "banka_a", "gram_gumus", "PLAN_DISI", "altin_hesabi"),
     ]
@@ -154,6 +164,14 @@ def hesap(d, kod):
     return next(h for h in d["hesaplar"] if h["kod"] == kod)
 
 
+def ekran_ciktisi(fonk, *argumanlar):
+    """fonk'un ekrana yazdığını metin olarak döndürür."""
+    cikti = io.StringIO()
+    with redirect_stdout(cikti):
+        fonk(*argumanlar)
+    return cikti.getvalue()
+
+
 # ---------------------------------------------------------------------------
 
 
@@ -191,15 +209,29 @@ def kurulum(s, klasor):
     try:
         s.esit("şema sürümü", vt.surum_oku(b), vt.SEMA_SURUMU)
         s.esit("foreign_keys açık", b.execute("PRAGMA foreign_keys").fetchone()[0], 1)
-        s.esit("kovalar", [r[0] for r in b.execute("SELECT kod FROM kovalar ORDER BY id")], ["P10", "ACIL", "PLAN_DISI"])
+        s.esit("kovalar", [r[0] for r in b.execute("SELECT kod FROM kovalar ORDER BY id")],
+               ["STRATEJI", "ACIL", "PLAN_DISI"])
         s.esit("kova hedefleri boş", b.execute("SELECT COUNT(*) FROM kovalar WHERE hedef_tutar_kurus IS NOT NULL")
                .fetchone()[0], 0)
         s.esit("kurum eklenmemiş", b.execute("SELECT COUNT(*) FROM kurumlar").fetchone()[0], 0)
         s.esit("başlangıç varlıkları", sorted(r[0] for r in b.execute("SELECT kod FROM varliklar")),
                ["DZE", "TL", "TMG", "gram_altin", "gram_gumus"])
-        ayaklar = {r[0] for r in b.execute("SELECT p10_ayagi FROM varliklar WHERE p10_ayagi IS NOT NULL")}
-        s.esit("P10 ayakları config.py ile aynı", ayaklar, set(PORTFOYLER["P10"]["agirliklar"]))
-        s.esit("P10 hedef toplamı 1", sum(pdurum.p10_hedefleri().values()), Decimal("1"))
+        ayaklar = [r[0] for r in b.execute("SELECT kod FROM ayaklar ORDER BY id")]
+        s.esit("ayak tablosu config.py'deki P10 ayaklarıyla aynı (sırasıyla)", ayaklar,
+               list(PORTFOYLER["P10"]["agirliklar"]))
+        stratejiler = [tuple(r) for r in b.execute("SELECT id, kod, baslangic_tarihi FROM stratejiler")]
+        s.esit("kurulumda tek strateji: P10, başlangıç 2026-01-01", [x[1:] for x in stratejiler],
+               [("P10", "2026-01-01")])
+        hedefler = {r[0]: r[1] for r in b.execute(
+            "SELECT a.kod, h.agirlik_bp FROM strateji_hedefleri h JOIN ayaklar a ON a.id = h.ayak_id")}
+        # Bağımsız yol: config'deki ondalık ağırlık × 10000, Decimal ile
+        beklenen = {a: int(Decimal(str(w)) * 10000) for a, w in PORTFOYLER["P10"]["agirliklar"].items()}
+        s.esit("kurulumdaki P10 hedefleri config.py ile aynı (baz puan)", hedefler, beklenen)
+        s.esit("P10 hedeflerinin her biri 2500 bp", sorted(set(hedefler.values())), [2500])
+        s.esit("P10 hedef toplamı 10000 bp", sum(hedefler.values()), 10000)
+        s.esit("varlık-ayak bağlantıları", {r[0]: r[1] for r in b.execute(
+            "SELECT v.kod, a.kod FROM varliklar v LEFT JOIN ayaklar a ON a.id = v.ayak_id")},
+            {"gram_altin": "gram_altin", "gram_gumus": None, "TMG": "sp500", "DZE": "bist100", "TL": "tl_mevduat"})
         b.execute("INSERT INTO sema_surumu (surum, uygulama_zamani, aciklama) VALUES (?, ?, ?)",
                   (99, vt.utc_simdi(), "test"))
     finally:
@@ -212,6 +244,25 @@ def kurulum(s, klasor):
     baglanti.commit()
     baglanti.close()
     s.reddedilmeli("başka bir SQLite dosyasına kurulum yapılmaz", lambda: vt.kur(yabanci), (vt.VeritabaniHatasi,))
+
+    s.reddedilmeli("agirlik_bp: tam baz puana denk gelmeyen ağırlık (1/3) reddedilir", lambda: vt.agirlik_bp(
+        {"a": 1 / 3, "b": 1 / 3, "c": 1 / 3}), (vt.VeritabaniHatasi,), "baz puan")
+    eski = eski_sema_veritabani(os.path.join(klasor, "eski_sema.db"))
+    s.reddedilmeli("3c öncesi sürüm-1 şemalı veritabanına bağlanılmaz", lambda: vt.baglan(eski),
+                   (vt.VeritabaniHatasi,), "3c öncesi")
+
+
+def eski_sema_veritabani(yol):
+    """3c öncesi şemayı taklit eden uydurma dosya: sürüm 1, strateji tabloları yok."""
+    baglanti = sqlite3.connect(yol)
+    try:
+        baglanti.execute("CREATE TABLE sema_surumu (surum INTEGER PRIMARY KEY, uygulama_zamani TEXT, aciklama TEXT)")
+        baglanti.execute("INSERT INTO sema_surumu VALUES (?, ?, ?)", (1, vt.utc_simdi(), "eski"))
+        baglanti.execute("CREATE TABLE kurumlar (id INTEGER PRIMARY KEY, kod TEXT, ad TEXT)")
+        baglanti.commit()
+    finally:
+        baglanti.close()
+    return yol
 
 
 def senaryo_sonuclari(s, b):
@@ -231,7 +282,7 @@ def senaryo_sonuclari(s, b):
         s.esit(f"{kod} değer", h["deger_kurus"], beklenen_deger[kod])
 
     kovalar = d["kovalar"]
-    s.esit("P10 toplamı 136.000,00", kovalar["P10"]["deger_kurus"], tl("136000"))
+    s.esit("strateji kovası toplamı 136.000,00", kovalar["STRATEJI"]["deger_kurus"], tl("136000"))
     s.esit("ACIL toplamı 50.000,00", kovalar["ACIL"]["deger_kurus"], tl("50000"))
     s.esit("Plan dışı 6.000,00", kovalar["PLAN_DISI"]["deger_kurus"], tl("6000"))
     s.esit("Dağıtılmamış nakit 65.749,76", kovalar[pdurum.DAGITILMAMIS]["deger_kurus"], tl("65749,76"))
@@ -251,8 +302,8 @@ def senaryo_sonuclari(s, b):
             toplam += Decimal(r["miktar"]) * Decimal(fiyat) / Decimal(10**16)
     s.esit("genel toplam, bağımsız Decimal hesabı", toplam, Decimal("257749.76"))
 
-    p = d["p10"]
-    s.kontrol("P10 ağırlıkları hesaplandı", p["hesaplandi"])
+    p = d["strateji"]
+    s.kontrol("strateji ağırlıkları hesaplandı", p["hesaplandi"])
     beklenen = {"gram_altin": (55, "+21000"), "sp500": (25, "-9000"), "bist100": (26, "-8000"),
                 "tl_mevduat": (30, "-4000")}
     gosterim = {"gram_altin": "%40,44", "sp500": "%18,38", "bist100": "%19,12", "tl_mevduat": "%22,06"}
@@ -264,6 +315,11 @@ def senaryo_sonuclari(s, b):
         s.esit(f"{a['ayak']} hedeften fark {fark}", a["fark_kurus"], int(fark) * 100)
     s.esit("P10 ayak sırası config.py ile aynı", [a["ayak"] for a in p["ayaklar"]],
            list(PORTFOYLER["P10"]["agirliklar"]))
+    s.esit("geçerli strateji P10, başlangıç 2026-01-01", (p["kod"], p["baslangic"]), ("P10", "2026-01-01"))
+    s.kontrol("dört ayak da hedefte", all(a["hedefte"] for a in p["ayaklar"]) and len(p["ayaklar"]) == 4)
+    ekran = ekran_ciktisi(pdurum.durum_yaz, d)
+    s.kontrol("rapor başlığında strateji kodu ve başlangıcı yazar",
+              "Geçerli strateji: P10" in ekran and "STRATEJİ AĞIRLIKLARI: P10 (başlangıç 2026-01-01" in ekran)
 
     a = d["acil"]
     s.esit("ACIL fark −30.000,00", a["fark_kurus"], -tl("30000"))
@@ -295,8 +351,8 @@ def gecmis_tarih(s, b):
     s.esit("a_vadesiz 100.000,00", hesap(d, "a_vadesiz")["deger_kurus"], tl("100000"))
     s.esit("b_vadesiz 51.000,00", hesap(d, "b_vadesiz")["deger_kurus"], tl("51000"))
     s.esit("a_katilma henüz boş", hesap(d, "a_katilma")["miktar_e8"], 0)
-    s.kontrol("P10 ağırlıkları hesaplanmadı (eksik fiyat)", not d["p10"]["hesaplandi"])
-    s.esit("eksik fiyatlı P10 hesapları", sorted(d["p10"]["eksik"]), ["a_altin", "b_dze", "b_tmg"])
+    s.kontrol("strateji ağırlıkları hesaplanmadı (eksik fiyat)", not d["strateji"]["hesaplandi"])
+    s.esit("eksik fiyatlı strateji kovası hesapları", sorted(d["strateji"]["eksik"]), ["a_altin", "b_dze", "b_tmg"])
     s.kontrol("fiyat yok uyarısı var", any("fiyat yok" in u for u in d["uyarilar"]))
     s.esit("o tarihte açık vade yok", d["vadeler"], [])
 
@@ -337,12 +393,13 @@ def reddedilenler(s, b, onceki_durum):
     s.reddedilmeli("olmayan hesap", kaydet("2026-11-08", "YATIRMA", [Bacak("yok_boyle", tlm("1"))]))
     s.reddedilmeli("KAR_PAYI fon hesabına", kaydet("2026-11-08", "KAR_PAYI", [Bacak("b_tmg", m("1"))], karar=None))
     s.reddedilmeli("elle IPTAL türü", kaydet("2026-11-08", "IPTAL", [Bacak("a_vadesiz", tlm("1"))]))
-    s.reddedilmeli("gümüş P10 kovasına konamaz", lambda: pk.hesap_ekle(
-        b, "x_gumus", "banka_a", "gram_gumus", "P10", "altin_hesabi", "2026-11-01", bugun=BUGUN), icerir="P10")
+    s.reddedilmeli("ayağı olmayan gümüş strateji kovasına konamaz", lambda: pk.hesap_ekle(
+        b, "x_gumus", "banka_a", "gram_gumus", "STRATEJI", "altin_hesabi", "2026-11-01", bugun=BUGUN),
+        icerir="ayağa")
     s.reddedilmeli("kovasız altın hesabı", lambda: pk.hesap_ekle(
         b, "x_altin", "banka_a", "gram_altin", None, "altin_hesabi", "2026-11-01", bugun=BUGUN))
     s.reddedilmeli("fon hesabında altın", lambda: pk.hesap_ekle(
-        b, "x_fon", "banka_b", "gram_altin", "P10", "fon", "2026-11-01", bugun=BUGUN))
+        b, "x_fon", "banka_b", "gram_altin", "STRATEJI", "fon", "2026-11-01", bugun=BUGUN))
     s.reddedilmeli("vade bitişi başlangıçtan önce", lambda: pk.vade_ac(
         b, "a_katilma", "2026-11-05", "2026-11-04", tl("1"), bugun=BUGUN))
     s.reddedilmeli("vade vadesiz hesaba", lambda: pk.vade_ac(
@@ -380,6 +437,7 @@ def reddedilenler(s, b, onceki_durum):
         "UPDATE islem_bacaklari SET miktar_e8 = 1 WHERE id = 1"), db_hatasi, "değiştirilemez")
     s.reddedilmeli("SQL: bacak DELETE (tetikleyici)", lambda: b.execute(
         "DELETE FROM islem_bacaklari WHERE id = 1"), db_hatasi, "değiştirilemez")
+    strateji_redleri(s, b)
 
     kuru = pk.islem_kaydet(b, "2026-11-08", "YATIRMA", [Bacak("a_vadesiz", tlm("1"))], "kendi_kararim", kuru=True,
                            bugun=BUGUN)
@@ -387,6 +445,94 @@ def reddedilenler(s, b, onceki_durum):
     s.esit("hiçbir red ve kuru çalıştırma kayıt bırakmadı", b.execute("SELECT COUNT(*) FROM islemler")
            .fetchone()[0], islem_sayisi)
     s.kontrol("durum değişmedi", pdurum.durum_hesapla(b, DEGERLEME) == onceki_durum)
+
+
+def sql_islemde(b, *ifadeler):
+    """İfadeleri tek bir işlemde çalıştıran ve her durumda geri alan fonksiyon döndürür (red testleri için)."""
+    def calistir():
+        b.execute("BEGIN")
+        try:
+            for ifade, parametreler in ifadeler:
+                b.execute(ifade, parametreler)
+        finally:
+            b.execute("ROLLBACK")
+    return calistir
+
+
+def strateji_redleri(s, b):
+    """Ayak ve strateji kuralları: Python denetimleri ve doğrudan SQL ile veritabanı kısıtları."""
+    p10 = {"gram_altin": 2500, "sp500": 2500, "bist100": 2500, "tl_mevduat": 2500}
+
+    def strateji(hedefler, tarih="2027-01-01", **ek):
+        return lambda: pk.strateji_ekle(b, "X", "Uydurma", tarih, hedefler, bugun=BUGUN, **ek)
+
+    s.reddedilmeli("ayak: aynı kod ikinci kez", lambda: pk.ayak_ekle(b, "gram_altin", "Altın"), icerir="zaten")
+    s.reddedilmeli("ayak: büyük harfli kod", lambda: pk.ayak_ekle(b, "Dolar", "Dolar"))
+    s.reddedilmeli("ayak: boş kod", lambda: pk.ayak_ekle(b, "", "Boş"))
+    s.reddedilmeli("varlık: olmayan ayağa bağlanamaz", lambda: pk.varlik_ekle(
+        b, "XAU2", "Uydurma", "metal", "gram", "yok_boyle"), icerir="Ayak bulunamadı")
+    s.reddedilmeli("strateji: toplam 9999 bp", strateji({**p10, "tl_mevduat": 2499}), icerir="%99,99")
+    s.reddedilmeli("strateji: toplam 10001 bp", strateji({**p10, "tl_mevduat": 2501}), icerir="%100,01")
+    s.reddedilmeli("strateji: ağırlık 0", strateji({**p10, "tl_mevduat": 0}))
+    s.reddedilmeli("strateji: eksi ağırlık", strateji({"gram_altin": 12500, "sp500": -2500}))
+    s.reddedilmeli("strateji: tam sayı olmayan ağırlık (2500.0)", strateji({**p10, "sp500": 2500.0}),
+                   icerir="tam sayı")
+    s.reddedilmeli("strateji: olmayan ayak", strateji({"gram_altin": 5000, "yok_boyle": 5000}),
+                   icerir="Ayak bulunamadı")
+    s.reddedilmeli("strateji: boş hedef", strateji({}))
+    s.reddedilmeli("strateji: aynı başlangıç tarihi (2026-01-01)", strateji(p10, "2026-01-01", gecmis_onayli=True),
+                   icerir="zaten")
+    s.reddedilmeli("strateji: geçersiz tarih 2027-02-30", strateji(p10, "2027-02-30"))
+    s.reddedilmeli("strateji: geçmiş tarih, ayrıca onay yok", strateji(p10, "2026-06-01"), icerir="geçmiş")
+    def sayilar():
+        return b.execute("SELECT (SELECT COUNT(*) FROM stratejiler), (SELECT COUNT(*) FROM strateji_hedefleri), "
+                         "(SELECT COUNT(*) FROM ayaklar)").fetchone()[:]
+
+    once = sayilar()
+    ozet = pk.strateji_ekle(b, "X", "Uydurma", "2027-01-01", p10, kuru=True, bugun=BUGUN)
+    s.kontrol("strateji: kuru çalıştırma özet verir, satır bırakmaz", ozet["kod"] == "X" and sayilar() == once,
+              f"{sayilar()} / {once}")
+
+    zaman = vt.utc_simdi()
+    db_hatasi = (sqlite3.DatabaseError,)
+    hedef_ekle = "INSERT INTO strateji_hedefleri (strateji_id, ayak_id, agirlik_bp) VALUES (?, ?, ?)"
+    strateji_satiri = ("INSERT INTO stratejiler (id, kod, ad, baslangic_tarihi, kayit_zamani) VALUES (?, ?, ?, ?, ?)",
+                       (99, "X", "Uydurma", "2027-01-01", zaman))
+    s.reddedilmeli("SQL: hedef toplamı 9999 olan strateji (tetikleyici)", sql_islemde(
+        b, (hedef_ekle, (99, 1, 2500)), (hedef_ekle, (99, 2, 2500)), (hedef_ekle, (99, 3, 2500)),
+        (hedef_ekle, (99, 4, 2499)), strateji_satiri), db_hatasi, "10000")
+    s.reddedilmeli("SQL: hedefsiz strateji (tetikleyici)", sql_islemde(b, strateji_satiri), db_hatasi, "10000")
+    s.reddedilmeli("SQL: stratejisiz tek başına hedef satırı (FOREIGN KEY)", lambda: b.execute(
+        hedef_ekle, (99, 1, 10000)), db_hatasi, "FOREIGN KEY")
+    s.reddedilmeli("SQL: kaydedilmiş P10'a hedef eklenemez (tetikleyici)", sql_islemde(
+        b, (hedef_ekle, (1, 1, 100))), db_hatasi, "eklenemez")
+    s.reddedilmeli("SQL: başlamış P10'un hedefi UPDATE (tetikleyici)", lambda: b.execute(
+        "UPDATE strateji_hedefleri SET agirlik_bp = ? WHERE strateji_id = 1 AND ayak_id = 1", (3000,)),
+        db_hatasi, "değiştirilemez")
+    s.reddedilmeli("SQL: başlamış P10'un hedefi DELETE (tetikleyici)", lambda: b.execute(
+        "DELETE FROM strateji_hedefleri WHERE strateji_id = 1"), db_hatasi, "silinemez")
+    s.reddedilmeli("SQL: başlamış P10 DELETE (tetikleyici)", lambda: b.execute(
+        "DELETE FROM stratejiler WHERE id = 1"), db_hatasi, "başlamış")
+    s.reddedilmeli("SQL: P10 başlangıç tarihi UPDATE (tetikleyici)", lambda: b.execute(
+        "UPDATE stratejiler SET baslangic_tarihi = ? WHERE id = 1", ("2025-01-01",)), db_hatasi, "değiştirilemez")
+    s.reddedilmeli("SQL: INSERT OR REPLACE ile P10'un başlangıcını değiştirme (aynı id)", lambda: b.execute(
+        "INSERT OR REPLACE INTO stratejiler (id, kod, ad, baslangic_tarihi, kayit_zamani) VALUES (?, ?, ?, ?, ?)",
+        (1, "P10", "P10", "2020-01-01", zaman)), db_hatasi, "üzerine yazılamaz")
+    s.reddedilmeli("SQL: INSERT OR REPLACE ile P10'un yerine başka strateji (aynı başlangıç)", sql_islemde(
+        b, (hedef_ekle, (99, 1, 10000)),
+        ("INSERT OR REPLACE INTO stratejiler (id, kod, ad, baslangic_tarihi, kayit_zamani) VALUES (?, ?, ?, ?, ?)",
+         (99, "X", "Uydurma", "2026-01-01", zaman))), db_hatasi, "üzerine yazılamaz")
+    s.reddedilmeli("SQL: ağırlık 0 (CHECK)", sql_islemde(b, (hedef_ekle, (99, 1, 0))), db_hatasi, "CHECK")
+    s.reddedilmeli("SQL: ayak kodu UPDATE (tetikleyici)", lambda: b.execute(
+        "UPDATE ayaklar SET kod = ? WHERE id = 1", ("altin",)), db_hatasi, "değiştirilemez")
+    s.reddedilmeli("SQL: hesabı olan varlığın ayağı UPDATE (tetikleyici)", lambda: b.execute(
+        "UPDATE varliklar SET ayak_id = NULL WHERE kod = ?", ("gram_altin",)), db_hatasi, "değiştirilemez")
+    s.reddedilmeli("SQL: strateji kovasına ayaksız varlıklı hesap (tetikleyici)", lambda: b.execute(
+        "INSERT INTO hesaplar (kod, kurum_id, varlik_id, kova_id, tur, acilis_tarihi) VALUES (?, ?, "
+        "(SELECT id FROM varliklar WHERE kod = ?), (SELECT id FROM kovalar WHERE kod = ?), ?, ?)",
+        ("x_gumus", 1, "gram_gumus", "STRATEJI", "altin_hesabi", "2026-11-01")), db_hatasi, "ayağa bağlı")
+    s.esit("strateji redlerinden sonra yalnızca P10 var", [tuple(r) for r in b.execute(
+        "SELECT kod, baslangic_tarihi FROM stratejiler")], [("P10", "2026-01-01")])
 
 
 def iptal_ve_bagli_kayitlar(s, klasor):
@@ -439,7 +585,7 @@ def iptal_ve_bagli_kayitlar(s, klasor):
         vade = b.execute("SELECT durum, kar_payi_islem_id FROM vadeler WHERE id = 1").fetchone()
         s.esit("kâr payı iptal edilince vade yeniden açık", (vade[0], vade[1]), ("acik", None))
 
-        pk.hesap_ekle(b, "b_altin", "banka_b", "gram_altin", "P10", "altin_hesabi", "2026-11-01", bugun=BUGUN)
+        pk.hesap_ekle(b, "b_altin", "banka_b", "gram_altin", "STRATEJI", "altin_hesabi", "2026-11-01", bugun=BUGUN)
         pk.islem_kaydet(b, "2026-11-08", "AKTARIM", [Bacak("a_altin", -m("9")), Bacak("b_altin", m("9"))],
                         "kendi_kararim", bugun=BUGUN)
         d = pdurum.durum_hesapla(b, DEGERLEME)
@@ -452,7 +598,7 @@ def iptal_ve_bagli_kayitlar(s, klasor):
                (m("1"), tl("5050,08"), m("8")))
         s.esit("aktarım: toplam bilinen maliyet korunur", kaynak["bilinen_kurus"] + hedef["bilinen_kurus"],
                tl("15150,24"))
-        s.esit("aktarım: P10 toplamı değişmez", d["kovalar"]["P10"]["deger_kurus"], tl("136000"))
+        s.esit("aktarım: strateji kovası toplamı değişmez", d["kovalar"]["STRATEJI"]["deger_kurus"], tl("136000"))
     finally:
         b.close()
 
@@ -588,6 +734,9 @@ def yedek_ve_geri_yukleme(s, ana_klasor, beklenen):
         s.esit("1) tablo tablo bütün satırlar aynı", yo.tablo_ozeti(g)[1], yo.tablo_ozeti(k)[1])
         s.esit("1) integrity_check = ok", g.execute("PRAGMA integrity_check").fetchone()[0], "ok")
         s.esit("1) şema sürümü aynı", vt.surum_oku(g), vt.surum_oku(k))
+        g_tablolar, k_tablolar = yo.tablo_ozeti(g)[1], yo.tablo_ozeti(k)[1]
+        s.kontrol("1) strateji ve hedef satırları geri yüklemede aynı",
+                  all(g_tablolar[t] == k_tablolar[t] and k_tablolar[t] for t in ("stratejiler", "strateji_hedefleri")))
     finally:
         g.close()
         k.close()
@@ -826,6 +975,10 @@ def yedek_ve_geri_yukleme(s, ana_klasor, beklenen):
     p_bozuk = bytearray(veri)
     p_bozuk[10] = 5
     reddedilen("scrypt p sınırın üstündeyse scrypt çalışmadan reddedilir", bytes(p_bozuk), icerir="geçersiz")
+    # 3c öncesi şemalı (strateji tabloları olmayan) uydurma veritabanının geçerli şifreli yedeği
+    eski_baytlar, eski_ust = yo.anlik_goruntu(eski_sema_veritabani(os.path.join(klasor, "eski_sema.db")))
+    reddedilen("3c öncesi şemalı yedek geri yüklenmez", yo.sifrele(yo.paketle(eski_baytlar, eski_ust), parola),
+               icerir="3c öncesi")
 
     # Komut satırı: anlaşılır hata, traceback yok, parola ekranda yok
     cli_hedef = os.path.join(klasor, "cli_hedef.db")
@@ -886,6 +1039,282 @@ def yedek_ve_geri_yukleme(s, ana_klasor, beklenen):
     s.esit("--kontrol hiçbir dosya yazmaz", (dosya_sha(kaynak), sorted(os.listdir(klasor))), once_kaynak)
 
 
+# ---------------------------------------------------------------------------
+# 9) Strateji geçişi
+
+
+P10_BP = {"gram_altin": 2500, "sp500": 2500, "bist100": 2500, "tl_mevduat": 2500}
+P7T_BP = {"gram_altin": 4000, "sp500": 4000, "tl_mevduat": 2000}  # uydurma P7
+
+
+def ayak_ozeti(strateji_sonucu):
+    """{ayak: (hedef_bp, hedef_kurus, fark_kurus, hedefte)}"""
+    return {a["ayak"]: (a["hedef_bp"], a["hedef_kurus"], a["fark_kurus"], a["hedefte"])
+            for a in strateji_sonucu["ayaklar"]}
+
+
+def strateji_gecisi(s, klasor):
+    print("\n9) Strateji geçişi: 2026-01-01 P10, 2027-06-01 uydurma P7T (beklenenler elle hesaplandı)")
+    b = yeni_veritabani(klasor, "gecis.db")
+    try:
+        senaryo(b)
+        once = pdurum.durum_hesapla(b, DEGERLEME)
+        ozet = pk.strateji_ekle(b, "P7T", "Uydurma P7", "2027-06-01", P7T_BP, bugun=BUGUN)
+        s.esit("P7T özeti: önceki P10, sonraki yok, geçmiş değil", (ozet["onceki"], ozet["sonraki"], ozet["gecmis"]),
+               (("P10", "2026-01-01"), None, False))
+        s.kontrol("geleceğe bakma: P7T eklenince 2026-11-10 raporu birebir aynı",
+                  pdurum.durum_hesapla(b, DEGERLEME) == once)
+
+        d1 = pdurum.durum_hesapla(b, "2027-05-31")["strateji"]
+        s.esit("2027-05-31: geçerli strateji P10", (d1["kod"], d1["baslangic"]), ("P10", "2026-01-01"))
+        s.esit("2027-05-31: dört ayak %25, hedef tutarı 34.000,00", ayak_ozeti(d1), {
+            "gram_altin": (2500, tl("34000"), tl("21000"), True), "sp500": (2500, tl("34000"), -tl("9000"), True),
+            "bist100": (2500, tl("34000"), -tl("8000"), True), "tl_mevduat": (2500, tl("34000"), -tl("4000"), True)})
+
+        d = pdurum.durum_hesapla(b, "2027-06-01")
+        d2 = d["strateji"]
+        s.esit("2027-06-01: geçerli strateji P7T", (d2["kod"], d2["baslangic"]), ("P7T", "2027-06-01"))
+        s.esit("2027-06-01: hedef tutarları 54.400 / 54.400 / 27.200, farklar +600 / −29.400 / +2.800",
+               {k: v for k, v in ayak_ozeti(d2).items() if k != "bist100"},
+               {"gram_altin": (4000, tl("54400"), tl("600"), True), "sp500": (4000, tl("54400"), -tl("29400"), True),
+                "tl_mevduat": (2000, tl("27200"), tl("2800"), True)})
+        s.esit("2027-06-01: hedefte olmayan bist100 'hedef %0' satırıyla, fark +26.000", ayak_ozeti(d2)["bist100"],
+               (0, 0, tl("26000"), False))
+        s.esit("2027-06-01: ayak sırası kayıt sırasıyla", [a["ayak"] for a in d2["ayaklar"]],
+               ["gram_altin", "sp500", "bist100", "tl_mevduat"])
+        s.esit("2027-06-01: ağırlıkların toplamı 1", sum(a["agirlik"] for a in d2["ayaklar"]), Decimal(1))
+        s.esit("2027-06-01: fark TL'lerin toplamı 0", sum(a["fark_kurus"] for a in d2["ayaklar"]), 0)
+        ekran = ekran_ciktisi(pdurum.durum_yaz, d)
+        bist_satiri = next((x for x in ekran.splitlines() if x.startswith("bist100")), "")
+        s.kontrol("ekran: P7T başlığı, bist100 satırında %0,00 ve 'hedefte yok'",
+                  "STRATEJİ AĞIRLIKLARI: P7T (başlangıç 2027-06-01" in ekran and "%0,00" in bist_satiri
+                  and "hedefte yok" in bist_satiri, bist_satiri)
+        yeni = pdurum.yeni_para_hesapla(d, tl("20000"))
+        s.esit("P7T'de 20.000 TL yeni para: hepsi sp500'e (oranı en düşük), bist100'e hiç",
+               {r["ayak"]: r["ekle_kurus"] for r in yeni["satirlar"]},
+               {"gram_altin": 0, "sp500": tl("20000"), "bist100": 0, "tl_mevduat": 0})
+
+        pk.strateji_ekle(b, "P10", "P10'a dönüş (uydurma)", "2028-01-01", P10_BP, bugun=BUGUN)
+        secilen = [(x["kod"], x["baslangic"]) for x in (pk.gecerli_strateji(b, "2027-12-31"),
+                                                         pk.gecerli_strateji(b, "2028-01-01"))]
+        s.esit("aynı kodla (P10) farklı tarihte ikinci strateji eklenir; iki tarihte doğrusu seçilir", secilen,
+               [("P7T", "2027-06-01"), ("P10", "2028-01-01")])
+
+        d0 = pdurum.durum_hesapla(b, "2025-12-31")
+        s.esit("strateji yokken (2025-12-31): tanımlı değil, hesaplanmadı",
+               (d0["strateji"]["tanimli"], d0["strateji"]["hesaplandi"], d0["strateji"]["kod"]), (False, False, None))
+        ekran = ekran_ciktisi(pdurum.durum_yaz, d0)
+        s.kontrol("strateji yokken rapor çökmez ve 'tanımlı değil' yazar",
+                  "Geçerli strateji: tanımlı değil" in ekran and "Strateji tanımlı değil" in ekran)
+        yeni = pdurum.yeni_para_hesapla(d0, tl("1000"))
+        s.kontrol("strateji yokken yeni para hesabı yapılmaz, nedeni yazılır",
+                  not yeni["yapildi"] and "tanımlı değil" in yeni["neden"], str(yeni))
+
+        s.reddedilmeli("P7T başladıktan sonra (bugün 2027-06-02) silinemez", lambda: pk.strateji_sil(
+            b, "2027-06-01", bugun=date(2027, 6, 2)), icerir="başlamış")
+        s.reddedilmeli("bugün başlayan strateji silinemez", lambda: pk.strateji_sil(
+            b, "2027-06-01", bugun=date(2027, 6, 1)), icerir="başlamış")
+        s.reddedilmeli("olmayan tarihli strateji silinemez", lambda: pk.strateji_sil(b, "2030-01-01", bugun=BUGUN),
+                       icerir="bulunamadı")
+        # Veritabanı tetikleyicisi gerçek saate baktığı için silme testi bilerek çok uzak bir tarihle yapılır
+        pk.strateji_ekle(b, "UZAK", "Uydurma uzak strateji", "2099-01-01", P10_BP, bugun=BUGUN)
+        pk.strateji_sil(b, "2099-01-01", bugun=BUGUN)
+        kalan = [tuple(r) for r in b.execute("SELECT kod, baslangic_tarihi FROM stratejiler ORDER BY baslangic_tarihi")]
+        hedef_sayisi = b.execute("SELECT COUNT(*) FROM strateji_hedefleri").fetchone()[0]
+        s.esit("gelecekteki strateji hedefleriyle silindi, diğerleri yerinde", (kalan, hedef_sayisi),
+               ([("P10", "2026-01-01"), ("P7T", "2027-06-01"), ("P10", "2028-01-01")], 4 + 3 + 4))
+
+        pk.strateji_ekle(b, "G", "Uydurma geçmiş", "2026-06-01", {"gram_altin": 10000}, gecmis_onayli=True,
+                         bugun=BUGUN)
+        dg = pdurum.durum_hesapla(b, DEGERLEME)["strateji"]
+        s.esit("geçmiş tarihli strateji (onaylı) 2026-11-10 raporunu bilerek değiştirir",
+               (dg["kod"], [(a["ayak"], a["hedefte"]) for a in dg["ayaklar"]]),
+               ("G", [("gram_altin", True), ("sp500", False), ("bist100", False), ("tl_mevduat", False)]))
+    finally:
+        b.close()
+
+    b = yeni_veritabani(klasor, "tek_ayak.db")
+    try:
+        tanimlar(b)
+        pk.islem_kaydet(b, "2026-11-01", "ACILIS", [Bacak("a_altin", m("10"))], bugun=BUGUN)
+        pk.fiyat_ekle(b, "gram_altin", DEGERLEME, vt.fiyat_coz("5000"), bugun=BUGUN)
+        d = pdurum.durum_hesapla(b, DEGERLEME)["strateji"]
+        # 2026-10-31: P10 geçerli, hesaplar henüz açılmamış (kova boş)
+        bos = pdurum.yeni_para_hesapla(pdurum.durum_hesapla(b, "2026-10-31"), 0)
+        s.esit("boş kova ve yeni para 0: hesap çökmez, herkese 0",
+               (bos["yapildi"], [r["ekle_kurus"] for r in bos["satirlar"]]), (True, [0, 0, 0, 0]))
+        s.esit("hedefte olup elde olmayan ayaklar değer 0 ile görünür",
+               [(a["ayak"], a["deger_kurus"]) for a in d["ayaklar"]],
+               [("gram_altin", tl("50000")), ("sp500", 0), ("bist100", 0), ("tl_mevduat", 0)])
+        pk.strateji_ekle(b, "G2", "Uydurma tek ayak", "2026-11-05", {"gram_altin": 10000}, gecmis_onayli=True,
+                         bugun=BUGUN)
+        d = pdurum.durum_hesapla(b, DEGERLEME)["strateji"]
+        s.esit("hedefte olmayan ayağın sıfır bakiyeli hesabı satır üretmez", [a["ayak"] for a in d["ayaklar"]],
+               ["gram_altin"])
+    finally:
+        b.close()
+
+
+# ---------------------------------------------------------------------------
+# 10) Su doldurma
+
+RASTGELE_DURUM = 3000
+RASTGELE_TOHUM = 20261112
+
+
+def acgozlu_dagit(degerler, hedefler, yeni_para):
+    """Bağımsız yöntem: parayı kuruş kuruş, her seferinde oranı (değer / ağırlık) en düşük ayağa verir.
+
+    Eşitlikte alfabetik olarak önce gelen ayak alır. Karşılaştırma tam sayı çapraz çarpımıyla yapılır.
+    """
+    sonuc = {a: 0 for a in set(degerler) | set(hedefler)}
+    ayaklar = sorted(hedefler)
+    for _ in range(yeni_para):
+        enk = ayaklar[0]
+        for a in ayaklar[1:]:
+            if (degerler.get(a, 0) + sonuc[a]) * hedefler[enk] < (degerler.get(enk, 0) + sonuc[enk]) * hedefler[a]:
+                enk = a
+        sonuc[enk] += 1
+    return sonuc
+
+
+def su_doldurma(s):
+    print("\n10) Yeni para dağılımı (su doldurma): plan 5.3 örnekleri ve rastgele karşılaştırma")
+    dagit = pdurum.yeni_para_dagit
+    degerler = {"gram_altin": tl("40000"), "sp500": tl("30000"), "bist100": tl("20000"), "tl_mevduat": tl("10000")}
+    s.esit("örnek 1 (yetmiyor): tl_mevduat +12.500, bist100 +2.500", dagit(degerler, P10_BP, tl("15000")),
+           {"gram_altin": 0, "sp500": 0, "bist100": tl("2500"), "tl_mevduat": tl("12500")})
+    s.esit("örnek 2 (yetiyor, artıyor): +2.500 / +12.500 / +22.500 / +32.500", dagit(degerler, P10_BP, tl("70000")),
+           {"gram_altin": tl("2500"), "sp500": tl("12500"), "bist100": tl("22500"), "tl_mevduat": tl("32500")})
+    s.esit("örnek 3 (hedefi %0 olan bist100 elde): +2.000 / +22.000 / +16.000, bist100 0", dagit(
+        {"gram_altin": tl("50000"), "sp500": tl("30000"), "bist100": tl("30000"), "tl_mevduat": tl("10000")},
+        P7T_BP, tl("40000")),
+        {"gram_altin": tl("2000"), "sp500": tl("22000"), "bist100": 0, "tl_mevduat": tl("16000")})
+    s.esit("örnek 4 (kalan 2 kuruş, eşitlikte alfabetik): sp500 8.666,67, bist100 7.666,67, tl 3.666,66", dagit(
+        {"gram_altin": tl("55000"), "sp500": tl("25000"), "bist100": tl("26000"), "tl_mevduat": tl("30000")},
+        P10_BP, tl("20000")),
+        {"gram_altin": 0, "sp500": tl("8666,67"), "bist100": tl("7666,67"), "tl_mevduat": tl("3666,66")})
+    s.esit("örnek 5a (3334/3333/3333, 100 kuruş): 34 / 33 / 33",
+           dagit({"a": 0, "b": 0, "c": 0}, {"a": 3334, "b": 3333, "c": 3333}, 100), {"a": 34, "b": 33, "c": 33})
+    s.esit("örnek 5b (P10, değerler 0, 2 kuruş): bist100 1, gram_altin 1", dagit({}, P10_BP, 2),
+           {"gram_altin": 1, "sp500": 0, "bist100": 1, "tl_mevduat": 0})
+
+    rnd = random.Random(RASTGELE_TOHUM)
+    sayac = {"durum": 0, "toplam": 0, "eksi": 0, "hedefsiz": 0, "sira": 0, "oran": 0}
+    en_buyuk = 0
+    baslangic = time.perf_counter()
+    while sayac["durum"] < RASTGELE_DURUM:
+        n = rnd.randint(1, 6)
+        adlar = [f"x{i}" for i in range(n + rnd.randint(0, 2))]
+        kesimler = sorted(rnd.sample(range(1, 10000), n - 1))
+        agirliklar = [y - x for x, y in zip([0] + kesimler, kesimler + [10000])]
+        hedefler = dict(zip(adlar[:n], agirliklar))
+        degerler = {a: rnd.randint(0, 5000) for a in adlar}
+        yeni_para = rnd.randint(0, 800)
+        sayac["durum"] += 1
+        e = dagit(degerler, hedefler, yeni_para)
+        g = acgozlu_dagit(degerler, hedefler, yeni_para)
+        sayac["toplam"] += sum(e.values()) != yeni_para
+        sayac["eksi"] += any(x < 0 for x in e.values())
+        sayac["hedefsiz"] += any(e[a] for a in adlar if a not in hedefler)
+        ters = dagit(dict(reversed(list(degerler.items()))), dict(reversed(list(hedefler.items()))), yeni_para)
+        sayac["sira"] += ters != e
+        en_buyuk = max(en_buyuk, max(abs(e[a] - g[a]) for a in e))
+        # Para alan i ile her hedefli j için, 1 kuruş payıyla: (v_i + e_i − 1) / w_i ≤ (v_j + e_j + 1) / w_j
+        sayac["oran"] += any(
+            (degerler[i] + e[i] - 1) * hedefler[j] > (degerler[j] + e[j] + 1) * hedefler[i]
+            for i in hedefler if e[i] > 0 for j in hedefler)
+    sure = time.perf_counter() - baslangic
+    print(f"   {RASTGELE_DURUM} rastgele durum (tohum {RASTGELE_TOHUM}): kuruş kuruş yöntemle en büyük fark "
+          f"{en_buyuk} kuruş, süre {sure:.1f} sn")
+    s.esit("rastgele: her durumda toplam = yeni para", sayac["toplam"], 0)
+    s.esit("rastgele: eksi ekleme yok", sayac["eksi"], 0)
+    s.esit("rastgele: hedefi olmayan ayağa para gitmez", sayac["hedefsiz"], 0)
+    s.esit("rastgele: girdi sırası değişince sonuç aynı", sayac["sira"], 0)
+    s.kontrol("rastgele: bağımsız kuruş kuruş yöntemle en büyük fark ≤ 1 kuruş", en_buyuk <= 1, f"{en_buyuk}")
+    s.esit("rastgele: para alan ayağın oranı diğerlerinden yüksek değil (1 kuruş payıyla)", sayac["oran"], 0)
+
+    s.reddedilmeli("eksi yeni para", lambda: dagit({}, P10_BP, -1), (ValueError,))
+    s.reddedilmeli("hedef toplamı 9999", lambda: dagit({}, {**P10_BP, "sp500": 2499}, 100), (ValueError,))
+    s.reddedilmeli("hedefte 0 bp", lambda: dagit({}, {"gram_altin": 10000, "sp500": 0}, 100), (ValueError,))
+    s.esit("yeni para 0: herkese 0", dagit({"gram_altin": 5, "dolar": 7}, {"gram_altin": 10000}, 0),
+           {"gram_altin": 0, "dolar": 0})
+
+
+# ---------------------------------------------------------------------------
+# 11) Komut satırı
+
+
+def girdili_calistir(modul, argv, cevaplar, **degistir):
+    """Komut satırını, input() yerine sırayla verilen cevaplarla çalıştırır."""
+    sira = iter(cevaplar)
+    modul.input = lambda _mesaj="": next(sira)
+    try:
+        return cli_calistir(modul, argv, **degistir)
+    finally:
+        del modul.input
+
+
+def komut_satiri(s, klasor):
+    print("\n11) Komut satırı: --yeni-para, strateji-ekle (geçmiş tarih onayı), strateji-liste, strateji-sil")
+    yol = senaryo_veritabani(klasor, "cli_strateji.db")
+    yedek_yok = [os.path.join(klasor, "cli_yedek_yok")]
+    kod, cikti = cli_calistir(pdurum, ["--veritabani", yol, "--tarih", DEGERLEME, "--yeni-para", "20000"],
+                              YEDEK_KLASORLERI=yedek_yok)
+    s.kontrol("--yeni-para 20000: çıkış 0, 8.666,67 ve 7.666,67 yazar",
+              kod == 0 and "8.666,67" in cikti and "7.666,67" in cikti, f"{kod}: {cikti[-400:]}")
+    s.kontrol("--yeni-para: tablonun altında tavsiye uyarısı aynen yazar",
+              "\nBu bir hesaptır, al-sat tavsiyesi değildir; karar sizindir.\n" in cikti)
+    kod, cikti = cli_calistir(pdurum, ["--veritabani", yol, "--tarih", "2026-11-03", "--yeni-para", "1000"],
+                              YEDEK_KLASORLERI=yedek_yok)
+    s.kontrol("--yeni-para, fiyatı eksik hesap varken: 'Hesap yapılmadı' ve hesap kodları",
+              kod == 0 and "Hesap yapılmadı" in cikti and "a_altin" in cikti and "tavsiyesi" not in cikti,
+              f"{kod}: {cikti[-300:]}")
+    kod, cikti = cli_calistir(pdurum, ["--veritabani", yol, "--yeni-para", "1.000"], YEDEK_KLASORLERI=yedek_yok)
+    s.kontrol("--yeni-para 1.000: anlaşılır hata, çıkış 1", kod == 1 and "[HATA]" in cikti, f"{kod}: {cikti}")
+
+    yol = os.path.join(klasor, "cli_kayit.db")
+    vt.kur(yol)
+    # Ayak sırası: gram_altin, sp500, bist100, tl_mevduat. 2026-06-01 gerçek bugüne göre geçmiştir.
+    giris = ["P7T", "Uydurma P7", "", "2026-06-01", "40", "40", "", "20"]
+
+    def strateji_sayisi():
+        k = yo.okuma_baglantisi(yol)
+        try:
+            return k.execute("SELECT COUNT(*) FROM stratejiler").fetchone()[0]
+        finally:
+            k.close()
+
+    kod, cikti = girdili_calistir(islem_ekle, ["--veritabani", yol, "strateji-ekle"], giris + ["h"])
+    s.kontrol("strateji-ekle: geçmiş tarih uyarısına 'h' -> kayıt yok",
+              kod == 0 and "geçmişte" in cikti and "Kaydedilmedi" in cikti and strateji_sayisi() == 1,
+              f"{kod}: {cikti}")
+    kod, cikti = girdili_calistir(islem_ekle, ["--veritabani", yol, "strateji-ekle"], giris + ["e", ""])
+    s.kontrol("strateji-ekle: geçmiş onayı 'e', özet onayı boş (varsayılan hayır) -> kayıt yok",
+              kod == 0 and "ÖZET" in cikti and "Kaydedilmedi" in cikti and strateji_sayisi() == 1, f"{kod}: {cikti}")
+    kod, cikti = girdili_calistir(islem_ekle, ["--veritabani", yol, "strateji-ekle"], giris + ["e", "e"])
+    s.kontrol("strateji-ekle: iki onay 'e' -> kaydedildi", kod == 0 and "Kaydedildi" in cikti
+              and strateji_sayisi() == 2, f"{kod}: {cikti}")
+    b = vt.baglan(yol)
+    try:
+        pk.strateji_ekle(b, "UZAK", "Uydurma uzak strateji", "2099-01-01", P10_BP)
+    finally:
+        b.close()
+    kod, cikti = cli_calistir(islem_ekle, ["--veritabani", yol, "strateji-liste"])
+    satirlar = {x[:10]: x for x in cikti.splitlines()}
+    s.kontrol("strateji-liste: bugün geçerli olan (2026-06-01) işaretli, 2099 'gelecekte'",
+              kod == 0 and "bugün geçerli" in satirlar.get("2026-06-01", "")
+              and "gelecekte" in satirlar.get("2099-01-01", "") and "bugün" not in satirlar.get("2026-01-01", ""),
+              cikti)
+    kod, cikti = girdili_calistir(islem_ekle, ["--veritabani", yol, "strateji-sil", "2099-01-01"], ["e"])
+    s.kontrol("strateji-sil 2099-01-01: kod, ad ve hedefler gösterilir, onayla silinir",
+              kod == 0 and "UZAK" in cikti and "gram_altin" in cikti and "Silindi" in cikti
+              and strateji_sayisi() == 2, f"{kod}: {cikti}")
+    kod, cikti = cli_calistir(islem_ekle, ["--veritabani", yol, "strateji-sil", "2026-01-01"])
+    s.kontrol("strateji-sil 2026-01-01: başlamış strateji reddedilir, çıkış 1",
+              kod == 1 and "başlamış" in cikti and strateji_sayisi() == 2, f"{kod}: {cikti}")
+
+
 def gercek_dosyalar():
     """Gerçek veritabanının boyut ve değişme zamanı ile gerçek yedek klasörlerinin dosya listesi.
 
@@ -924,6 +1353,9 @@ def main():
         iptal_ve_bagli_kayitlar(s, klasor)
         gelecege_bakma(s, klasor, beklenen)
         yedek_ve_geri_yukleme(s, klasor, beklenen)
+        strateji_gecisi(s, klasor)
+        su_doldurma(s)
+        komut_satiri(s, klasor)
     s.esit("gerçek veritabanı dosyasının varlığı değişmedi", os.path.exists(VERITABANI_YOLU), gercek_vt_vardi)
     s.kontrol("gerçek veritabanı ve gerçek yedek klasörleri (OneDrive) değişmedi", gercek_dosyalar() == gercek_once)
 

@@ -325,7 +325,8 @@ def yedek_coz(dosya_yolu, parola):
     """Yedek dosyasını bellekte çözer ve kontrol eder: (bellek bağlantısı, üst bilgi) döndürür.
 
     Kontroller: GCM bütünlüğü, içerideki SHA-256, integrity_check, foreign_key_check,
-    şema sürümü. Hiçbir dosya yazılmaz. Bağlantıyı çağıran kapatır.
+    şema sürümü ve uyumluluğu (3c öncesi şema reddedilir). Hiçbir dosya yazılmaz.
+    Bağlantıyı çağıran kapatır.
     """
     try:
         with open(dosya_yolu, "rb") as dosya:
@@ -348,6 +349,8 @@ def yedek_coz(dosya_yolu, parola):
             raise YedekHatasi("Yedekteki dosya bu projenin veritabanı değil.")
         if surum > vt.SEMA_SURUMU:
             raise YedekHatasi(f"Yedeğin şema sürümü ({surum}) koddan ({vt.SEMA_SURUMU}) yeni; önce kodu güncelleyin.")
+        if not vt.sema_uyumlu_mu(bellek):
+            raise YedekHatasi("Yedek 3c öncesi şemayla alınmış (strateji tabloları yok); bu kodla geri yüklenemez.")
     except sqlite3.DatabaseError as hata:
         bellek.close()
         raise YedekHatasi(f"Yedekteki veritabanı açılamadı ({type(hata).__name__}: {hata}).") from None

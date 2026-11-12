@@ -16,6 +16,8 @@ from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
+from config import PORTFOYLER
+
 # Miktar ve fiyat ölçeği: 1 birim = 10^8
 OLCEK = 10**8
 # TL hesaplarında 1 kuruş = 10^6 miktar birimi
@@ -35,10 +37,13 @@ EN_DUSUK_SQLITE = (3, 37, 0)
 KARAR_KAYNAKLARI = ("yillik_dengeleme", "duzenli_birikim", "kendi_kararim")
 ISLEM_TURLERI = ("ACILIS", "YATIRMA", "CEKME", "ALIS", "SATIS", "AKTARIM", "KAR_PAYI", "MASRAF", "IPTAL")
 KARARSIZ_TURLER = ("ACILIS", "KAR_PAYI", "MASRAF", "IPTAL")
-KOVA_KODLARI = ("P10", "ACIL", "PLAN_DISI")
+KOVA_KODLARI = ("STRATEJI", "ACIL", "PLAN_DISI")
+STRATEJI_KOVASI = "STRATEJI"
+KOVA_ADLARI = {"STRATEJI": "Strateji portföyü", "ACIL": "Acil durum", "PLAN_DISI": "Plan dışı"}
 VARLIK_TURLERI = ("metal", "fon", "tl", "kripto")
 BIRIMLER = ("gram", "pay", "TL", "adet")
-P10_AYAKLARI = ("gram_altin", "sp500", "bist100", "tl_mevduat")
+# Strateji hedef ağırlıkları baz puandır; bir stratejinin ağırlıklarının toplamı tam budur
+AGIRLIK_TOPLAMI = 10000
 HESAP_TURLERI = ("vadesiz", "katilma", "altin_hesabi", "fon", "kripto", "diger")
 VADE_DURUMLARI = ("acik", "doldu", "bozuldu")
 FIYAT_KAYNAKLARI = ("elle", "tefas_dosya", "evds")
@@ -86,9 +91,16 @@ SEMA_1 = [
     ) STRICT""",
     """CREATE TABLE kovalar (
         id INTEGER PRIMARY KEY,
-        kod TEXT NOT NULL UNIQUE CHECK (kod IN ('P10', 'ACIL', 'PLAN_DISI')),
+        kod TEXT NOT NULL UNIQUE CHECK (kod IN ('STRATEJI', 'ACIL', 'PLAN_DISI')),
         ad TEXT NOT NULL,
         hedef_tutar_kurus INTEGER CHECK (hedef_tutar_kurus IS NULL OR hedef_tutar_kurus > 0)
+    ) STRICT""",
+    # Ayak: stratejinin varlık sınıfı (gram_altin, sp500 ...). Yeni ayak tek kayıttır, şema değişmez.
+    """CREATE TABLE ayaklar (
+        id INTEGER PRIMARY KEY,
+        kod TEXT NOT NULL UNIQUE
+            CHECK (length(kod) BETWEEN 1 AND 30 AND kod GLOB '[a-z]*' AND kod NOT GLOB '*[^a-z0-9_]*'),
+        ad TEXT NOT NULL CHECK (length(trim(ad)) > 0)
     ) STRICT""",
     """CREATE TABLE varliklar (
         id INTEGER PRIMARY KEY,
@@ -97,7 +109,7 @@ SEMA_1 = [
         ad TEXT NOT NULL CHECK (length(trim(ad)) > 0),
         tur TEXT NOT NULL CHECK (tur IN ('metal', 'fon', 'tl', 'kripto')),
         birim TEXT NOT NULL CHECK (birim IN ('gram', 'pay', 'TL', 'adet')),
-        p10_ayagi TEXT CHECK (p10_ayagi IS NULL OR p10_ayagi IN ('gram_altin', 'sp500', 'bist100', 'tl_mevduat')),
+        ayak_id INTEGER REFERENCES ayaklar(id),
         CHECK ((tur = 'tl') = (birim = 'TL'))
     ) STRICT""",
     """CREATE TABLE hesaplar (
@@ -158,10 +170,33 @@ SEMA_1 = [
         eklenme_zamani TEXT NOT NULL """ + _z("eklenme_zamani") + """,
         UNIQUE (varlik_id, tarih, kaynak)
     ) STRICT""",
+    # Strateji: bir tarihte geçerli olan, başlangıcı o tarihe eşit ya da önce olan en son stratejidir.
+    # Kimliği başlangıç tarihidir; kod tekrar edebilir (P10 -> P7 -> P10). Bitiş tarihi saklanmaz.
+    """CREATE TABLE stratejiler (
+        id INTEGER PRIMARY KEY,
+        kod TEXT NOT NULL
+            CHECK (length(kod) BETWEEN 1 AND 30 AND kod NOT GLOB '*[^A-Za-z0-9_]*'),
+        ad TEXT NOT NULL CHECK (length(trim(ad)) > 0),
+        baslangic_tarihi TEXT NOT NULL UNIQUE """ + _t("baslangic_tarihi") + """,
+        aciklama TEXT,
+        kayit_zamani TEXT NOT NULL """ + _z("kayit_zamani") + """
+    ) STRICT""",
+    # Toplam = 10000 kuralı için "mühürleme": aynı işlemde önce hedefler, sonra strateji satırı
+    # eklenir. strateji_id yabancı anahtarı ertelenmiş olduğu için strateji satırı henüz yokken
+    # hedefler eklenebilir (denetim COMMIT anında). Strateji satırı eklenince toplam denetlenir;
+    # ondan sonra hedef eklenemez, değiştirilemez, strateji durdukça silinemez.
+    """CREATE TABLE strateji_hedefleri (
+        strateji_id INTEGER NOT NULL REFERENCES stratejiler(id) DEFERRABLE INITIALLY DEFERRED,
+        ayak_id INTEGER NOT NULL REFERENCES ayaklar(id),
+        agirlik_bp INTEGER NOT NULL CHECK (agirlik_bp BETWEEN 1 AND 10000),
+        PRIMARY KEY (strateji_id, ayak_id)
+    ) STRICT""",
     "CREATE INDEX ix_bacak_hesap ON islem_bacaklari(hesap_id)",
     "CREATE INDEX ix_bacak_islem ON islem_bacaklari(islem_id)",
     "CREATE INDEX ix_islem_tarih ON islemler(tarih)",
     "CREATE INDEX ix_fiyat_varlik_tarih ON fiyatlar(varlik_id, tarih)",
+    "CREATE INDEX ix_varlik_ayak ON varliklar(ayak_id)",
+    "CREATE INDEX ix_hedef_ayak ON strateji_hedefleri(ayak_id)",
     """CREATE TRIGGER islemler_guncellenemez BEFORE UPDATE ON islemler
        BEGIN SELECT RAISE(ABORT, 'işlemler değiştirilemez; IPTAL kullanın'); END""",
     """CREATE TRIGGER islemler_silinemez BEFORE DELETE ON islemler
@@ -170,15 +205,55 @@ SEMA_1 = [
        BEGIN SELECT RAISE(ABORT, 'işlemler değiştirilemez; IPTAL kullanın'); END""",
     """CREATE TRIGGER bacaklar_silinemez BEFORE DELETE ON islem_bacaklari
        BEGIN SELECT RAISE(ABORT, 'işlemler değiştirilemez; IPTAL kullanın'); END""",
+    """CREATE TRIGGER strateji_toplami AFTER INSERT ON stratejiler
+       WHEN (SELECT COALESCE(SUM(agirlik_bp), 0) FROM strateji_hedefleri WHERE strateji_id = NEW.id) <> 10000
+       BEGIN SELECT RAISE(ABORT, 'strateji hedeflerinin toplamı 10000 baz puan olmalı'); END""",
+    # INSERT OR REPLACE, var olan satırı silip yeniden yazar ve DELETE/UPDATE tetikleyicilerini
+    # çalıştırmaz; aynı id ya da başlangıç tarihiyle eklemeyi baştan reddetmek bu yolu kapatır
+    """CREATE TRIGGER strateji_uzerine_yazilamaz BEFORE INSERT ON stratejiler
+       WHEN EXISTS (SELECT 1 FROM stratejiler WHERE id = NEW.id OR baslangic_tarihi = NEW.baslangic_tarihi)
+       BEGIN SELECT RAISE(ABORT, 'var olan strateji üzerine yazılamaz'); END""",
+    """CREATE TRIGGER stratejiler_guncellenemez BEFORE UPDATE ON stratejiler
+       BEGIN SELECT RAISE(ABORT, 'stratejiler değiştirilemez; yeni strateji ekleyin'); END""",
+    # Yerel tarih: Python tarafındaki date.today() ile aynı günü verir
+    """CREATE TRIGGER baslamis_strateji_silinemez BEFORE DELETE ON stratejiler
+       WHEN OLD.baslangic_tarihi <= date('now', 'localtime')
+       BEGIN SELECT RAISE(ABORT, 'başlamış strateji silinemez'); END""",
+    """CREATE TRIGGER hedef_sonradan_eklenemez BEFORE INSERT ON strateji_hedefleri
+       WHEN EXISTS (SELECT 1 FROM stratejiler WHERE id = NEW.strateji_id)
+       BEGIN SELECT RAISE(ABORT, 'kaydedilmiş stratejiye hedef eklenemez'); END""",
+    """CREATE TRIGGER hedefler_guncellenemez BEFORE UPDATE ON strateji_hedefleri
+       BEGIN SELECT RAISE(ABORT, 'strateji hedefleri değiştirilemez'); END""",
+    """CREATE TRIGGER hedef_strateji_varken_silinemez BEFORE DELETE ON strateji_hedefleri
+       WHEN EXISTS (SELECT 1 FROM stratejiler WHERE id = OLD.strateji_id)
+       BEGIN SELECT RAISE(ABORT, 'strateji hedefleri silinemez; önce strateji silinir'); END""",
+    """CREATE TRIGGER ayak_kodu_degismez BEFORE UPDATE OF kod ON ayaklar
+       BEGIN SELECT RAISE(ABORT, 'ayak kodu değiştirilemez'); END""",
+    """CREATE TRIGGER kullanilan_varligin_ayagi_degismez BEFORE UPDATE OF ayak_id ON varliklar
+       WHEN EXISTS (SELECT 1 FROM hesaplar WHERE varlik_id = OLD.id)
+       BEGIN SELECT RAISE(ABORT, 'hesabı olan varlığın ayağı değiştirilemez'); END""",
+    """CREATE TRIGGER strateji_kovasi_ayak_ister BEFORE INSERT ON hesaplar
+       WHEN NEW.kova_id = (SELECT id FROM kovalar WHERE kod = 'STRATEJI')
+        AND (SELECT ayak_id FROM varliklar WHERE id = NEW.varlik_id) IS NULL
+       BEGIN SELECT RAISE(ABORT, 'strateji kovasına yalnızca bir ayağa bağlı varlık konur'); END""",
+    """CREATE TRIGGER strateji_kovasi_ayak_ister_guncelleme BEFORE UPDATE OF kova_id, varlik_id ON hesaplar
+       WHEN NEW.kova_id = (SELECT id FROM kovalar WHERE kod = 'STRATEJI')
+        AND (SELECT ayak_id FROM varliklar WHERE id = NEW.varlik_id) IS NULL
+       BEGIN SELECT RAISE(ABORT, 'strateji kovasına yalnızca bir ayağa bağlı varlık konur'); END""",
 ]
+
+# 3c öncesi sürüm-1 şemasında olmayan tablolar; biri eksikse veritabanı bu kodla açılmaz
+GEREKLI_TABLOLAR = ("ayaklar", "stratejiler", "strateji_hedefleri")
 
 # Kurulumda eklenen genel kayıtlar. Kurumlar, hesaplar, kripto varlıkları ve
 # kova hedef tutarları kişisel olduğu için burada yoktur; kullanıcı girer.
-BASLANGIC_KOVALARI = [
-    ("P10", "P10 portföyü"),
-    ("ACIL", "Acil durum"),
-    ("PLAN_DISI", "Plan dışı"),
-]
+BASLANGIC_KOVALARI = [(kod, KOVA_ADLARI[kod]) for kod in KOVA_KODLARI]
+# Kurulumda P10'un ayakları bu adlarla eklenir (config.py'deki P10 sırasıyla)
+AYAK_ADLARI = {"gram_altin": "Gram altın", "sp500": "S&P 500", "bist100": "BIST 100", "tl_mevduat": "TL mevduat"}
+# (kod, başlangıç tarihi). Ağırlıklar ve ad config.PORTFOYLER["P10"]'dan okunur.
+BASLANGIC_STRATEJISI = ("P10", "2026-01-01")
+BASLANGIC_STRATEJI_ACIKLAMASI = "Kurulumda eklendi; ağırlıklar config.py P10 tanımından"
+# Son eleman ayak kodudur; eklenirken ayaklar tablosundaki id'ye çevrilir
 BASLANGIC_VARLIKLARI = [
     ("gram_altin", "Gram altın", "metal", "gram", "gram_altin"),
     ("gram_gumus", "Gram gümüş", "metal", "gram", None),
@@ -249,7 +324,18 @@ def baglan(yol):
         raise VeritabaniHatasi(
             f"Veritabanı şema sürümü {surum}, beklenen {SEMA_SURUMU}. Önce yedek alın, sonra 'islem_ekle.py kur'."
         )
+    if not sema_uyumlu_mu(baglanti):
+        baglanti.close()
+        raise VeritabaniHatasi(
+            f"{yol} 3c öncesi şemayla kurulmuş (strateji tabloları yok); bu kodla açılamaz."
+        )
     return baglanti
+
+
+def sema_uyumlu_mu(baglanti):
+    """Veritabanında GEREKLI_TABLOLAR'ın hepsi var mı (3c öncesi sürüm-1 şemasına karşı koruma)."""
+    adlar = {r[0] for r in baglanti.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    return all(tablo in adlar for tablo in GEREKLI_TABLOLAR)
 
 
 @contextmanager
@@ -268,17 +354,61 @@ def yazma_islemi(baglanti, kuru=False):
     baglanti.execute("ROLLBACK" if kuru else "COMMIT")
 
 
+def agirlik_bp(agirliklar):
+    """config.py'deki ondalık ağırlıkları baz puana çevirir; yuvarlama yapmaz.
+
+    Bir ağırlık tam baz puana denk gelmiyorsa (1/3 gibi) ya da toplam 10000 değilse
+    VeritabaniHatasi verir.
+    """
+    sonuc = {}
+    for ayak, agirlik in agirliklar.items():
+        bp = Decimal(str(agirlik)) * AGIRLIK_TOPLAMI
+        if bp != bp.to_integral_value() or bp <= 0:
+            raise VeritabaniHatasi(f"{ayak} ağırlığı ({agirlik}) tam baz puana denk gelmiyor.")
+        sonuc[ayak] = int(bp)
+    if sum(sonuc.values()) != AGIRLIK_TOPLAMI:
+        raise VeritabaniHatasi(f"Ağırlıkların toplamı {sum(sonuc.values())} baz puan; {AGIRLIK_TOPLAMI} olmalı.")
+    return sonuc
+
+
+def _baslangic_kayitlari(baglanti):
+    """Kurulumda kovaları, P10 ayaklarını, genel varlıkları ve P10 stratejisini ekler.
+
+    Açık bir yazma işleminin içinde çağrılır. Strateji hedefleri strateji satırından önce
+    eklenir (ertelenmiş yabancı anahtar, bkz. strateji_hedefleri tablosu).
+    """
+    kod, baslangic = BASLANGIC_STRATEJISI
+    tanim = PORTFOYLER[kod]
+    hedefler = agirlik_bp(tanim["agirliklar"])
+    eksik = [ayak for ayak in hedefler if ayak not in AYAK_ADLARI]
+    if eksik:
+        raise VeritabaniHatasi(f"Ayak adı tanımlı değil: {', '.join(eksik)} (veritabani.AYAK_ADLARI).")
+    baglanti.executemany("INSERT INTO kovalar (kod, ad) VALUES (?, ?)", BASLANGIC_KOVALARI)
+    baglanti.executemany("INSERT INTO ayaklar (kod, ad) VALUES (?, ?)", [(a, AYAK_ADLARI[a]) for a in hedefler])
+    baglanti.executemany(
+        "INSERT INTO varliklar (kod, ad, tur, birim, ayak_id) "
+        "VALUES (?, ?, ?, ?, (SELECT id FROM ayaklar WHERE kod = ?))",
+        BASLANGIC_VARLIKLARI,
+    )
+    strateji_id = 1
+    baglanti.executemany(
+        "INSERT INTO strateji_hedefleri (strateji_id, ayak_id, agirlik_bp) "
+        "VALUES (?, (SELECT id FROM ayaklar WHERE kod = ?), ?)",
+        [(strateji_id, ayak, bp) for ayak, bp in hedefler.items()],
+    )
+    baglanti.execute(
+        "INSERT INTO stratejiler (id, kod, ad, baslangic_tarihi, aciklama, kayit_zamani) VALUES (?, ?, ?, ?, ?, ?)",
+        (strateji_id, kod, tanim["ad"], baslangic, BASLANGIC_STRATEJI_ACIKLAMASI, utc_simdi()),
+    )
+
+
 def _goc_uygula(baglanti, surum, aciklama, ifadeler):
     """Tek bir göçü ve sürüm kaydını aynı işlem içinde uygular."""
     with yazma_islemi(baglanti):
         for ifade in ifadeler:
             baglanti.execute(ifade)
         if surum == 1:
-            baglanti.executemany("INSERT INTO kovalar (kod, ad) VALUES (?, ?)", BASLANGIC_KOVALARI)
-            baglanti.executemany(
-                "INSERT INTO varliklar (kod, ad, tur, birim, p10_ayagi) VALUES (?, ?, ?, ?, ?)",
-                BASLANGIC_VARLIKLARI,
-            )
+            _baslangic_kayitlari(baglanti)
         baglanti.execute(
             "INSERT INTO sema_surumu (surum, uygulama_zamani, aciklama) VALUES (?, ?, ?)",
             (surum, utc_simdi(), aciklama),

@@ -13,6 +13,9 @@ Kullanım örnekleri:
   python islem_ekle.py fiyat
   python islem_ekle.py liste --son 20
   python islem_ekle.py iptal 12
+  python islem_ekle.py strateji-ekle
+  python islem_ekle.py strateji-liste
+  python islem_ekle.py strateji-sil 2027-06-01
 Tüm komutlar: python islem_ekle.py -h
 """
 
@@ -20,7 +23,7 @@ import argparse
 import re
 import sqlite3
 import sys
-from datetime import date
+from datetime import date, timedelta
 
 import portfoy_kayit as pk
 import veritabani as vt
@@ -32,7 +35,6 @@ KARAR_ETIKETLERI = {
     "duzenli_birikim": "Düzenli birikim",
     "kendi_kararim": "Kendi kararım",
 }
-KOVA_ETIKETLERI = {"P10": "P10", "ACIL": "Acil durum", "PLAN_DISI": "Plan dışı"}
 FIYAT_ACIKLAMALARI = {
     "metal": "Bankanın sizden ALIŞ fiyatını (yani sizin SATIŞ fiyatınızı) girin, TL/gram.",
     "fon": "Fonun birim pay fiyatını girin, TL.",
@@ -138,7 +140,7 @@ def karar_sor(zorunlu=True):
 
 
 def hesap_etiketi(baglanti, h):
-    kova = KOVA_ETIKETLERI.get(h["kova_kod"], "dağıtılmamış nakit")
+    kova = vt.KOVA_ADLARI.get(h["kova_kod"], "dağıtılmamış nakit")
     bakiye = pk.hesap_bakiyesi(baglanti, h["id"])
     return f"{h['kod']} ({h['kurum_kod']}, {h['varlik_kod']}, {kova}, bakiye {pk.birimli_miktar(bakiye, h['birim'])})"
 
@@ -227,8 +229,9 @@ def k_varlik_ekle(b, s):
     ad = sor("Varlık adı")
     tur = sec("Tür:", [(t, t) for t in vt.VARLIK_TURLERI])
     birim = "TL" if tur == "tl" else sec("Birim:", [(x, x) for x in vt.BIRIMLER if x != "TL"])
-    ayak = sec("P10 ayağı:", [(a, a) for a in vt.P10_AYAKLARI], bos_olabilir=True, bos_etiketi="P10'da değil")
-    tanim_tamamla([f"Varlık: {kod} - {ad}", f"Tür: {tur}, birim: {birim}, P10 ayağı: {ayak or '-'}"],
+    ayak = sec("Ayak:", [(a["kod"], f"{a['kod']} - {a['ad']}") for a in pk.ayaklar_listesi(b)], bos_olabilir=True,
+               bos_etiketi="hiçbir ayağa bağlı değil")
+    tanim_tamamla([f"Varlık: {kod} - {ad}", f"Tür: {tur}, birim: {birim}, ayak: {ayak or '-'}"],
                   lambda kuru: pk.varlik_ekle(b, kod, ad, tur, birim, ayak, kuru=kuru))
 
 
@@ -240,20 +243,20 @@ def k_hesap_ekle(b, s):
     varlik = sec("Varlık:", [(v["kod"], f"{v['kod']} - {v['ad']} ({v['tur']})") for v in varliklar])
     v = pk.varlik_getir(b, varlik)
     # Yalnızca bu varlığa uyan kova ve hesap türleri sunulur; son denetim yine portfoy_kayit'tadır
-    kovalar = [(k, e) for k, e in KOVA_ETIKETLERI.items() if k != "P10" or v["p10_ayagi"] is not None]
+    kovalar = [(k, e) for k, e in vt.KOVA_ADLARI.items() if k != vt.STRATEJI_KOVASI or v["ayak_id"] is not None]
     kova = sec("Kova:", kovalar, bos_olabilir=v["tur"] == "tl", bos_etiketi="kovasız, dağıtılmamış nakit")
     tur = sec("Hesap türü:", [(t, t) for t, uyan in pk.HESAP_VARLIK_UYUMU.items() if v["tur"] in uyan])
     acilis = tarih_sor("Açılış tarihi (YYYY-AA-GG)")
     aciklama = sor("Açıklama", bos_olabilir=True)
     tanim_tamamla(
-        [f"Hesap: {kod}", f"Kurum: {kurum}, varlık: {varlik}, kova: {KOVA_ETIKETLERI.get(kova, 'dağıtılmamış nakit')}",
+        [f"Hesap: {kod}", f"Kurum: {kurum}, varlık: {varlik}, kova: {vt.KOVA_ADLARI.get(kova, 'dağıtılmamış nakit')}",
          f"Tür: {tur}, açılış: {acilis}"],
         lambda kuru: pk.hesap_ekle(b, kod, kurum, varlik, kova, tur, acilis, aciklama, kuru=kuru),
     )
 
 
 def k_kova_hedef(b, s):
-    kova = s.kova or sec("Kova:", list(KOVA_ETIKETLERI.items()))
+    kova = s.kova or sec("Kova:", list(vt.KOVA_ADLARI.items()))
     hedef = vt.tutar_coz(s.tutar) if s.tutar else tutar_sor("Hedef tutar")
     tanim_tamamla([f"Kova {kova} hedefi: {vt.kurus_metin(hedef)} TL"],
                   lambda kuru: pk.kova_hedef_belirle(b, kova, hedef, kuru=kuru))
@@ -449,6 +452,122 @@ def k_liste(b, s):
     ], sola=(1, 2, 3, 4, 7))
 
 
+# ---------------------------------------------------------------------------
+# Ayaklar ve stratejiler
+# ---------------------------------------------------------------------------
+
+
+def _bir_gun_once(tarih):
+    return (date.fromisoformat(tarih) - timedelta(days=1)).isoformat()
+
+
+def _hedefler_tablosu(hedefler):
+    """[(ayak, bp)] listesini tablo olarak yazar."""
+    tablo_yaz(["Ayak", "Hedef"], [[a, vt.oran_metin(bp)] for a, bp in hedefler])
+    print(f"Toplam: {vt.oran_metin(sum(bp for _, bp in hedefler))}")
+
+
+def agirlik_coz(metin):
+    """Yüzde ağırlığı baz puana çevirir (25 -> 2500, 33,34 -> 3334); sıfırı reddeder."""
+    bp = vt.oran_coz(metin)
+    if bp == 0:
+        raise vt.GirdiHatasi("Sıfır girilmez; bu stratejide olmayan ayak için boş bırakın.")
+    if bp > vt.AGIRLIK_TOPLAMI:
+        raise vt.GirdiHatasi("Ağırlık en çok %100 olabilir.")
+    return bp
+
+
+def k_ayak_ekle(b, s):
+    kod = sor("Ayak kodu (örnek: dolar)", kod_coz)
+    ad = sor("Ayak adı")
+    tanim_tamamla([f"Ayak: {kod} - {ad}"], lambda kuru: pk.ayak_ekle(b, kod, ad, kuru=kuru))
+
+
+def strateji_ozeti_yaz(ozet):
+    print("\nÖZET")
+    print(f"Strateji: {ozet['kod']} - {ozet['ad']}, başlangıç {ozet['baslangic']}")
+    _hedefler_tablosu(ozet["hedefler"])
+    if ozet["sonraki"]:
+        kod, tarih = ozet["sonraki"]
+        print(f"Geçerlilik: {ozet['baslangic']} - {_bir_gun_once(tarih)} (sonraki strateji {kod}, {tarih})")
+    else:
+        print(f"Geçerlilik: {ozet['baslangic']} tarihinden itibaren, bitişsiz")
+    if ozet["onceki"]:
+        kod, tarih = ozet["onceki"]
+        print(f"Önceki strateji: {kod} ({tarih}); bu tarihten itibaren onun yerini alır.")
+    else:
+        print("Önceki strateji yok.")
+    if ozet["gecmis"]:
+        print("UYARI: Başlangıç geçmişte; bu tarih ve sonrası için geçmiş raporlar değişecek.")
+    if ozet["gecmis"] or ozet["bugun_basliyor"]:
+        print("Not: Başlamış sayılacağı için kaydedildikten sonra silinemez.")
+
+
+def k_strateji_ekle(b, s):
+    kod = sor("Strateji kodu (örnek: P7)", varlik_kod_coz)
+    ad = sor("Strateji adı")
+    aciklama = sor("Açıklama", bos_olabilir=True)
+    baslangic = tarih_sor("Başlangıç tarihi (YYYY-AA-GG)", varsayilan_bugun=False, gelecek_olabilir=True)
+    print("Her ayağın ağırlığını yüzde olarak girin (virgüllü; örnek: 25 ya da 33,34). "
+          "Bu stratejide olmayan ayak için boş bırakın.")
+    hedefler, toplam = {}, 0
+    for a in pk.ayaklar_listesi(b):
+        bp = sor(f"{a['kod']} ({a['ad']}) ağırlığı, %", agirlik_coz, bos_olabilir=True)
+        if bp is not None:
+            hedefler[a["kod"]] = bp
+            toplam += bp
+        print(f"  Ara toplam: {vt.oran_metin(toplam)}")
+    gecmis = baslangic < date.today().isoformat()
+    if gecmis:
+        print("UYARI: Başlangıç tarihi geçmişte. Bu tarihten itibaren durum raporları "
+              "(geçmiş tarihli raporlar dahil) bu stratejiyle hesaplanacak.")
+        if not onayla("Geçmiş tarihli strateji yine de hazırlansın mı?"):
+            print("Kaydedilmedi.")
+            return
+
+    def kaydet(kuru):
+        return pk.strateji_ekle(b, kod, ad, baslangic, hedefler, aciklama, gecmis_onayli=gecmis, kuru=kuru)
+
+    strateji_ozeti_yaz(kaydet(True))
+    if not onayla():
+        print("Kaydedilmedi.")
+        return
+    ozet = kaydet(False)
+    print(f"Kaydedildi: {ozet['kod']}, başlangıç {ozet['baslangic']}.")
+
+
+def k_strateji_liste(b, s):
+    bugun = date.today().isoformat()
+    liste = pk.stratejiler_listesi(b)
+    gecerli = pk.gecerli_strateji(b, bugun)
+    satirlar = []
+    for i, st in enumerate(liste):
+        bitis = _bir_gun_once(liste[i + 1]["baslangic"]) if i + 1 < len(liste) else "-"
+        if gecerli is not None and st["id"] == gecerli["id"]:
+            notu = "← bugün geçerli"
+        elif st["baslangic"] > bugun:
+            notu = "gelecekte, silinebilir"
+        else:
+            notu = ""
+        hedefler = ", ".join(f"{h['ayak']} {vt.oran_metin(h['agirlik_bp'])}" for h in st["hedefler"])
+        satirlar.append([st["baslangic"], bitis, st["kod"], st["ad"], hedefler, notu])
+    tablo_yaz(["Başlangıç", "Bitiş", "Kod", "Ad", "Hedefler", "Not"], satirlar, sola=(0, 1, 2, 3, 4, 5))
+
+
+def k_strateji_sil(b, s):
+    baslangic = vt.tarih_coz(s.baslangic)
+    st = pk.strateji_getir(b, baslangic)
+    # Önce kaydetmeden denetlenir: başlamış strateji burada reddedilir
+    pk.strateji_sil(b, baslangic, kuru=True)
+    print(f"Silinecek strateji: {st['kod']} - {st['ad']}, başlangıç {st['baslangic']}")
+    _hedefler_tablosu([(h["ayak"], h["agirlik_bp"]) for h in st["hedefler"]])
+    if onayla("Silinsin mi?"):
+        pk.strateji_sil(b, baslangic)
+        print("Silindi.")
+    else:
+        print("Silinmedi.")
+
+
 KOMUTLAR = {
     "kurum-ekle": (k_kurum_ekle, "Kurum ekler"),
     "varlik-ekle": (k_varlik_ekle, "Varlık ekler (örnek: kripto coin)"),
@@ -468,6 +587,10 @@ KOMUTLAR = {
     "fiyat-sil": (k_fiyat_sil, "Bir fiyat satırını siler"),
     "iptal": (k_iptal, "İşlemi ters kayıtla iptal eder"),
     "liste": (k_liste, "Son işlemleri listeler"),
+    "ayak-ekle": (k_ayak_ekle, "Strateji ayağı (varlık sınıfı) ekler"),
+    "strateji-ekle": (k_strateji_ekle, "Yeni strateji ve hedef ağırlıklarını ekler"),
+    "strateji-liste": (k_strateji_liste, "Stratejileri ve hedeflerini listeler"),
+    "strateji-sil": (k_strateji_sil, "Başlangıcı gelecekte olan stratejiyi siler"),
 }
 
 
@@ -479,10 +602,12 @@ def ayristirici_kur():
     for ad, (_, yardim) in KOMUTLAR.items():
         p = alt.add_parser(ad, help=yardim)
         if ad == "kova-hedef":
-            p.add_argument("kova", nargs="?", choices=list(KOVA_ETIKETLERI))
+            p.add_argument("kova", nargs="?", choices=list(vt.KOVA_ADLARI))
             p.add_argument("tutar", nargs="?", help="TL, virgüllü (örnek: 50000)")
         elif ad in ("iptal", "fiyat-sil"):
             p.add_argument("id", type=int)
+        elif ad == "strateji-sil":
+            p.add_argument("baslangic", help="stratejinin başlangıç tarihi (YYYY-AA-GG)")
         elif ad == "liste":
             p.add_argument("--son", type=int, default=20, help="son kaç işlem")
             p.add_argument("--hesap", help="hesap kodu")
@@ -490,9 +615,11 @@ def ayristirici_kur():
     return ayr
 
 
-def main():
-    secenekler = ayristirici_kur().parse_args()
-    sys.stdout.reconfigure(encoding="utf-8")
+def main(argv=None):
+    """Komutu çalıştırır. argv yalnızca testte verilir."""
+    secenekler = ayristirici_kur().parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     try:
         if secenekler.komut == "kur":
             print(vt.kur(secenekler.veritabani))

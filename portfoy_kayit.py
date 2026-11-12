@@ -8,6 +8,7 @@ geri alınır. Böylece kayıt kaydedilmeden önce özetlenip onaylatılabilir.
 Bütün sorgular parametrelidir.
 """
 
+import re
 from dataclasses import dataclass
 from datetime import date
 
@@ -42,10 +43,11 @@ class Bacak:
 _HESAP_SORGUSU = """
     SELECT h.id, h.kod, h.tur AS hesap_tur, h.kurum_id, h.kova_id, h.acilis_tarihi, h.kapanis_tarihi,
            k.kod AS kurum_kod, v.id AS varlik_id, v.kod AS varlik_kod, v.tur AS varlik_tur, v.birim,
-           v.p10_ayagi, kv.kod AS kova_kod
+           v.ayak_id, a.kod AS ayak_kod, kv.kod AS kova_kod
     FROM hesaplar h
     JOIN kurumlar k ON k.id = h.kurum_id
     JOIN varliklar v ON v.id = h.varlik_id
+    LEFT JOIN ayaklar a ON a.id = v.ayak_id
     LEFT JOIN kovalar kv ON kv.id = h.kova_id
 """
 
@@ -138,20 +140,19 @@ def kurum_ekle(baglanti, kod, ad, kuru=False):
         return baglanti.execute("INSERT INTO kurumlar (kod, ad) VALUES (?, ?)", (kod, ad)).lastrowid
 
 
-def varlik_ekle(baglanti, kod, ad, tur, birim, p10_ayagi=None, kuru=False):
-    """Yeni varlık ekler ve id'sini döndürür."""
+def varlik_ekle(baglanti, kod, ad, tur, birim, ayak_kod=None, kuru=False):
+    """Yeni varlık ekler ve id'sini döndürür. ayak_kod verilirse varlık o ayağa bağlanır."""
     if tur not in vt.VARLIK_TURLERI:
         raise KayitHatasi(f"Varlık türü şunlardan biri olmalı: {', '.join(vt.VARLIK_TURLERI)}")
     if birim not in vt.BIRIMLER:
         raise KayitHatasi(f"Birim şunlardan biri olmalı: {', '.join(vt.BIRIMLER)}")
     if (tur == "tl") != (birim == "TL"):
         raise KayitHatasi("TL birimi yalnızca 'tl' türündeki varlıkta kullanılır.")
-    if p10_ayagi is not None and p10_ayagi not in vt.P10_AYAKLARI:
-        raise KayitHatasi(f"P10 ayağı şunlardan biri olmalı: {', '.join(vt.P10_AYAKLARI)}")
+    ayak_id = None if ayak_kod is None else ayak_getir(baglanti, ayak_kod)["id"]
     with yazma_islemi(baglanti, kuru):
         return baglanti.execute(
-            "INSERT INTO varliklar (kod, ad, tur, birim, p10_ayagi) VALUES (?, ?, ?, ?, ?)",
-            (kod, ad, tur, birim, p10_ayagi),
+            "INSERT INTO varliklar (kod, ad, tur, birim, ayak_id) VALUES (?, ?, ?, ?, ?)",
+            (kod, ad, tur, birim, ayak_id),
         ).lastrowid
 
 
@@ -186,8 +187,9 @@ def hesap_ekle(baglanti, kod, kurum_kod, varlik_kod, kova_kod, tur, acilis_tarih
         kova = baglanti.execute("SELECT id FROM kovalar WHERE kod = ?", (kova_kod,)).fetchone()
         if kova is None:
             raise KayitHatasi(f"Kova bulunamadı: {kova_kod}")
-        if kova_kod == "P10" and varlik["p10_ayagi"] is None:
-            raise KayitHatasi(f"{varlik_kod} P10'un bir ayağı değil; P10 kovasına konamaz.")
+        # Ayağın geçerli stratejide olup olmaması fark etmez
+        if kova_kod == vt.STRATEJI_KOVASI and varlik["ayak_id"] is None:
+            raise KayitHatasi(f"{varlik_kod} hiçbir ayağa bağlı değil; strateji kovasına konamaz.")
         kova_id = kova["id"]
     with yazma_islemi(baglanti, kuru):
         return baglanti.execute(
@@ -205,6 +207,174 @@ def kova_hedef_belirle(baglanti, kova_kod, hedef_kurus, kuru=False):
         imlec = baglanti.execute("UPDATE kovalar SET hedef_tutar_kurus = ? WHERE kod = ?", (hedef_kurus, kova_kod))
         if imlec.rowcount != 1:
             raise KayitHatasi(f"Kova bulunamadı: {kova_kod}")
+
+
+# ---------------------------------------------------------------------------
+# Ayaklar ve stratejiler
+# ---------------------------------------------------------------------------
+
+AYAK_KOD_DESENI = re.compile(r"^[a-z][a-z0-9_]{0,29}$")
+STRATEJI_KOD_DESENI = re.compile(r"^[A-Za-z0-9_]{1,30}$")
+
+
+def ayak_getir(baglanti, kod):
+    """Ayağı koduyla döndürür."""
+    satir = baglanti.execute("SELECT * FROM ayaklar WHERE kod = ?", (kod,)).fetchone()
+    if satir is None:
+        raise KayitHatasi(f"Ayak bulunamadı: {kod}")
+    return satir
+
+
+def ayaklar_listesi(baglanti):
+    """Bütün ayakları kayıt sırasıyla (id) döndürür."""
+    return baglanti.execute("SELECT * FROM ayaklar ORDER BY id").fetchall()
+
+
+def ayak_ekle(baglanti, kod, ad, kuru=False):
+    """Yeni ayak (varlık sınıfı) ekler ve id'sini döndürür."""
+    if not AYAK_KOD_DESENI.match(kod or ""):
+        raise KayitHatasi("Ayak kodu küçük harfle başlamalı; yalnızca a-z, 0-9 ve _ (en çok 30 karakter).")
+    if not (ad or "").strip():
+        raise KayitHatasi("Ayak adı boş olamaz.")
+    if baglanti.execute("SELECT 1 FROM ayaklar WHERE kod = ?", (kod,)).fetchone():
+        raise KayitHatasi(f"{kod} ayağı zaten var.")
+    with yazma_islemi(baglanti, kuru):
+        return baglanti.execute("INSERT INTO ayaklar (kod, ad) VALUES (?, ?)", (kod, ad)).lastrowid
+
+
+def _strateji_hedefleri(baglanti, strateji_id):
+    """Stratejinin hedeflerini ayak sırasıyla döndürür."""
+    return [
+        {"ayak": r["kod"], "ayak_ad": r["ad"], "agirlik_bp": r["agirlik_bp"]}
+        for r in baglanti.execute(
+            "SELECT a.kod, a.ad, h.agirlik_bp FROM strateji_hedefleri h JOIN ayaklar a ON a.id = h.ayak_id "
+            "WHERE h.strateji_id = ? ORDER BY a.id",
+            (strateji_id,),
+        )
+    ]
+
+
+def _strateji_sozlugu(baglanti, satir):
+    return {
+        "id": satir["id"], "kod": satir["kod"], "ad": satir["ad"], "baslangic": satir["baslangic_tarihi"],
+        "aciklama": satir["aciklama"], "hedefler": _strateji_hedefleri(baglanti, satir["id"]),
+    }
+
+
+def gecerli_strateji(baglanti, tarih):
+    """Tarihte geçerli stratejiyi döndürür: başlangıcı tarihe eşit ya da önce olan en son strateji.
+
+    Yoksa None döndürür.
+    """
+    satir = baglanti.execute(
+        "SELECT * FROM stratejiler WHERE baslangic_tarihi <= ? ORDER BY baslangic_tarihi DESC LIMIT 1", (tarih,)
+    ).fetchone()
+    return None if satir is None else _strateji_sozlugu(baglanti, satir)
+
+
+def strateji_getir(baglanti, baslangic_tarihi):
+    """Stratejiyi başlangıç tarihiyle (kimliği) döndürür."""
+    satir = baglanti.execute("SELECT * FROM stratejiler WHERE baslangic_tarihi = ?", (baslangic_tarihi,)).fetchone()
+    if satir is None:
+        raise KayitHatasi(f"{baslangic_tarihi} başlangıçlı strateji bulunamadı.")
+    return _strateji_sozlugu(baglanti, satir)
+
+
+def stratejiler_listesi(baglanti):
+    """Bütün stratejileri başlangıç sırasıyla, hedefleriyle döndürür."""
+    return [_strateji_sozlugu(baglanti, s)
+            for s in baglanti.execute("SELECT * FROM stratejiler ORDER BY baslangic_tarihi").fetchall()]
+
+
+def _komsu_strateji(baglanti, tarih, sonraki):
+    """Tarihten önceki en son ya da sonraki ilk stratejiyi (kod, başlangıç) olarak döndürür."""
+    sorgu = ("SELECT kod, baslangic_tarihi FROM stratejiler WHERE baslangic_tarihi > ? ORDER BY baslangic_tarihi"
+             if sonraki else
+             "SELECT kod, baslangic_tarihi FROM stratejiler WHERE baslangic_tarihi < ? "
+             "ORDER BY baslangic_tarihi DESC")
+    satir = baglanti.execute(sorgu + " LIMIT 1", (tarih,)).fetchone()
+    return None if satir is None else (satir["kod"], satir["baslangic_tarihi"])
+
+
+def strateji_ekle(baglanti, kod, ad, baslangic_tarihi, hedefler, aciklama=None, gecmis_onayli=False, kuru=False,
+                  bugun=None):
+    """Yeni strateji ve hedeflerini tek işlemde ekler, özetini döndürür.
+
+    hedefler: {ayak kodu: ağırlık baz puanı}. Her ağırlık 1-10000 arası tam sayı, toplam tam 10000.
+    Kod tekrar edebilir; kimlik başlangıç tarihidir ve benzersizdir. Başlangıcı bugünden önce olan
+    strateji geçmiş raporları değiştirdiği için yalnızca gecmis_onayli=True ile eklenir.
+    """
+    try:
+        baslangic_tarihi = vt.tarih_coz(baslangic_tarihi)
+    except vt.GirdiHatasi as hata:
+        raise KayitHatasi(str(hata)) from None
+    if not STRATEJI_KOD_DESENI.match(kod or ""):
+        raise KayitHatasi("Strateji kodu yalnızca harf, rakam ve _ içerebilir (en çok 30 karakter).")
+    if not (ad or "").strip():
+        raise KayitHatasi("Strateji adı boş olamaz.")
+    if not hedefler:
+        raise KayitHatasi("Stratejinin en az bir hedefi olmalı.")
+    ayak_idleri = {}
+    for ayak, bp in hedefler.items():
+        ayak_idleri[ayak] = ayak_getir(baglanti, ayak)["id"]
+        if not isinstance(bp, int) or isinstance(bp, bool):
+            raise KayitHatasi(f"{ayak}: ağırlık baz puan olarak tam sayı olmalı.")
+        if not 1 <= bp <= vt.AGIRLIK_TOPLAMI:
+            raise KayitHatasi(f"{ayak}: ağırlık %0'dan büyük ve en çok %100 olmalı.")
+    toplam = sum(hedefler.values())
+    if toplam != vt.AGIRLIK_TOPLAMI:
+        raise KayitHatasi(f"Ağırlıkların toplamı {vt.oran_metin(toplam)}; %100,00 olmalı.")
+    var_olan = baglanti.execute(
+        "SELECT kod FROM stratejiler WHERE baslangic_tarihi = ?", (baslangic_tarihi,)
+    ).fetchone()
+    if var_olan is not None:
+        raise KayitHatasi(f"{baslangic_tarihi} tarihinde başlayan bir strateji zaten var ({var_olan['kod']}).")
+    bugun_metni = _bugun(bugun).isoformat()
+    gecmis = baslangic_tarihi < bugun_metni
+    if gecmis and not gecmis_onayli:
+        raise KayitHatasi(
+            f"{baslangic_tarihi}: başlangıç tarihi geçmişte; geçmiş raporları değiştirir, ayrıca onay gerekir."
+        )
+
+    ozet = {
+        "kod": kod, "ad": ad, "baslangic": baslangic_tarihi,
+        "hedefler": sorted(hedefler.items(), key=lambda x: ayak_idleri[x[0]]),
+        "gecmis": gecmis, "bugun_basliyor": baslangic_tarihi == bugun_metni,
+        "onceki": _komsu_strateji(baglanti, baslangic_tarihi, sonraki=False),
+        "sonraki": _komsu_strateji(baglanti, baslangic_tarihi, sonraki=True),
+    }
+    with yazma_islemi(baglanti, kuru):
+        # Önce hedefler, sonra strateji satırı: strateji eklenince tetikleyici toplamı denetler
+        yeni_id = baglanti.execute("SELECT COALESCE(MAX(id), 0) + 1 FROM stratejiler").fetchone()[0]
+        baglanti.executemany(
+            "INSERT INTO strateji_hedefleri (strateji_id, ayak_id, agirlik_bp) VALUES (?, ?, ?)",
+            [(yeni_id, ayak_idleri[ayak], bp) for ayak, bp in hedefler.items()],
+        )
+        baglanti.execute(
+            "INSERT INTO stratejiler (id, kod, ad, baslangic_tarihi, aciklama, kayit_zamani) VALUES (?, ?, ?, ?, ?, ?)",
+            (yeni_id, kod, ad, baslangic_tarihi, aciklama, vt.utc_simdi()),
+        )
+        ozet["id"] = yeni_id
+        return ozet
+
+
+def strateji_sil(baglanti, baslangic_tarihi, kuru=False, bugun=None):
+    """Başlangıcı bugünden sonra olan stratejiyi hedefleriyle siler.
+
+    Başlamış strateji (başlangıcı bugün ya da önce) geçmiş raporları taşıdığı için silinemez;
+    veritabanı tetikleyicisi de bunu engeller.
+    """
+    try:
+        baslangic_tarihi = vt.tarih_coz(baslangic_tarihi)
+    except vt.GirdiHatasi as hata:
+        raise KayitHatasi(str(hata)) from None
+    strateji = strateji_getir(baglanti, baslangic_tarihi)
+    if baslangic_tarihi <= _bugun(bugun).isoformat():
+        raise KayitHatasi(f"{strateji['kod']} ({baslangic_tarihi}) başlamış; silinemez.")
+    with yazma_islemi(baglanti, kuru):
+        # Önce strateji, sonra hedefleri (ertelenmiş yabancı anahtar aynı işlemde buna izin verir)
+        baglanti.execute("DELETE FROM stratejiler WHERE id = ?", (strateji["id"],))
+        baglanti.execute("DELETE FROM strateji_hedefleri WHERE strateji_id = ?", (strateji["id"],))
 
 
 # ---------------------------------------------------------------------------

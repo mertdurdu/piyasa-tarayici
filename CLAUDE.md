@@ -29,7 +29,7 @@ Tüm Python betikleri kök dizindedir (paket yapısı yok). Aşağıdakilerin he
 - `config.py`: Semboller, portföyler, maliyet ve vergi varsayımları, dosya yolları. `config_yerel.py` varsa kişisel oranları oradan okur.
 - `veri_cek.py` (Yahoo), `evds_cek.py` (EVDS): İndirme adımları.
 - `tl_donusum.py`, `gostergeler.py`, `backtest.py`, `tl_mevduat.py`, `portfoy_backtest.py`, `arac_maliyet.py`: Hesap motorları.
-- İşlem veritabanı: `veritabani.py` (bağlantı, şema, göç, sayı dönüşümleri), `portfoy_kayit.py` (doğrulamalı yazma; dashboard da bunu kullanacak), `islem_ekle.py` (komut satırından kayıt), `portfoy_durum.py` (durum raporu ve son yedek uyarısı, dosya yazmaz).
+- İşlem veritabanı: `veritabani.py` (bağlantı, şema, göç, sayı dönüşümleri; kurulumda kovalar, ayaklar ve `config.PORTFOYLER["P10"]`'dan 2026-01-01 başlangıçlı P10 stratejisi), `portfoy_kayit.py` (doğrulamalı yazma, ayak ve strateji kayıtları; dashboard da bunu kullanacak), `islem_ekle.py` (komut satırından kayıt, strateji ekleme/listeleme/silme), `portfoy_durum.py` (durum raporu, değerleme tarihinde geçerli stratejiyle ağırlıklar, `--yeni-para` su doldurma hesabı ve son yedek uyarısı, dosya yazmaz). Strateji hedefleri veritabanındadır; `config.PORTFOYLER` yalnızca backtest tanımıdır.
 - Şifreli yedek: `yedek_ortak.py` (anlık görüntü, AES-256-GCM, scrypt, güvenli dosya yazma), `yedek_al.py`, `yedek_geri_yukle.py` (`--kontrol`, `--hedef` ya da onaylı canlı geri yükleme). Yedek klasörleri `config.py`'deki `YEDEK_KLASORLERI`; varsayılan OneDrive içinde `PiyasaTarayiciYedek/`.
 - `*_ozet.py`, `*_grafik.py`: Rapor tabloları ve grafikler.
 - Doğrulama betikleri: `gosterge_dogrulama.py`, `backtest_dogrulama.py`, `portfoy_dogrulama.py`, `mevduat_dogrulama.py`, `arac_dogrulama.py`, `veritabani_dogrulama.py`. Sonuçları bağımsız yöntemle yeniden hesaplar ve geleceğe bakma testi yaparlar. Dosya yazmazlar. `veritabani_dogrulama.py` yalnızca geçici klasörde, uydurma sayılarla ve rastgele üretilen parolayla çalışır.
@@ -39,6 +39,7 @@ Tüm Python betikleri kök dizindedir (paket yapısı yok). Aşağıdakilerin he
 1. Sağlamlaştırma: bitti.
 2. Araç seçimi: bitti.
 3. İşlem veritabanı ve yedek: 3a (veritabanı, kayıt, durum raporu) bitti (commit 580fef1). 3b (şifreli yedek) bitti (commit d45bf42). Fiyat dosyası yükleyici ayrı onay bekliyor. Plan: `raporlar/faz5_veritabani_plan.md`.
+   - 3c strateji genelleştirme: bitti. Plan: `raporlar/faz5c_strateji_plan.md`.
 4. Dashboard.
 
 Her yeni iş için önce plan yazılır ve kullanıcıya sunulur. Onay olmadan kod yazılmaz.
