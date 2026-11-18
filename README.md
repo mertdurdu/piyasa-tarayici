@@ -40,6 +40,10 @@ Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döv
 | `yedek_al.py` | Veritabanının şifreli yedeğini alır, tanımlı her klasöre yazar ve her dosyayı geri okuyarak doğrular |
 | `yedek_geri_yukle.py` | Yedeği çözüp kontrol eder; yeni bir dosyaya ya da onayla canlı veritabanının yerine yükler, `--kontrol` ile yalnızca karşılaştırır |
 | `veritabani_dogrulama.py` | Geçici veritabanında örnek senaryoyu elle hesaplanmış değerlerle karşılaştırır; kısıtları, geleceğe bakmayı, yedekleme ve geri yüklemeyi test eder |
+| `tests/` | pytest testleri: `veritabani_dogrulama.py`'yi çalıştıran test, Hypothesis özellik testleri, `denetci_kontrol.py` testleri (bkz. "Geliştirme ve CI") |
+| `denetci_kontrol.py` | Denetçinin sızıntı kontrolleri: `.env` anahtarı ve `config_yerel.py` değerleri git'e girecek dosyalarda geçiyor mu; değer yazdırmaz |
+| `pyproject.toml` | Yalnızca ruff ve pytest ayarları (proje paket olarak kurulmaz) |
+| `.github/workflows/ci.yml` | GitHub Actions iş akışı: gitleaks, ruff, pytest (Linux ve Windows), pip-audit |
 
 ## Kurulum
 
@@ -49,7 +53,7 @@ Python 3.12 veya üstü gerekir; işlem veritabanı `sqlite3`'ün `autocommit` a
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-pip install -r requirements-dev.txt   # yalnızca geliştirme: pip-audit ile bağımlılık denetimi
+pip install -r requirements-dev.txt   # yalnızca geliştirme: pip-audit, ruff, pytest, hypothesis
 ```
 
 TCMB verileri için proje klasöründe bir `.env` dosyası oluşturup EVDS anahtarınızı `EVDS_API_KEY` adıyla yazın. Bu dosya `.gitignore` içindedir; anahtarı hiçbir yere kopyalamayın. Kod anahtarı yalnızca çalışma anında okur ve ekrana yazmaz.
@@ -479,6 +483,63 @@ Takılı olmayan bir USB klasörü atlanır ve sonunda hata olarak bildirilir. O
 - Hedef ya da canlı veritabanı OneDrive içindeyse geri yükleme reddedilir.
 
 **Son yedek uyarısı:** `portfoy_durum.py` raporun sonunda son yedeğin tarihini yazar. Hiç yedek yoksa ya da son yedek `YEDEK_UYARI_GUN` (7) günden eskiyse uyarır. Bu satır değerleme tarihine değil bugüne bakar. Yalnızca dosya adlarını okur, parola istemez. Canlı veritabanı OneDrive içindeyse ayrıca uyarı verir.
+
+## Geliştirme ve CI
+
+GitHub Actions her `main` push'unda, her pull request'te ve elle başlatıldığında (`workflow_dispatch`) dört işi paralel çalıştırır. Aynı kontroller yerelde de çalışır (sanal ortam etkin, `requirements-dev.txt` kurulu):
+
+```powershell
+ruff check .                                # lint: sözdizimi (E9), pyflakes (F), bugbear (B)
+pytest                                      # tests/ klasörü (Hypothesis "yerel" profili: rastgele örnekler)
+$env:HYPOTHESIS_PROFILE="ci"; pytest        # CI'daki örneklerin aynısı (sabit örnekler)
+$env:HYPOTHESIS_PROFILE="derin"; pytest     # daha çok örnek (yavaş)
+pip-audit -r requirements.txt               # çalışma zamanı paketleri
+pip-audit -r requirements-dev.txt           # çalışma zamanı + geliştirme paketleri
+gitleaks git --redact -v --log-opts="--all" .   # tüm git geçmişinde gizli bilgi taraması
+```
+
+gitleaks 8.30.1 kullanılır. Resmî sürüm sayfasından indirilir, SHA-256'sı resmî `checksums.txt` ile karşılaştırılır ve repo dışında tutulur. `gitleaks dir` kullanılmaz, çünkü çalışma klasöründeki `.env` ve `config_yerel.py` dosyalarını da okur.
+
+**CI ne yapar:**
+
+- **gitleaks** (Linux): Tüm git geçmişini tarar. İkili dosya sabit sürümle indirilir ve SHA-256'sı doğrulanır. Logda yalnızca bulgu sayısı görünür, ayrıntısı görünmez.
+- **ruff** (Linux): `pyproject.toml`'daki kural setiyle lint yapar.
+- **pytest** (Linux ve Windows): `tests/` klasörünü çalıştırır. `veritabani_dogrulama.py` da bu testlerden biridir.
+- **pip-audit** (Linux): `requirements-dev.txt`'i tarar. Bu dosya `requirements.txt`'i de içerir.
+
+İş akışı yalnızca okuma yetkisiyle çalışır ve hiç secret kullanmaz. Action'lar tam commit SHA'sıyla sabitlenmiştir. CI yalnızca Python 3.14'te test eder.
+
+**CI ne yapmaz:**
+
+- CI'da `data/`, `veritabani/`, `yedekler/`, `.env` ve `config_yerel.py` yoktur ve oluşturulmaz. İş akışı bunu pytest'ten önce ve sonra denetler.
+- data/ isteyen doğrulama betikleri (`gosterge_`, `backtest_`, `portfoy_`, `mevduat_`, `arac_dogrulama.py`) yalnızca yerelde, `calistir.py --indirmeden` ile çalışır. Adları pytest'in `test_*.py` desenine uymadığı için pytest onları toplamaz.
+- Çıktı dosyası (artifact) yüklenmez.
+
+**Testler:** Testler yalnızca geçici klasör kullanır. `tests/conftest.py` testler başlamadan önce `config.py`'deki veritabanı ve yedek yollarını ve OneDrive ortam değişkenlerini geçici bir klasöre yönlendirir. Testler bitince gerçek veritabanının ve gerçek yedek klasörlerinin değişmediğini kontrol eder; bu kontrol dosya açmaz, yalnızca boyut, değişme zamanı ve dosya listesine bakar.
+
+Hypothesis ile özellik tabanlı testler şunları kapsar:
+
+- yeni para dağılımı (`yeni_para_dagit`)
+- sayı dönüşümlerinin gidiş-dönüşü ve geçersiz biçimlerin reddi
+- `agirlik_bp`
+- FIFO maliyetin bağımsız bir uygulamayla karşılaştırılması
+- şifreleme gidiş-dönüşü ve tek bayt değişiminin reddi
+
+ASCII dışı rakamların (örneğin `٣`) bugün tutar olarak kabul edilmesi bilinen bir eksiktir. Bunu belgeleyen test `xfail` olarak işaretlidir.
+
+**Hypothesis profilleri:**
+
+- `ci`: Örnekler sabittir. Kırmızı bir sonuç yerelde aynı profille birebir tekrar eder.
+- `yerel`: Örnekler rastgeledir. Bulunan hatalı örnekler `.hypothesis/` klasöründe saklanır ve sonraki çalıştırmalarda yeniden denenir.
+- `derin`: 2000 örnek.
+
+**CI düşerse:** GitHub'da Actions sekmesinden kırmızı çalıştırmayı, oradan kırmızı işi ve adımı açın.
+
+- **gitleaks:** Logda yalnızca bulgu sayısı yazar. Yerelde yukarıdaki `gitleaks` komutuyla hangi dosya ve commit olduğuna bakın. Gerçek bir anahtarsa anahtarı iptal edip yenileyin; geçmişi yeniden yazmak tek başına yetmez.
+- **ruff:** Logda dosya, satır ve kural kodu yazar. Yerelde `ruff check .` ile görüp düzeltin.
+- **pytest:** Hypothesis hatasında logda "Falsifying example" ve `@reproduce_failure` satırı bulunur. Aynı örneği yerelde `HYPOTHESIS_PROFILE=ci` ile tekrarlayabilirsiniz. `veritabani_dogrulama.py` hatasında logda `[HATA]` satırları görünür.
+- **pip-audit:** Logda paket, sürüm, açık kimliği ve düzeltilmiş sürüm yazar. Kod değişmese de yeni bir açık yayımlanınca kırmızı dönebilir. Çözüm: sürümü yükseltmek, ardından önce/sonra karşılaştırması.
+- **Kurulum ya da ağ hatası:** "Re-run failed jobs" ile yeniden çalıştırın.
 
 ## Bilinen sınırlamalar
 

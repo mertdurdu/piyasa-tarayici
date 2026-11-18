@@ -1,0 +1,23 @@
+# Yalnızca araç ayarları. Proje paket olarak kurulmaz; betikler kök dizinde çalışır.
+
+[tool.ruff]
+# README'deki en düşük sürüm (3.12); daha yeni sözdizimi kullanılırsa ruff yakalar
+target-version = "py312"
+# Yalnızca ileride ruff format kullanılırsa geçerli; satır uzunluğu kuralı (E501) seçili değil
+line-length = 120
+extend-exclude = ["data", "grafikler", "raporlar", "veritabani", "yedekler"]
+
+[tool.ruff.lint]
+# E9: sözdizimi hataları, F: pyflakes, B: bugbear
+select = ["E9", "F", "B"]
+ignore = [
+    "B905",  # zip(strict=) her yerde gerekmez
+]
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+xfail_strict = true
+filterwarnings = ["error"]

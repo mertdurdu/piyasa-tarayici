@@ -455,7 +455,7 @@ def _tur_kurallari(tur, hazir):
         if b1.miktar_e8 + b2.miktar_e8 != 0:
             raise KayitHatasi("AKTARIM: çıkan ve giren miktar eşit olmalı. Ücret varsa ayrı MASRAF kaydı girin.")
         masrafsiz(hazir)
-        for h, b in diger:
+        for _, b in diger:
             if b.tutar_kurus is not None:
                 raise KayitHatasi("AKTARIM: varlık bacağına tutar girilmez; maliyet FIFO partileriyle taşınır.")
     elif tur == "KAR_PAYI":

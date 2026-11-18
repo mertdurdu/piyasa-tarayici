@@ -98,11 +98,13 @@ def tazelik_kontrolu():
     simdi = pd.Timestamp.now(tz="UTC")
     bugun = simdi.tz_convert(YEREL_SAAT_DILIMI).tz_localize(None).normalize()
 
+    # Lambdalar tazelik_satiri içinde hemen çağrılır; döngü değişkeni yine de varsayılan argümanla bağlanır
     sonuclar = [
-        tazelik_satiri(s["ad"], "günlük", lambda: yahoo_son_gun(s["ticker"], simdi), bugun) for s in SEMBOLLER
+        tazelik_satiri(s["ad"], "günlük", lambda s=s: yahoo_son_gun(s["ticker"], simdi), bugun) for s in SEMBOLLER
     ]
     sonuclar += [
-        tazelik_satiri(t["aciklama"].split(",")[0], t["siklik"], lambda: evds_son_gun(t), bugun) for t in EVDS_SERILERI
+        tazelik_satiri(t["aciklama"].split(",")[0], t["siklik"], lambda t=t: evds_son_gun(t), bugun)
+        for t in EVDS_SERILERI
     ]
 
     print()
