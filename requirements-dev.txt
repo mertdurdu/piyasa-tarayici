@@ -1,3 +1,11 @@
-# Yalnızca geliştirme ortamı: bağımlılık güvenlik denetimi (çalışma zamanında gerekmez)
+# Yalnızca geliştirme ortamı (çalışma zamanında gerekmez).
+# Sürüm kuralı: en az 14 gün önce yayımlanmış, geri çekilmemiş en yeni kararlı sürüm.
 -r requirements.txt
+# Bağımlılık güvenlik denetimi
 pip-audit==2.10.1
+# Lint: sözdizimi, pyflakes, bugbear (ayarı pyproject.toml'da)
+ruff==0.17.3
+# Test çalıştırıcı
+pytest==9.2.0
+# Özellik tabanlı testler
+hypothesis==6.170.14

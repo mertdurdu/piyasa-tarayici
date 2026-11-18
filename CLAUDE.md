@@ -22,6 +22,7 @@ Tüm Python betikleri kök dizindedir (paket yapısı yok). Aşağıdakilerin he
 | `config_yerel.py` | Kişisel maliyet oranları, isteğe bağlı veritabanı yolu ve yedek klasörleri |
 | `veritabani/` | İşlem veritabanı (`portfoy.db`) ve SQLite yan dosyaları |
 | `yedekler/` | Şifreli yedekler (`*.ptyedek`); yalnızca OneDrive yoksa kullanılan yedek klasörü |
+| `.hypothesis/`, `.pytest_cache/`, `.ruff_cache/` | Test ve lint araçlarının önbellekleri |
 
 ## Önemli dosyalar
 
@@ -32,6 +33,7 @@ Tüm Python betikleri kök dizindedir (paket yapısı yok). Aşağıdakilerin he
 - İşlem veritabanı: `veritabani.py` (bağlantı, şema, göç, sayı dönüşümleri; kurulumda kovalar, ayaklar ve `config.PORTFOYLER["P10"]`'dan 2026-01-01 başlangıçlı P10 stratejisi), `portfoy_kayit.py` (doğrulamalı yazma, ayak ve strateji kayıtları; dashboard da bunu kullanacak), `islem_ekle.py` (komut satırından kayıt, strateji ekleme/listeleme/silme), `portfoy_durum.py` (durum raporu, değerleme tarihinde geçerli stratejiyle ağırlıklar, `--yeni-para` su doldurma hesabı ve son yedek uyarısı, dosya yazmaz). Strateji hedefleri veritabanındadır; `config.PORTFOYLER` yalnızca backtest tanımıdır.
 - Şifreli yedek: `yedek_ortak.py` (anlık görüntü, AES-256-GCM, scrypt, güvenli dosya yazma), `yedek_al.py`, `yedek_geri_yukle.py` (`--kontrol`, `--hedef` ya da onaylı canlı geri yükleme). Yedek klasörleri `config.py`'deki `YEDEK_KLASORLERI`; varsayılan OneDrive içinde `PiyasaTarayiciYedek/`.
 - `*_ozet.py`, `*_grafik.py`: Rapor tabloları ve grafikler.
+- Testler ve CI: `tests/` (pytest; `conftest.py` yolları ve OneDrive değişkenlerini geçici klasöre yönlendirir, gerçek dosyaların değişmediğini denetler; Hypothesis profilleri `yerel`, `ci`, `derin`), `pyproject.toml` (ruff ve pytest ayarı), `.github/workflows/ci.yml` (gitleaks, ruff, pytest Linux ve Windows, pip-audit), `denetci_kontrol.py` (denetçinin değer yazdırmayan sızıntı kontrolleri: `anahtar`, `yerel-oran`).
 - Doğrulama betikleri: `gosterge_dogrulama.py`, `backtest_dogrulama.py`, `portfoy_dogrulama.py`, `mevduat_dogrulama.py`, `arac_dogrulama.py`, `veritabani_dogrulama.py`. Sonuçları bağımsız yöntemle yeniden hesaplar ve geleceğe bakma testi yaparlar. Dosya yazmazlar. `veritabani_dogrulama.py` yalnızca geçici klasörde, uydurma sayılarla ve rastgele üretilen parolayla çalışır.
 
 ## Adım sırası
@@ -39,7 +41,8 @@ Tüm Python betikleri kök dizindedir (paket yapısı yok). Aşağıdakilerin he
 1. Sağlamlaştırma: bitti.
 2. Araç seçimi: bitti.
 3. İşlem veritabanı ve yedek: 3a (veritabanı, kayıt, durum raporu) bitti (commit 580fef1). 3b (şifreli yedek) bitti (commit d45bf42). Fiyat dosyası yükleyici ayrı onay bekliyor. Plan: `raporlar/faz5_veritabani_plan.md`.
-   - 3c strateji genelleştirme: bitti. Plan: `raporlar/faz5c_strateji_plan.md`.
+   - 3c strateji genelleştirme: bitti (commit 2d8adf7). Plan: `raporlar/faz5c_strateji_plan.md`.
+   - CI aşaması: Parça 1 (ruff, pytest ve Hypothesis, `denetci_kontrol.py`, GitHub Actions, gitleaks) bitti. Parça 2 (şema göçü 2: INSERT OR REPLACE kapatma, işlem bacağı olan hesabın varlık ve kurumunun değişmemesi, ASCII dışı rakam düzeltmesi) bekliyor. Plan: `raporlar/ci_plan.md`.
 4. Dashboard.
 
 Her yeni iş için önce plan yazılır ve kullanıcıya sunulur. Onay olmadan kod yazılmaz.
@@ -49,6 +52,7 @@ Her yeni iş için önce plan yazılır ve kullanıcıya sunulur. Onay olmadan k
 - Komut: `python calistir.py --indirmeden` (sanal ortam etkin değilse `.venv\Scripts\python.exe calistir.py --indirmeden`).
 - Yahoo'ya istek atılmaz, `veri_cek.py` çalıştırılmaz. Bu yüzden `calistir.py` `--indirmeden` olmadan çalıştırılmaz.
 - Doğrulama betikleri tek tek de çalıştırılabilir.
+- Lint ve testler: `ruff check .` ve `pytest`. CI'daki örneklerin aynısı için `$env:HYPOTHESIS_PROFILE="ci"; pytest`. pytest `calistir.py`'nin adımı değildir.
 
 ## Güvenlik
 
@@ -62,7 +66,9 @@ Her yeni iş için önce plan yazılır ve kullanıcıya sunulur. Onay olmadan k
 - Canlı veritabanı OneDrive'a konmaz. OneDrive'a yalnızca `.ptyedek` dosyaları gider.
 - Testler gerçek veritabanına ve gerçek yedek klasörlerine dokunmaz.
 - `.claude/settings.json` izin kuralları Claude'un şu dosyaları okumasını ve yazmasını engeller: çalışma klasörü içinde `.env` ve `.env.*`, `config_yerel.py`, `veritabani/`, `yedekler/` ve `*.db*`; diskin tamamında yalnızca `*.ptyedek` ve `portfoy.db*`. Ayrıca `git push --force`, `git reset --hard` ve `git clean` komutlarını engeller. Bu bir kaza önleyicidir, güvenlik sınırı değildir; buradaki kurallar aynen geçerlidir.
-- Denetçinin sızıntı ve kişisel oran kontrolleri `.env`'yi ve `config_yerel.py`'yi Bash'te Python ile (`dotenv_values`, `runpy`) okur ve değer yazdırmaz. Bu komutları engelleyen kural eklenmez.
+- Denetçinin sızıntı ve kişisel oran kontrolleri (`denetci_kontrol.py`) `.env`'yi ve `config_yerel.py`'yi Bash'te Python ile (`dotenv_values`, `runpy`) okur ve değer yazdırmaz. Bu komutları engelleyen kural eklenmez. "Geçti" yalnızca çıkış kodu 0 ve son satır `SONUÇ: GEÇTİ` ise verilir.
+- CI'da secret kullanılmaz, iş akışı yalnızca `contents: read` yetkisiyle çalışır. Üçüncü taraf action'lar tam commit SHA'sıyla sabitlenir. CI loglarına kişisel veri, gerçek tutar, yol ya da anahtar yazılmaz; gitleaks CI'da `-v` olmadan çalışır. CI'da `data/`, `veritabani/`, `yedekler/`, `.env` ve `config_yerel.py` yoktur ve oluşturulmaz.
+- gitleaks ikili dosyası repo dışında tutulur, SHA-256'sı resmî `checksums.txt` ile doğrulanır. `gitleaks dir` kullanılmaz. Her commit öncesi `gitleaks git --pre-commit --staged --redact` çalıştırılır.
 
 ## Web istekleri
 
@@ -71,9 +77,9 @@ Her yeni iş için önce plan yazılır ve kullanıcıya sunulur. Onay olmadan k
 
 ## Bağımlılıklar
 
-- Yeni paket `requirements.txt`'e sabit sürümle (`paket==x.y.z`) eklenir. Yalnızca geliştirmede gereken araçlar (`pip-audit` gibi) `requirements-dev.txt`'e girer.
+- Yeni paket `requirements.txt`'e sabit sürümle (`paket==x.y.z`) eklenir. Yalnızca geliştirmede gereken araçlar (`pip-audit`, `ruff`, `pytest`, `hypothesis`) `requirements-dev.txt`'e girer. Sürüm: en az 14 gün önce yayımlanmış, geri çekilmemiş en yeni kararlı sürüm.
 - Gerekçesi planda ve commit mesajında yazılır.
-- `pip-audit -r requirements.txt` çalıştırılır, sonucu rapora eklenir.
+- `pip-audit -r requirements.txt` ve `pip-audit -r requirements-dev.txt` çalıştırılır, sonuçları rapora eklenir.
 
 ## Sonuçları etkileyebilecek değişiklikler
 
