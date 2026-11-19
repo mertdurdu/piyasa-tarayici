@@ -428,7 +428,7 @@ Değer, `miktar × fiyat` çarpımı Python tam sayılarıyla hesaplanıp kuruş
 
 Fon fiyatları TEFAS'tan elle indirilen dosyadan, altın ve gümüş elle (`islem_ekle.py fiyat`) girilir. Fiyat yükleyici TEFAS'a, Kuveyt Türk'e ve başka hiçbir siteye istek atmaz. Kripto için Binance yükleyicisi sonraki parçada eklenecek.
 
-**1) Piyasa kodunu bir kez girin.** Yükleyici yalnızca piyasa kodu eşlenmiş varlıkları alır. Hesabı olan her fon için bir kez:
+**1) Piyasa kodunu bir kez girin.** Yükleyici yalnızca piyasa kodu eşlenmiş varlıkları alır. Miktarı sıfırdan büyük olan her fon için (Parça 2'den sonra kripto için de) bir kez:
 
 ```powershell
 python islem_ekle.py piyasa-kodu
@@ -615,7 +615,7 @@ Beklenenler:
 - `fc.exe`: "FC: fark bulunamadı" (İngilizce Windows'ta "FC: no differences encountered").
 - `$y1 --kontrol`: "Şema: FARKLI"; `sema_surumu` yedek 2, canlı 3 satır, FARKLI; `piyasa_kodlari` yedek 0, canlı 0 satır, aynı; diğer bütün tablolar aynı.
 - `$y2 --kontrol`: "Yedek canlı veritabanıyla aynı."
-- `piyasa-kodu`: hesabı olan her fon için bir kez çalıştırılır (bkz. "Fiyat yükleme").
+- `piyasa-kodu`: miktarı sıfırdan büyük olan her fon için (Parça 2'den sonra kripto için de) bir kez çalıştırılır (bkz. "Fiyat yükleme").
 
 Geri dönmek gerekirse `python yedek_geri_yukle.py $y1` (onaylı) çalıştırılır. Geri yüklenen sürüm 2 dosyası yeni kodla yine `kur` ister; sürüm 3 yedeği eski kodla açılmaz.
 
