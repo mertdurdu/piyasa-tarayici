@@ -21,3 +21,8 @@ yedekler/
 .hypothesis/
 .pytest_cache/
 .ruff_cache/
+# Elle indirilen fiyat dosyaları (ör. TEFAS) yanlışlıkla data/ dışına kaydedilse de git dışında kalır
+*.csv
+*.xlsx
+*.xls
+!tests/veri/*.csv

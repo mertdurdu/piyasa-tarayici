@@ -5,6 +5,9 @@
    aktarıldığı için `from config import VERITABANI_YOLU` yapan modüller de geçici yolu alır.
 2) Oturum sonunda gerçek dosyaların değişip değişmediğine bakılır (yalnızca os.stat ve listdir; dosya açılmaz).
 3) Hypothesis profilleri (HYPOTHESIS_PROFILE ortam değişkeni; yoksa "yerel").
+4) Ağ engeli: oturum boyunca yerel döngü dışındaki her bağlantı denemesi AgEngellendi verir (ag_engeli.py).
+   Testler gerçek bir siteye (Binance, TEFAS ...) istek atamaz. Test sırasında engellenen deneme sayacı
+   artarsa, hata kodda yakalanıp yutulmuş olsa bile test düşer (test_ag_engeli.py hariç).
 
 Yerelde config.py içe aktarılırken config_yerel.py çalışır (veritabani_dogrulama.py'de olduğu gibi);
 hiçbir değer yazdırılmaz. CI'da config_yerel.py yoktur.
@@ -17,6 +20,8 @@ from pathlib import Path
 
 import pytest
 from hypothesis import HealthCheck, settings
+
+from ag_engeli import ag_engelle
 
 KOK = Path(__file__).resolve().parent.parent
 ONEDRIVE_DEGISKENLERI = ("OneDrive", "OneDriveConsumer", "OneDriveCommercial")
@@ -81,6 +86,35 @@ def gercek_dosyalar_degismedi():
     # Mesajda yol yok: yerelde kişisel yol, CI'da gereksiz bilgi olurdu
     if gercek_durum() != _ONCE:
         pytest.fail("Gerçek veritabanı ya da gerçek yedek klasörü testler sırasında değişti.", pytrace=False)
+
+
+AG_SAYACI = {}
+
+
+@pytest.fixture(scope="session", autouse=True)
+def ag_engeli():
+    """4) Bütün oturum boyunca ağ engeli; engellenen deneme sayısını tutan sözlüğü verir."""
+    with ag_engelle() as sayac:
+        AG_SAYACI["sayac"] = sayac
+        try:
+            yield sayac
+        finally:
+            AG_SAYACI.clear()
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item):
+    """4) Test bir ağ bağlantısı denediyse (AgEngellendi yakalanıp yutulmuş olsa bile) test düşer.
+
+    Engelin kendisini sınayan tests/test_ag_engeli.py hariç.
+    """
+    sayac = AG_SAYACI.get("sayac")
+    once = sayac["engellenen"] if sayac else 0
+    sonuc = yield
+    if sayac and item.module.__name__ != "test_ag_engeli" and sayac["engellenen"] != once:
+        pytest.fail("Test bir ağ bağlantısı denedi (hata yakalanıp yutulmuş olabilir); testlerde ağ kullanılmaz.",
+                    pytrace=False)
+    return sonuc
 
 
 def pytest_unconfigure(config):

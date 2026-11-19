@@ -46,7 +46,12 @@ BIRIMLER = ("gram", "pay", "TL", "adet")
 AGIRLIK_TOPLAMI = 10000
 HESAP_TURLERI = ("vadesiz", "katilma", "altin_hesabi", "fon", "kripto", "diger")
 VADE_DURUMLARI = ("acik", "doldu", "bozuldu")
-FIYAT_KAYNAKLARI = ("elle", "tefas_dosya", "evds")
+# Fiyat kaynakları öncelik sırasıyla: aynı gün için elle > tefas_dosya > binance > evds
+FIYAT_KAYNAKLARI = ("elle", "tefas_dosya", "binance", "evds")
+# fiyat_sec'te aynı gündeki kaynakları sıralayan sabit metin (FIYAT_KAYNAKLARI sırasıyla; test denetler)
+FIYAT_ONCELIGI_SQL = "CASE kaynak WHEN 'elle' THEN 0 WHEN 'tefas_dosya' THEN 1 WHEN 'binance' THEN 2 WHEN 'evds' THEN 3 END"
+# Dosyadan ya da piyasadan yüklenen kaynaklar ve fiyatlayabildikleri varlık türü
+PIYASA_KAYNAKLARI = {"tefas_dosya": "fon", "binance": "kripto"}
 
 
 class VeritabaniHatasi(Exception):
@@ -299,14 +304,75 @@ SEMA_2 = [
        BEGIN SELECT RAISE(ABORT, 'işlemi olan hesabın varlığı ve kurumu değiştirilemez'); END""",
 ]
 
+# ---------------------------------------------------------------------------
+# Şema (sürüm 3)
+# ---------------------------------------------------------------------------
+# Fiyat kaynağına 'binance' eklenir. SQLite CHECK kısıtını değiştirmeyi desteklemediği için fiyatlar,
+# belgelenen sırayla yeniden kurulur: yeni tablo -> kopyalama -> eski tabloyu silme -> yeni tablonun adını
+# değiştirme. fiyatlar'a başvuran tablo ya da tetikleyici yoktur (veritabani_dogrulama denetler); id'ler
+# aynen taşınır. Dış piyasa kodları (TEFAS fon kodu, Binance taban varlığı) ayrı tabloda tutulur; böylece
+# varliklar tablosu değişmez. piyasa_kodlari'na REPLACE kapatma tetikleyicisi gerekmez: eşleme geçmiş veri
+# değildir, uygulama REPLACE kullanmaz, değişiklik DELETE + INSERT ile tek işlemde yapılır.
+SEMA_3 = [
+    """CREATE TABLE fiyatlar_yeni (
+        id INTEGER PRIMARY KEY,
+        varlik_id INTEGER NOT NULL REFERENCES varliklar(id),
+        tarih TEXT NOT NULL """ + _t("tarih") + """,
+        fiyat_e8 INTEGER NOT NULL CHECK (fiyat_e8 > 0),
+        kaynak TEXT NOT NULL CHECK (kaynak IN ('elle', 'tefas_dosya', 'binance', 'evds')),
+        kaynak_ayrinti TEXT,
+        dosya_sha256 TEXT CHECK (dosya_sha256 IS NULL OR length(dosya_sha256) = 64),
+        eklenme_zamani TEXT NOT NULL """ + _z("eklenme_zamani") + """,
+        UNIQUE (varlik_id, tarih, kaynak)
+    ) STRICT""",
+    """INSERT INTO fiyatlar_yeni (id, varlik_id, tarih, fiyat_e8, kaynak, kaynak_ayrinti, dosya_sha256,
+                                  eklenme_zamani)
+       SELECT id, varlik_id, tarih, fiyat_e8, kaynak, kaynak_ayrinti, dosya_sha256, eklenme_zamani
+       FROM fiyatlar ORDER BY id""",
+    "DROP TABLE fiyatlar",
+    "ALTER TABLE fiyatlar_yeni RENAME TO fiyatlar",
+    "CREATE INDEX ix_fiyat_varlik_tarih ON fiyatlar(varlik_id, tarih)",
+    # Varlık başına en çok bir dış kod; aynı kaynakta aynı kod iki varlığa bağlanamaz
+    """CREATE TABLE piyasa_kodlari (
+        varlik_id INTEGER PRIMARY KEY REFERENCES varliklar(id),
+        kaynak TEXT NOT NULL CHECK (kaynak IN ('tefas_dosya', 'binance')),
+        kod TEXT NOT NULL CHECK (length(kod) BETWEEN 2 AND 20 AND kod NOT GLOB '*[^A-Z0-9]*'),
+        UNIQUE (kaynak, kod)
+    ) STRICT""",
+]
+
 # (sürüm, açıklama, ifadeler)
 GOCLER = [
     (1, "İlk şema", SEMA_1),
     (2, "INSERT OR REPLACE ile üzerine yazma kapatıldı; işlemi olan hesabın varlığı ve kurumu sabit", SEMA_2),
+    (3, "Fiyat kaynağına binance eklendi; piyasa kodları tablosu", SEMA_3),
 ]
 SEMA_SURUMU = GOCLER[-1][0]
 
 _TETIKLEYICI_DESENI = re.compile(r"^\s*CREATE\s+TRIGGER\s+([A-Za-z_][A-Za-z0-9_]*)\s")
+_TABLO_OLUSTUR = re.compile(r"^\s*CREATE\s+TABLE\s+([A-Za-z_][A-Za-z0-9_]*)\s")
+_TABLO_SIL = re.compile(r"^\s*DROP\s+TABLE\s+([A-Za-z_][A-Za-z0-9_]*)\s*$")
+_TABLO_ADI_DEGISTIR = re.compile(r"^\s*ALTER\s+TABLE\s+([A-Za-z_][A-Za-z0-9_]*)\s+RENAME\s+TO\s+"
+                                 r"([A-Za-z_][A-Za-z0-9_]*)\s*$")
+
+
+def beklenen_tablolar(surum):
+    """Verilen şema sürümünde bulunması gereken tablo adları (göç metinlerinden çıkarılır).
+
+    CREATE TABLE ekler, DROP TABLE çıkarır, ALTER TABLE ... RENAME TO adı değiştirir.
+    """
+    adlar = []
+    for goc_surum, _, ifadeler in GOCLER:
+        if goc_surum > surum:
+            continue
+        for ifade in ifadeler:
+            if eslesme := _TABLO_OLUSTUR.match(ifade):
+                adlar.append(eslesme.group(1))
+            elif eslesme := _TABLO_SIL.match(ifade):
+                adlar.remove(eslesme.group(1))
+            elif eslesme := _TABLO_ADI_DEGISTIR.match(ifade):
+                adlar[adlar.index(eslesme.group(1))] = eslesme.group(2)
+    return adlar
 
 
 def beklenen_tetikleyiciler(surum):
@@ -398,6 +464,10 @@ def sema_sorunu(baglanti, surum=None):
         "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'trigger')")}
     if any(("table", tablo) not in adlar for tablo in GEREKLI_TABLOLAR):
         return "3c öncesi şemayla kurulmuş (strateji tabloları yok)"
+    eksik_tablo = [ad for ad in beklenen_tablolar(surum) if ("table", ad) not in adlar]
+    if eksik_tablo:
+        return (f"şema eksik: {', '.join(eksik_tablo)} tablosu yok; veritabanı elle değiştirilmiş olabilir, "
+                "sağlam bir yedekten geri yükleyin")
     eksik = [ad for ad in beklenen_tetikleyiciler(surum) if ("trigger", ad) not in adlar]
     if eksik:
         return (f"şema eksik: {', '.join(eksik)} tetikleyicisi yok; veritabanı elle değiştirilmiş olabilir, "
@@ -475,12 +545,21 @@ def _baslangic_kayitlari(baglanti):
 
 
 def _goc_uygula(baglanti, surum, aciklama, ifadeler):
-    """Tek bir göçü ve sürüm kaydını aynı işlem içinde uygular."""
+    """Tek bir göçü ve sürüm kaydını aynı işlem içinde uygular.
+
+    Göçten sonra, aynı işlemin içinde yabancı anahtar denetimi çalışır; ihlal varsa göç geri alınır.
+    """
     with yazma_islemi(baglanti):
         for ifade in ifadeler:
             baglanti.execute(ifade)
         if surum == 1:
             _baslangic_kayitlari(baglanti)
+        ihlal = baglanti.execute("PRAGMA foreign_key_check").fetchall()
+        if ihlal:
+            raise VeritabaniHatasi(
+                f"Göç {surum}: yabancı anahtar denetimi {len(ihlal)} satırda başarısız; göç uygulanmadı, "
+                "veriye dokunulmadı. Veritabanı uygulama dışında değiştirilmiş olabilir."
+            )
         baglanti.execute(
             "INSERT INTO sema_surumu (surum, uygulama_zamani, aciklama) VALUES (?, ?, ?)",
             (surum, utc_simdi(), aciklama),

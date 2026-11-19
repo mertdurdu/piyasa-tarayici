@@ -9,7 +9,7 @@ Bütün sorgular parametrelidir.
 """
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 
 import veritabani as vt
@@ -657,3 +657,198 @@ def fiyat_sil(baglanti, fiyat_id, kuru=False):
         imlec = baglanti.execute("DELETE FROM fiyatlar WHERE id = ?", (fiyat_id,))
         if imlec.rowcount != 1:
             raise KayitHatasi(f"Fiyat bulunamadı: {fiyat_id}")
+
+
+# ---------------------------------------------------------------------------
+# Piyasa kodları ve toplu fiyat yükleme
+# ---------------------------------------------------------------------------
+
+# Kaynağa göre dış kod biçimi. TEFAS fon kodunun 3 karakter olması gözleme dayanır (resmî kural doğrulanmadı).
+PIYASA_KODU_DESENLERI = {
+    "tefas_dosya": re.compile(r"[A-Z0-9]{3}"),
+    "binance": re.compile(r"[A-Z0-9]{2,20}"),
+}
+PIYASA_KODU_ADLARI = {"tefas_dosya": "TEFAS fon kodu", "binance": "Binance taban varlığı"}
+PIYASA_KODU_BICIMLERI = {"tefas_dosya": "3 karakter", "binance": "2-20 karakter"}
+# Varlık türü -> o türü fiyatlayan kaynak
+TURUN_KAYNAGI = {tur: kaynak for kaynak, tur in vt.PIYASA_KAYNAKLARI.items()}
+_SHA256_DESENI = re.compile(r"[0-9a-f]{64}")
+
+
+@dataclass(frozen=True)
+class PiyasaFiyati:
+    """Yükleyicilerin ortak tek fiyat kaydı (TL birim fiyatı, fiyat_e8)."""
+
+    varlik_id: int
+    tarih: str
+    fiyat_e8: int
+    kaynak_ayrinti: str
+
+
+@dataclass
+class YuklemeOzeti:
+    """Bir yüklemede yazılan, aynı değerle zaten bulunduğu için atlanan ve çakışan kayıtlar.
+
+    Her eleman bir sözlüktür: varlik, tarih, fiyat_e8; çakışmada ayrıca var_olan_id ve var_olan_fiyat_e8;
+    ustun_kaynak'ta (aynı gün daha öncelikli kaynakta fiyat var) kaynak ve kaynak_fiyat_e8.
+    """
+
+    yazilan: list = field(default_factory=list)
+    ayni: list = field(default_factory=list)
+    cakisan: list = field(default_factory=list)
+    ustun_kaynak: list = field(default_factory=list)
+
+
+class FiyatCakismasi(KayitHatasi):
+    """Yüklenen fiyat, aynı varlık, tarih ve kaynak için veritabanındaki değerden farklı."""
+
+    def __init__(self, kaynak, cakisanlar):
+        self.cakisanlar = cakisanlar
+        satirlar = [
+            f"  {c['varlik']} {c['tarih']}: veritabanında {vt.fiyat_metin(c['var_olan_fiyat_e8'])} "
+            f"({kaynak}, no {c['var_olan_id']}), yüklenen {vt.fiyat_metin(c['fiyat_e8'])}"
+            for c in cakisanlar
+        ]
+        ornek = cakisanlar[0]["var_olan_id"]
+        super().__init__(
+            f"{len(cakisanlar)} fiyat veritabanındakinden farklı; hiçbir şey yazılmadı.\n" + "\n".join(satirlar)
+            + "\n  Yüklenen değer doğruysa önce eski satırı silin "
+            f"(örnek: 'python islem_ekle.py fiyat-sil {ornek}'), sonra yüklemeyi tekrarlayın. "
+            "Değilse dosyayı yeniden indirin."
+        )
+
+
+def piyasa_kodu_dogrula(kaynak, kod):
+    """Dış kodun kaynağın biçimine uyduğunu denetler ve kodu döndürür."""
+    if not isinstance(kod, str) or not PIYASA_KODU_DESENLERI[kaynak].fullmatch(kod):
+        raise KayitHatasi(f"{PIYASA_KODU_ADLARI[kaynak]} yalnızca büyük harf (A-Z) ve rakamdan oluşur "
+                          f"({PIYASA_KODU_BICIMLERI[kaynak]}): {kod!r}")
+    return kod
+
+
+def piyasa_kodu_belirle(baglanti, varlik_kod, kod, kuru=False):
+    """Varlığın dış piyasa kodunu yazar, değiştirir ya da (kod=None) kaldırır.
+
+    Yalnızca fon (TEFAS) ve kripto (Binance) varlıkları için. Değişiklik DELETE + INSERT ile tek işlemde yapılır.
+    """
+    varlik = varlik_getir(baglanti, varlik_kod)
+    kaynak = TURUN_KAYNAGI.get(varlik["tur"])
+    if kaynak is None:
+        raise KayitHatasi(f"{varlik_kod} {varlik['tur']} türünde; piyasa kodu yalnızca fon ve kripto varlıklarına "
+                          "girilir.")
+    if kod is not None:
+        piyasa_kodu_dogrula(kaynak, kod)
+        var_olan = baglanti.execute(
+            "SELECT v.kod FROM piyasa_kodlari p JOIN varliklar v ON v.id = p.varlik_id "
+            "WHERE p.kaynak = ? AND p.kod = ? AND p.varlik_id <> ?",
+            (kaynak, kod, varlik["id"]),
+        ).fetchone()
+        if var_olan is not None:
+            raise KayitHatasi(f"{kod} kodu zaten {var_olan['kod']} varlığına bağlı.")
+    with yazma_islemi(baglanti, kuru):
+        baglanti.execute("DELETE FROM piyasa_kodlari WHERE varlik_id = ?", (varlik["id"],))
+        if kod is not None:
+            baglanti.execute(
+                "INSERT INTO piyasa_kodlari (varlik_id, kaynak, kod) VALUES (?, ?, ?)", (varlik["id"], kaynak, kod)
+            )
+
+
+def piyasa_kodlari(baglanti, kaynak):
+    """Kaynağa eşlenmiş varlıkları (varlik_id, varlik_kod, kod) kod sırasıyla döndürür."""
+    return baglanti.execute(
+        "SELECT p.varlik_id, v.kod AS varlik_kod, p.kod FROM piyasa_kodlari p JOIN varliklar v ON v.id = p.varlik_id "
+        "WHERE p.kaynak = ? ORDER BY p.kod",
+        (kaynak,),
+    ).fetchall()
+
+
+def varlik_miktari(baglanti, varlik_id, tarih):
+    """Varlığın bütün hesaplarındaki toplam miktarı (miktar_e8) tarih günü sonu itibarıyla döndürür."""
+    return baglanti.execute(
+        "SELECT COALESCE(SUM(b.miktar_e8), 0) FROM islem_bacaklari b JOIN islemler i ON i.id = b.islem_id "
+        "JOIN hesaplar h ON h.id = b.hesap_id WHERE h.varlik_id = ? AND i.tarih <= ? AND " + ETKIN_ISLEM_KOSULU,
+        (varlik_id, tarih),
+    ).fetchone()[0]
+
+
+def eslenmemis_varliklar(baglanti, kaynak, tarih):
+    """Kaynağın türünde olup eşlenmemiş ve tarihte miktarı sıfırdan büyük olan varlıkların kodları.
+
+    Satılmış (miktarı 0) ya da hiç alınmamış varlık için uyarı çıkmaz.
+    """
+    adaylar = baglanti.execute(
+        "SELECT v.id, v.kod FROM varliklar v WHERE v.tur = ? "
+        "AND NOT EXISTS (SELECT 1 FROM piyasa_kodlari p WHERE p.varlik_id = v.id) ORDER BY v.kod",
+        (vt.PIYASA_KAYNAKLARI[kaynak],),
+    ).fetchall()
+    return [a["kod"] for a in adaylar if varlik_miktari(baglanti, a["id"], tarih) > 0]
+
+
+def _oncelik(kaynak):
+    return vt.FIYAT_KAYNAKLARI.index(kaynak)
+
+
+def fiyatlari_yukle(baglanti, kaynak, fiyatlar, dosya_sha256=None, kuru=False, bugun=None):
+    """Bir kaynağın fiyat listesini tek işlemde yazar ve özetini döndürür.
+
+    Aynı (varlık, tarih, kaynak) aynı değerle varsa atlanır. Farklı değerle varsa hiçbir şey yazılmaz
+    ve FiyatCakismasi verilir (üzerine yazma yok; INSERT OR REPLACE ve UPSERT kullanılmaz).
+    dosya_sha256 yalnızca bu yüklemede yazılan satırlara konur.
+    """
+    if kaynak not in vt.PIYASA_KAYNAKLARI:
+        raise KayitHatasi(f"Toplu yükleme kaynağı şunlardan biri olmalı: {', '.join(vt.PIYASA_KAYNAKLARI)}")
+    if dosya_sha256 is not None and not _SHA256_DESENI.fullmatch(dosya_sha256):
+        raise KayitHatasi("Dosya SHA-256 değeri 64 küçük onaltılık karakter olmalı.")
+    tur = vt.PIYASA_KAYNAKLARI[kaynak]
+    varlik_kodlari, gorulen = {}, set()
+    for f in fiyatlar:
+        if not isinstance(f, PiyasaFiyati):
+            raise KayitHatasi("Fiyat kaydı PiyasaFiyati olmalı.")
+        if _tarih_kontrol(f.tarih, bugun) != f.tarih:
+            raise KayitHatasi(f"{f.tarih!r}: tarih YYYY-AA-GG biçiminde, boşluksuz olmalı.")
+        if not isinstance(f.fiyat_e8, int) or isinstance(f.fiyat_e8, bool) or f.fiyat_e8 <= 0:
+            raise KayitHatasi(f"{f.tarih}: fiyat pozitif tam sayı (fiyat_e8) olmalı.")
+        if f.varlik_id not in varlik_kodlari:
+            varlik = baglanti.execute("SELECT kod, tur FROM varliklar WHERE id = ?", (f.varlik_id,)).fetchone()
+            if varlik is None:
+                raise KayitHatasi(f"Varlık bulunamadı (no {f.varlik_id}).")
+            if varlik["tur"] != tur:
+                raise KayitHatasi(f"{varlik['kod']} {varlik['tur']} türünde; {kaynak} fiyatı yalnızca {tur} "
+                                  "varlığına yazılır.")
+            varlik_kodlari[f.varlik_id] = varlik["kod"]
+        anahtar = (f.varlik_id, f.tarih)
+        if anahtar in gorulen:
+            raise KayitHatasi(f"{varlik_kodlari[f.varlik_id]} {f.tarih}: aynı varlık ve tarih listede iki kez var.")
+        gorulen.add(anahtar)
+
+    ozet = YuklemeOzeti()
+    zaman = vt.utc_simdi()
+    with yazma_islemi(baglanti, kuru):
+        for f in fiyatlar:
+            kayit = {"varlik": varlik_kodlari[f.varlik_id], "tarih": f.tarih, "fiyat_e8": f.fiyat_e8}
+            var_olan = baglanti.execute(
+                "SELECT id, fiyat_e8 FROM fiyatlar WHERE varlik_id = ? AND tarih = ? AND kaynak = ?",
+                (f.varlik_id, f.tarih, kaynak),
+            ).fetchone()
+            if var_olan is None:
+                baglanti.execute(
+                    "INSERT INTO fiyatlar (varlik_id, tarih, fiyat_e8, kaynak, kaynak_ayrinti, dosya_sha256, "
+                    "eklenme_zamani) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (f.varlik_id, f.tarih, f.fiyat_e8, kaynak, f.kaynak_ayrinti, dosya_sha256, zaman),
+                )
+                ozet.yazilan.append(kayit)
+            elif var_olan["fiyat_e8"] == f.fiyat_e8:
+                ozet.ayni.append(kayit)
+            else:
+                ozet.cakisan.append({**kayit, "var_olan_id": var_olan["id"],
+                                     "var_olan_fiyat_e8": var_olan["fiyat_e8"]})
+            ustun = baglanti.execute(
+                "SELECT kaynak, fiyat_e8 FROM fiyatlar WHERE varlik_id = ? AND tarih = ? AND kaynak <> ? "
+                "ORDER BY " + vt.FIYAT_ONCELIGI_SQL + " LIMIT 1",
+                (f.varlik_id, f.tarih, kaynak),
+            ).fetchone()
+            if ustun is not None and _oncelik(ustun["kaynak"]) < _oncelik(kaynak):
+                ozet.ustun_kaynak.append({**kayit, "kaynak": ustun["kaynak"], "kaynak_fiyat_e8": ustun["fiyat_e8"]})
+        if ozet.cakisan:
+            raise FiyatCakismasi(kaynak, ozet.cakisan)
+    return ozet

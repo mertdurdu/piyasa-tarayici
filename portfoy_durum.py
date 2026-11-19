@@ -34,7 +34,6 @@ DAGITILMAMIS = "DAGITILMAMIS"
 STRATEJI = vt.STRATEJI_KOVASI
 KOVA_SIRASI = [STRATEJI, "ACIL", "PLAN_DISI", DAGITILMAMIS]
 KOVA_ADLARI = {**vt.KOVA_ADLARI, DAGITILMAMIS: "Dağıtılmamış nakit"}
-KAYNAK_ONCELIGI = "CASE kaynak WHEN 'elle' THEN 0 WHEN 'tefas_dosya' THEN 1 ELSE 2 END"
 # Aynı gündeki işlemlerde FIFO sırası: önce girişler, sonra aktarımlar, en son satışlar
 FIFO_GUN_ICI_SIRA = {"ACILIS": 0, "ALIS": 0, "AKTARIM": 1, "SATIS": 2}
 TAVSIYE_DEGIL = "Bu bir hesaptır, al-sat tavsiyesi değildir; karar sizindir."
@@ -134,10 +133,10 @@ def fifo_hesapla(baglanti, tarih):
 
 
 def fiyat_sec(baglanti, varlik_id, tarih):
-    """Tarihteki ya da önceki en yeni fiyatı seçer; aynı günde öncelik elle > tefas_dosya > evds."""
+    """Tarihteki ya da önceki en yeni fiyatı seçer; aynı günde öncelik elle > tefas_dosya > binance > evds."""
     return baglanti.execute(
         "SELECT fiyat_e8, tarih, kaynak FROM fiyatlar WHERE varlik_id = ? AND tarih <= ? "
-        "ORDER BY tarih DESC, " + KAYNAK_ONCELIGI + " LIMIT 1",
+        "ORDER BY tarih DESC, " + vt.FIYAT_ONCELIGI_SQL + " LIMIT 1",
         (varlik_id, tarih),
     ).fetchone()
 
