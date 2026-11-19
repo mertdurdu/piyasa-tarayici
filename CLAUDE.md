@@ -30,19 +30,21 @@ Tüm Python betikleri kök dizindedir (paket yapısı yok). Aşağıdakilerin he
 - `config.py`: Semboller, portföyler, maliyet ve vergi varsayımları, dosya yolları. `config_yerel.py` varsa kişisel oranları oradan okur.
 - `veri_cek.py` (Yahoo), `evds_cek.py` (EVDS): İndirme adımları.
 - `tl_donusum.py`, `gostergeler.py`, `backtest.py`, `tl_mevduat.py`, `portfoy_backtest.py`, `arac_maliyet.py`: Hesap motorları.
-- İşlem veritabanı: `veritabani.py` (bağlantı, şema sürüm 2 ve göçleri `GOCLER`, `kur` öncesi şema uyumluluk denetimi, sayı dönüşümleri; kurulumda kovalar, ayaklar ve `config.PORTFOYLER["P10"]`'dan 2026-01-01 başlangıçlı P10 stratejisi), `portfoy_kayit.py` (doğrulamalı yazma, ayak ve strateji kayıtları; dashboard da bunu kullanacak), `islem_ekle.py` (komut satırından kayıt, strateji ekleme/listeleme/silme), `portfoy_durum.py` (durum raporu, değerleme tarihinde geçerli stratejiyle ağırlıklar, `--yeni-para` su doldurma hesabı ve son yedek uyarısı, dosya yazmaz). Strateji hedefleri veritabanındadır; `config.PORTFOYLER` yalnızca backtest tanımıdır.
+- İşlem veritabanı: `veritabani.py` (bağlantı, şema sürüm 3 ve göçleri `GOCLER`, `kur` öncesi şema uyumluluk denetimi (tablo ve tetikleyici adları), fiyat kaynağı önceliği `FIYAT_KAYNAKLARI`, sayı dönüşümleri; kurulumda kovalar, ayaklar ve `config.PORTFOYLER["P10"]`'dan 2026-01-01 başlangıçlı P10 stratejisi), `portfoy_kayit.py` (doğrulamalı yazma, ayak ve strateji kayıtları, piyasa kodları, toplu fiyat yükleme `fiyatlari_yukle`; dashboard da bunu kullanacak), `islem_ekle.py` (komut satırından kayıt, strateji ekleme/listeleme/silme, `piyasa-kodu`), `portfoy_durum.py` (durum raporu, değerleme tarihinde geçerli stratejiyle ağırlıklar, `--yeni-para` su doldurma hesabı ve son yedek uyarısı, dosya yazmaz). Strateji hedefleri veritabanındadır; `config.PORTFOYLER` yalnızca backtest tanımıdır.
 - Şifreli yedek: `yedek_ortak.py` (anlık görüntü, AES-256-GCM, scrypt, güvenli dosya yazma), `yedek_al.py`, `yedek_geri_yukle.py` (`--kontrol`, `--hedef` ya da onaylı canlı geri yükleme). Yedek klasörleri `config.py`'deki `YEDEK_KLASORLERI`; varsayılan OneDrive içinde `PiyasaTarayiciYedek/`.
 - `*_ozet.py`, `*_grafik.py`: Rapor tabloları ve grafikler.
 - Testler ve CI: `tests/` (pytest; `conftest.py` yolları ve OneDrive değişkenlerini geçici klasöre yönlendirir, gerçek dosyaların değişmediğini denetler; Hypothesis profilleri `yerel`, `ci`, `derin`), `pyproject.toml` (ruff ve pytest ayarı), `.github/workflows/ci.yml` (gitleaks, ruff, pytest Linux ve Windows, pip-audit), `denetci_kontrol.py` (denetçinin değer yazdırmayan sızıntı kontrolleri: `anahtar`, `yerel-oran`).
+- Fiyat yükleme: `fiyat_yukle.py` (komut satırı, `tefas` alt komutu, önce kuru denetim ve onay), `tefas_dosya.py` (elle indirilen TEFAS CSV'sinin katı ayrıştırıcısı; veritabanına ve ağa dokunmaz), `ag_engeli.py` (testlerde ve `veritabani_dogrulama.py`'de yerel olmayan ağ bağlantısını engeller). Yükleyici yalnızca `piyasa_kodlari` tablosunda eşlenmiş varlıkları alır; aynı değeri atlar, farklı değerde hiçbir şey yazmaz. Uydurma test dosyası `tests/veri/tefas_uydurma.csv` (`.gitattributes` ile baytları korunur).
 - Doğrulama betikleri: `gosterge_dogrulama.py`, `backtest_dogrulama.py`, `portfoy_dogrulama.py`, `mevduat_dogrulama.py`, `arac_dogrulama.py`, `veritabani_dogrulama.py`. Sonuçları bağımsız yöntemle yeniden hesaplar ve geleceğe bakma testi yaparlar. Dosya yazmazlar. `veritabani_dogrulama.py` yalnızca geçici klasörde, uydurma sayılarla ve rastgele üretilen parolayla çalışır.
 
 ## Adım sırası
 
 1. Sağlamlaştırma: bitti.
 2. Araç seçimi: bitti.
-3. İşlem veritabanı ve yedek: 3a (veritabanı, kayıt, durum raporu) bitti (commit 580fef1). 3b (şifreli yedek) bitti (commit d45bf42). Fiyat dosyası yükleyici ayrı onay bekliyor. Plan: `raporlar/faz5_veritabani_plan.md`.
+3. İşlem veritabanı ve yedek: 3a (veritabanı, kayıt, durum raporu) bitti (commit 580fef1). 3b (şifreli yedek) bitti (commit d45bf42). Fiyat yükleyici: aşağıda 3d. Plan: `raporlar/faz5_veritabani_plan.md`.
    - 3c strateji genelleştirme: bitti (commit 2d8adf7). Plan: `raporlar/faz5c_strateji_plan.md`.
-   - CI aşaması: Parça 1 (ruff, pytest ve Hypothesis, `denetci_kontrol.py`, GitHub Actions, gitleaks) bitti (commit 45ebb82). Parça 2 (şema göçü 2: INSERT OR REPLACE kapatma, işlem bacağı olan hesabın varlık ve kurumunun değişmemesi, ASCII dışı rakam düzeltmesi, `kur` ve `sema_uyumlu_mu` düzeltmeleri) uygulandı; gerçek veritabanında göçü kullanıcı README "Şema güncellemesi" adımlarıyla kendisi çalıştırır. Plan: `raporlar/ci_plan.md`.
+   - CI aşaması: Parça 1 (ruff, pytest ve Hypothesis, `denetci_kontrol.py`, GitHub Actions, gitleaks) bitti (commit 45ebb82). Parça 2 (şema göçü 2: INSERT OR REPLACE kapatma, işlem bacağı olan hesabın varlık ve kurumunun değişmemesi, ASCII dışı rakam düzeltmesi, `kur` ve `sema_uyumlu_mu` düzeltmeleri) uygulandı; gerçek veritabanında göçü kullanıcı README "Şema güncellemesi" adımlarıyla kendisi çalıştırır. CI aşaması bitti (merge 5777367). Plan: `raporlar/ci_plan.md`.
+   - 3d fiyat yükleyici: Parça 1 (şema göçü 3: `fiyatlar`'a `binance` kaynağı ve `piyasa_kodlari` tablosu, fiyat önceliği, `piyasa-kodu`, TEFAS dosya yükleyici, ağ engeli) bitti. Parça 2 (Binance yükleyici, `durum` komutu) bekliyor. Gerçek veritabanında göç 3'ü kullanıcı README "Şema güncellemesi > Sürüm 3" adımlarıyla kendisi çalıştırır. Plan: `raporlar/fiyat_yukleyici_plan.md`.
 4. Dashboard.
 
 Her yeni iş için önce plan yazılır ve kullanıcıya sunulur. Onay olmadan kod yazılmaz.
@@ -52,12 +54,13 @@ Her yeni iş için önce plan yazılır ve kullanıcıya sunulur. Onay olmadan k
 - Komut: `python calistir.py --indirmeden` (sanal ortam etkin değilse `.venv\Scripts\python.exe calistir.py --indirmeden`).
 - Yahoo'ya istek atılmaz, `veri_cek.py` çalıştırılmaz. Bu yüzden `calistir.py` `--indirmeden` olmadan çalıştırılmaz.
 - Doğrulama betikleri tek tek de çalıştırılabilir.
+- Fiyat yükleme: `python fiyat_yukle.py tefas data\fonlar\tefas_2026_11.csv --kuru`, sonra `--kuru` olmadan (onaylı). Eşleme: `python islem_ekle.py piyasa-kodu`. Bunlar kişisel veriyle çalışır; Claude gerçek veritabanında çalıştırmaz.
 - Lint ve testler: `ruff check .` ve `pytest`. CI'daki örneklerin aynısı için `$env:HYPOTHESIS_PROFILE="ci"; pytest`. pytest `calistir.py`'nin adımı değildir.
 
 ## Güvenlik
 
 - `.env`'deki anahtar asla yazdırılmaz, loglanmaz, commit edilmez. Hata mesajlarında maskelenir.
-- `data/`, `grafikler/`, `raporlar/`, `config_yerel.py`, `.env`, veritabanı dosyaları ve yedekler git dışında kalır. Yeni bir veritabanı ya da yedek yolu eklenirse `.gitignore` aynı değişiklikte güncellenir.
+- `data/`, `grafikler/`, `raporlar/`, `config_yerel.py`, `.env`, veritabanı dosyaları ve yedekler git dışında kalır. Yeni bir veritabanı ya da yedek yolu eklenirse `.gitignore` aynı değişiklikte güncellenir. Elle indirilen fiyat dosyaları için `*.csv` ve `*.xlsx` de git dışındadır (`tests/veri/*.csv` hariç; orada yalnızca uydurma dosyalar durur).
 - Kişisel finansal veri (tutar, işlem, hesap bilgisi) ve kişisel oranlar README'ye veya commit'e girmez. Testlerde yalnızca uydurma sayılar kullanılır. Gerçek veritabanını kullanıcı oluşturur ve açılış bakiyelerini kendisi girer.
 - Her commit öncesi `git status` ve `git diff --staged` kontrol edilir.
 - SQL sorguları parametreli yazılır. Değerler sorguya f-string, `%`, `+` ya da `.format` ile eklenmez.
@@ -73,7 +76,9 @@ Her yeni iş için önce plan yazılır ve kullanıcıya sunulur. Onay olmadan k
 ## Web istekleri
 
 - Bir siteye otomatik istek atmadan önce robots.txt ve kullanım şartları kontrol edilir. Yasaksa ya da okunamıyorsa istek atılmaz, kullanıcıya sorulur.
-- TEFAS'ın `/api/` yolu yasaktır.
+- TEFAS'ın `/api/` yolu yasaktır. TEFAS'a otomatik istek atılmaz; fon dosyası kullanıcı tarafından elle indirilir ve kod yalnızca yerel dosyayı okur. Kuveyt Türk'e otomatik istek atılmaz; altın fiyatı elle girilir.
+- Binance: yalnızca `data-api.binance.vision` (anahtarsız, herkese açık piyasa verisi; `/api/v3/klines`, `/api/v3/exchangeInfo`). `robots.txt` 404 döndürüyor (RFC 9309'a göre kısıtlama yok). Kullanıcı istek atmaya 19.11.2026'da onay verdi. API anahtarı kullanılmaz, `.env`'ye anahtar eklenmez. İsteklere yalnızca sembol ve tarih girer; User-Agent genel kalır (proje adı, kişisel bilgi yok). Binance yükleyicisi fiyat yükleyici Parça 2'dedir.
+- Testlerde ve CI'da ağ yoktur: `tests/conftest.py` oturum boyunca ağ engelini açar; dış servis yanıtları sahte nesnelerle verilir.
 
 ## Bağımlılıklar
 

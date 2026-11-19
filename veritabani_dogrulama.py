@@ -21,6 +21,10 @@ data/ klasörüne dokunmaz. Sayılar uydurmadır, kişisel veri içermez.
 12) Şema göçü 2 (ci_plan 10.6): sürüm 1'den göç ve veri aynılığı, atomiklik, INSERT OR REPLACE reddi
     (yabancı anahtar açık ve kapalı), işlemli hesabın varlık ve kurumu, kalıcı kural, sürüm 1 yedeğinin
     geri yüklenip kur ile güncellenmesi, eksik tetikleyici, ASCII dışı rakam
+13) Şema göçü 3 (fiyat yükleyici planı 1.4): sürüm 2'den göç ve veri aynılığı (fiyatlar id dahil), şema farkı,
+    atomiklik, yabancı anahtar ihlalinde göç yapılmaması, 1 -> 3, sürüm 2 yedeği, --kontrol, yeni kısıtlar
+14) Fiyat önceliği, piyasa kodları (miktar ölçütü), TEFAS dosyası yükleme: tekrar yükleme, çakışma, tek işlem,
+    sıfır fiyat, komut satırı. Bütün doğrulama ağ engeli (ag_engeli.py) altında çalışır.
 Strateji kuralları (Python ve doğrudan SQL) 5. bölümde, kurulumdaki P10'un config ile
 karşılaştırması 2. bölümdedir.
 """
@@ -39,6 +43,7 @@ from contextlib import redirect_stdout
 from datetime import date, datetime
 from decimal import Decimal
 
+import fiyat_yukle
 import islem_ekle
 import portfoy_durum as pdurum
 import portfoy_kayit as pk
@@ -46,6 +51,7 @@ import veritabani as vt
 import yedek_al
 import yedek_geri_yukle as ygy
 import yedek_ortak as yo
+from ag_engeli import ag_engelle
 from config import PORTFOYLER, VERITABANI_YOLU, YEDEK_KLASORLERI
 from portfoy_kayit import Bacak
 
@@ -1374,6 +1380,11 @@ def tek_deger(baglanti, sql, *parametreler):
     return baglanti.execute(sql, parametreler).fetchone()[0]
 
 
+def goc_sirasi(surum):
+    """GOCLER listesinde verilen sürümün sırası."""
+    return next(i for i, (goc_surum, _, _) in enumerate(vt.GOCLER) if goc_surum == surum)
+
+
 def sema_gocu_2(s, ana_klasor):
     print("\n12) Şema göçü 2: INSERT OR REPLACE kapatma, işlemli hesap kuralı, kur ve uyumluluk, ASCII rakam")
     klasor = os.path.join(ana_klasor, "goc2")
@@ -1404,7 +1415,8 @@ def sema_gocu_2(s, ana_klasor):
     sema_once, tablolar_once = dosya_ozeti(v1)
 
     # 2-4) Göç
-    s.esit("2) kur mesajı", vt.kur(v1), "Göç uygulandı: sürüm 1 -> 2.")
+    # hedef_surum=2: göç 2 tek başına sınanır (göç 3 bölüm 13'te)
+    s.esit("2) kur mesajı", vt.kur(v1, hedef_surum=2), "Göç uygulandı: sürüm 1 -> 2.")
     s.esit("2) şema sürümü 2", dosya_surumu(v1), 2)
     sema_sonra, tablolar_sonra = dosya_ozeti(v1)
     veri_tablolari = sorted(set(tablolar_once) - {"sema_surumu"})
@@ -1420,23 +1432,25 @@ def sema_gocu_2(s, ana_klasor):
     s.kontrol("3) şemaya eklenenler yalnızca göç 2'nin tetikleyicileri",
               len(eklenen_adlar) == len(eklenen) and sorted(eklenen_adlar) == sorted(GOC2_TETIKLEYICILERI),
               str(eklenen_adlar))
-    b = vt.baglan(v1)
+    # Sürüm 2 dosyasını baglan artık açmaz (kur ister); aynı ayarlı ham bağlantı kullanılır
+    b = vt._ham_baglanti(v1)
     try:
-        s.kontrol("3) göçten sonra baglan açar ve durum raporu göçten öncekiyle aynı",
+        s.kontrol("3) göçten sonra durum raporu göçten öncekiyle aynı",
                   pdurum.durum_hesapla(b, DEGERLEME) == durum_once)
         s.kontrol("3) sema_uyumlu_mu: True", vt.sema_uyumlu_mu(b))
     finally:
         b.close()
     dokum_sonra = dokum(v1)
-    s.kontrol("4) kur ikinci kez: zaten güncel", "zaten güncel (şema sürümü 2)" in vt.kur(v1))
+    s.kontrol("4) kur ikinci kez: zaten güncel", "zaten güncel (şema sürümü 2)" in vt.kur(v1, hedef_surum=2))
     s.kontrol("4) ikinci kur dökümü değiştirmez", dokum(v1) == dokum_sonra)
 
     # 5) Atomiklik: son ifadesi hatalı bir göç (yalnızca test süresince GOCLER'de, sonra geri alınır)
     atomik = surum1_veritabani(klasor, "atomik.db")
     atomik_once = dokum(atomik)
     asil_gocler = list(vt.GOCLER)
-    vt.GOCLER[-1] = (2, "bozuk test göçü",
-                     vt.SEMA_2 + ["CREATE TRIGGER bozuk_goc BEFORE INSERT ON olmayan_tablo BEGIN SELECT 1; END"])
+    # Sürüm 2 girdisi sırasıyla değil numarasıyla bulunur (GOCLER[-1] artık göç 3)
+    vt.GOCLER[goc_sirasi(2)] = (2, "bozuk test göçü", vt.SEMA_2 + [
+        "CREATE TRIGGER bozuk_goc BEFORE INSERT ON olmayan_tablo BEGIN SELECT 1; END"])
     try:
         s.reddedilmeli("5) son ifadesi hatalı göç hata verir", lambda: vt.kur(atomik), (sqlite3.OperationalError,),
                        "olmayan_tablo")
@@ -1445,11 +1459,12 @@ def sema_gocu_2(s, ana_klasor):
     s.kontrol("5) hatalı göçten sonra döküm birebir aynı (yarım göç yok)", dokum(atomik) == atomik_once)
     s.esit("5) şema sürümü 1 kaldı", dosya_surumu(atomik), 1)
     s.esit("5) göç 2 tetikleyicilerinden hiçbiri oluşmadı", sorted(dosya_tetikleyicileri(atomik) & yeni_adlar), [])
-    s.esit("5) GOCLER geri alındı, asıl göç sonra uygulanır", vt.kur(atomik), "Göç uygulandı: sürüm 1 -> 2.")
+    s.esit("5) GOCLER geri alındı, asıl göç sonra uygulanır", vt.kur(atomik, hedef_surum=2),
+           "Göç uygulandı: sürüm 1 -> 2.")
 
     # 6) INSERT OR REPLACE reddi, yabancı anahtar açık ve kapalı (göç edilmiş senaryo verisinde)
     zaman = vt.utc_simdi()
-    b_acik = vt.baglan(v1)
+    b_acik = vt._ham_baglanti(v1)  # sürüm 2 dosyası; ayarlar baglan ile aynı
     b_kapali = sqlite3.connect(v1, autocommit=True)
     try:
         s.esit("6) yabancı anahtarı kapalı bağlantıda denetim gerçekten kapalı",
@@ -1602,7 +1617,8 @@ def sema_gocu_2(s, ana_klasor):
     s.esit("9) sürüm 1 yedeği yeni kodla açılır (üst bilgide sürüm 1)", ust["sema_surumu"], 1)
     s.reddedilmeli("9) geri yüklenen sürüm 1 dosyasına baglan reddedilir, kur ister", lambda: vt.baglan(geri),
                    (vt.VeritabaniHatasi,), "kur")
-    s.esit("9) kur geri yüklenen dosyayı sürüm 2'ye geçirir", vt.kur(geri), "Göç uygulandı: sürüm 1 -> 2.")
+    s.esit("9) kur geri yüklenen dosyayı sürüm 2'ye geçirir", vt.kur(geri, hedef_surum=2),
+           "Göç uygulandı: sürüm 1 -> 2.")
     sema_geri, tablolar_geri = dosya_ozeti(geri)
     s.kontrol("9) geri yükleme + kur sonrası şema doğrudan göç edilen dosyayla aynı", sema_geri == sema_sonra)
     s.kontrol("9) geri yükleme + kur sonrası bütün veri tabloları doğrudan göç edilen dosyayla aynı",
@@ -1630,7 +1646,8 @@ def sema_gocu_2(s, ana_klasor):
     yedek2 = sonuclar[0]["yol"]
     kod, cikti = cli_calistir(ygy, [yedek2, "--hedef", os.path.join(klasor, "cli_geri_v2.db")],
                               parola_sor=lambda: parola)
-    s.kontrol("9) komut satırı, sürüm 2 yedeği: bilgi satırı yok", kod == 0 and "Bilgi:" not in cikti,
+    # Kod sürüm 3 olduğu için sürüm 2 yedeği de artık eski sürümdür (sürüm 3 yedeği: bölüm 13)
+    s.kontrol("9) komut satırı, sürüm 2 yedeği: 'kur' bilgi satırı var", kod == 0 and "Bilgi:" in cikti,
               f"{kod}: {cikti}")
 
     # 10) Göç öncesi yedek ile göç sonrası canlı: yalnızca şema ve sema_surumu farklı
@@ -1654,8 +1671,8 @@ def sema_gocu_2(s, ana_klasor):
     dosya_yaz(bos, b"")
     s.reddedilmeli("11) boş dosyaya baglan reddedilir, '3c öncesi' değil kur ister", lambda: vt.baglan(bos),
                    (vt.VeritabaniHatasi,), "şema sürümü 0")
-    s.kontrol("11) boş dosyada kur: oluşturuldu (sürüm 2)", vt.kur(bos).startswith("Veritabanı oluşturuldu")
-              and dosya_surumu(bos) == 2)
+    s.kontrol(f"11) boş dosyada kur: oluşturuldu (sürüm {vt.SEMA_SURUMU})",
+              vt.kur(bos).startswith("Veritabanı oluşturuldu") and dosya_surumu(bos) == vt.SEMA_SURUMU)
 
     # 12) Tetikleyicisi eksik dosyalar
     eksik2 = os.path.join(klasor, "eksik_v2.db")
@@ -1666,10 +1683,10 @@ def sema_gocu_2(s, ana_klasor):
         s.kontrol("12) sema_uyumlu_mu eksik tetikleyiciyi görür", not vt.sema_uyumlu_mu(c))
     finally:
         c.close()
-    s.reddedilmeli("12) tetikleyicisi eksik sürüm 2 dosyasına baglan reddedilir, adı mesajda",
+    s.reddedilmeli("12) tetikleyicisi eksik güncel sürüm dosyasına baglan reddedilir, adı mesajda",
                    lambda: vt.baglan(eksik2), (vt.VeritabaniHatasi,), "bacak_uzerine_yazilamaz")
     sha = dosya_sha(eksik2)
-    s.reddedilmeli("12) tetikleyicisi eksik sürüm 2 dosyasında kur reddedilir, adı mesajda",
+    s.reddedilmeli("12) tetikleyicisi eksik güncel sürüm dosyasında kur reddedilir, adı mesajda",
                    lambda: vt.kur(eksik2), (vt.VeritabaniHatasi,), "bacak_uzerine_yazilamaz")
     s.esit("12) reddeden kur dosyayı değiştirmedi (SHA-256)", dosya_sha(eksik2), sha)
     baytlar, ust = yo.anlik_goruntu(eksik2)
@@ -1700,6 +1717,370 @@ def sema_gocu_2(s, ana_klasor):
                    (vt.GirdiHatasi,))
 
 
+GOC3_TABLOLARI = ("piyasa_kodlari",)
+UYDURMA_TEFAS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tests", "veri", "tefas_uydurma.csv")
+
+
+def surum2_veritabani(klasor, ad):
+    """kur(hedef_surum=2) ile sürüm 2 dosyası: senaryo, bir IPTAL, üç eski kaynaktan fiyat (kaynak_ayrinti ve
+    dosya_sha256 dolu satırlarla) ve fiyat id'lerinde bir boşluk."""
+    yol = os.path.join(klasor, ad)
+    vt.kur(yol, hedef_surum=2)
+    b = vt._ham_baglanti(yol)
+    try:
+        senaryo(b)
+        pk.islem_iptal(b, 7)
+        tmg = tek_deger(b, "SELECT id FROM varliklar WHERE kod = ?", "TMG")
+        zaman = "2026-11-09T08:00:00Z"
+        b.executemany(
+            "INSERT INTO fiyatlar (varlik_id, tarih, fiyat_e8, kaynak, kaynak_ayrinti, dosya_sha256, eklenme_zamani) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [(tmg, "2026-11-05", 240_000_000, "tefas_dosya", "TEFAS Fon Verileri; uydurma", "c" * 64, zaman),
+             (tmg, "2026-11-06", 241_000_000, "evds", "uydurma kontrol", None, zaman),
+             (tmg, "2026-11-08", 243_000_000, "elle", None, None, zaman),
+             (tmg, "2026-11-07", 242_000_000, "tefas_dosya", None, "d" * 64, zaman)],
+        )
+        b.execute("DELETE FROM fiyatlar WHERE varlik_id = ? AND tarih = ?", (tmg, "2026-11-08"))
+    finally:
+        b.close()
+    return yol
+
+
+def sema_gocu_3(s, ana_klasor):
+    print("\n13) Şema göçü 3: fiyatlar yeniden kuruluyor ('binance' kaynağı), piyasa_kodlari tablosu")
+    klasor = os.path.join(ana_klasor, "goc3")
+    os.makedirs(klasor)
+    parola = secrets.token_urlsafe(18)
+    yedek_klasoru = os.path.join(klasor, "yedekler")
+    butunluk = (sqlite3.IntegrityError,)
+    s.esit("tablo listesi: sürüm 3 = sürüm 2 + piyasa_kodlari (fiyatlar_yeni yok)",
+           sorted(vt.beklenen_tablolar(3)), sorted(vt.beklenen_tablolar(2) + list(GOC3_TABLOLARI)))
+    s.esit("göç 3 tetikleyici eklemez", vt.beklenen_tetikleyiciler(3), vt.beklenen_tetikleyiciler(2))
+
+    # Ön koşul: fiyatlar'a başvuran tetikleyici ve yabancı anahtar yok (göçün yeniden kurma sırası buna dayanır)
+    yeni = os.path.join(klasor, "yeni.db")
+    vt.kur(yeni)
+    b = yo.okuma_baglantisi(yeni)
+    try:
+        tetik = [r[0] for r in b.execute("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'")
+                 if re.search(r"\bfiyatlar\b", r[1])]
+        basvuran = [t for t in vt.beklenen_tablolar(vt.SEMA_SURUMU) if t != "fiyatlar" and tek_deger(
+            b, "SELECT COUNT(*) FROM pragma_foreign_key_list(?) WHERE \"table\" = 'fiyatlar'", t)]
+    finally:
+        b.close()
+    s.esit("ön koşul: fiyatlar'a başvuran tetikleyici yok", tetik, [])
+    s.esit("ön koşul: fiyatlar'ı gösteren yabancı anahtar yok", basvuran, [])
+
+    # 1) Sürüm 2 veritabanı, göç öncesi yedek ve durum
+    v2 = surum2_veritabani(klasor, "v2.db")
+    s.esit("1) kur(hedef_surum=2): şema sürümü 2", dosya_surumu(v2), 2)
+    _, sonuclar = yedek_al.yedek_al(v2, [yedek_klasoru], parola, simdi=datetime(2026, 11, 10, 14, 0, 0))
+    yedek_v2 = sonuclar[0]["yol"]
+    s.kontrol("1) sürüm 2 yedeği alınır ve doğrulanır", sonuclar[0]["hata"] is None and yedek_v2 is not None)
+    b = vt._ham_baglanti(v2)
+    try:
+        durum_once = pdurum.durum_hesapla(b, DEGERLEME)
+        fiyatlar_once = [tuple(r) for r in b.execute("SELECT * FROM fiyatlar ORDER BY id")]
+        en_buyuk_id = tek_deger(b, "SELECT MAX(id) FROM fiyatlar")
+    finally:
+        b.close()
+    s.kontrol("1) hazırlık: fiyatlarda üç eski kaynak, ayrıntı ve SHA dolu satır, id boşluğu var",
+              {r[4] for r in fiyatlar_once} == {"elle", "tefas_dosya", "evds"}
+              and any(r[5] and r[6] for r in fiyatlar_once) and en_buyuk_id > len(fiyatlar_once))
+    sema_once, tablolar_once = dosya_ozeti(v2)
+
+    # 2-4) Göç
+    s.esit("2) kur mesajı", vt.kur(v2), "Göç uygulandı: sürüm 2 -> 3.")
+    s.esit("2) şema sürümü 3", dosya_surumu(v2), 3)
+    sema_sonra, tablolar_sonra = dosya_ozeti(v2)
+    veri_tablolari = sorted(set(tablolar_once) - {"sema_surumu"})
+    s.esit("3) tablo listesi: yalnızca piyasa_kodlari eklendi", sorted(set(tablolar_sonra) - set(tablolar_once)),
+           list(GOC3_TABLOLARI))
+    s.kontrol(f"3) sema_surumu dışındaki {len(veri_tablolari)} tablonun iterdump satırları birebir aynı "
+              "(fiyatlar dahil)", all(tablolar_once[t] == tablolar_sonra.get(t) for t in veri_tablolari))
+    s.esit("3) piyasa_kodlari boş", tablolar_sonra["piyasa_kodlari"], [])
+    s.kontrol("3) sema_surumu: önceki satırlar aynı, yalnızca sürüm 3 satırı eklendi",
+              tablolar_sonra["sema_surumu"][:2] == tablolar_once["sema_surumu"]
+              and len(tablolar_sonra["sema_surumu"]) == 3)
+    silinen = [x for x in sema_once if x not in sema_sonra]
+    eklenen = [x for x in sema_sonra if x not in sema_once]
+    s.kontrol("3) şemadan çıkan tek ifade eski fiyatlar tablosu",
+              len(silinen) == 1 and silinen[0].startswith("CREATE TABLE fiyatlar") and "'binance'" not in silinen[0],
+              str(silinen))
+    s.kontrol("3) şemaya eklenenler yeni fiyatlar tablosu ('binance' içerir) ve piyasa_kodlari",
+              len(eklenen) == 2 and any(x.startswith('CREATE TABLE "fiyatlar"') and "'binance'" in x for x in eklenen)
+              and any(x.startswith("CREATE TABLE piyasa_kodlari") for x in eklenen), str(eklenen))
+    b = vt.baglan(v2)
+    try:
+        s.kontrol("3) fiyatlar satırları id dahil aynı",
+                  [tuple(r) for r in b.execute("SELECT * FROM fiyatlar ORDER BY id")] == fiyatlar_once)
+        s.kontrol("3) göçten sonra baglan açar, durum raporu göçten öncekiyle aynı",
+                  pdurum.durum_hesapla(b, DEGERLEME) == durum_once)
+        s.kontrol("3) sema_uyumlu_mu True, foreign_key_check boş",
+                  vt.sema_uyumlu_mu(b) and b.execute("PRAGMA foreign_key_check").fetchall() == [])
+    finally:
+        b.close()
+    dokum_sonra = dokum(v2)
+    s.esit("4) kur ikinci kez: zaten güncel", vt.kur(v2), "Veritabanı zaten güncel (şema sürümü 3).")
+    s.kontrol("4) ikinci kur dökümü değiştirmez", dokum(v2) == dokum_sonra)
+
+    # 5) Atomiklik: sürüm 3'ün son ifadesi bozuk (yalnızca test süresince)
+    atomik = surum2_veritabani(klasor, "atomik.db")
+    atomik_once = dokum(atomik)
+    asil_gocler = list(vt.GOCLER)
+    vt.GOCLER[goc_sirasi(3)] = (3, "bozuk test göçü", vt.SEMA_3 + [
+        "CREATE TRIGGER bozuk_goc BEFORE INSERT ON olmayan_tablo BEGIN SELECT 1; END"])
+    try:
+        s.reddedilmeli("5) son ifadesi hatalı göç 3 hata verir", lambda: vt.kur(atomik), (sqlite3.OperationalError,),
+                       "olmayan_tablo")
+    finally:
+        vt.GOCLER[:] = asil_gocler
+    s.kontrol("5) hatalı göçten sonra döküm birebir aynı (yarım göç yok)", dokum(atomik) == atomik_once)
+    s.esit("5) şema sürümü 2 kaldı, fiyatlar_yeni ve piyasa_kodlari oluşmadı",
+           (dosya_surumu(atomik), sorted(set(dosya_ozeti(atomik)[1]) & {"fiyatlar_yeni", "piyasa_kodlari"})), (2, []))
+    s.esit("5) GOCLER geri alındı, asıl göç sonra uygulanır", vt.kur(atomik), "Göç uygulandı: sürüm 2 -> 3.")
+
+    # 6) Yabancı anahtar ihlali olan sürüm 2 dosyasında göç yapılmaz
+    denemeler = [
+        ("yetim fiyat (kopyalamada yakalanır)", "fk_fiyat.db",
+         "INSERT INTO fiyatlar (varlik_id, tarih, fiyat_e8, kaynak, eklenme_zamani) VALUES (?, ?, ?, ?, ?)",
+         (9999, "2026-11-09", 1, "elle", "2026-11-09T08:00:00Z"), (sqlite3.IntegrityError,)),
+        ("yetim işlem bacağı (göç sonu foreign_key_check yakalar)", "fk_bacak.db",
+         "INSERT INTO islem_bacaklari (islem_id, hesap_id, miktar_e8) VALUES (?, ?, ?)", (1, 9999, 5),
+         (vt.VeritabaniHatasi,)),
+    ]
+    for ad, dosya_adi, sql, parametreler, turler in denemeler:
+        yol = surum2_veritabani(klasor, dosya_adi)
+        c = sqlite3.connect(yol, autocommit=True)  # yabancı anahtar denetimi kapalı (varsayılan)
+        try:
+            c.execute(sql, parametreler)
+        finally:
+            c.close()
+        once = dokum(yol)
+        s.reddedilmeli(f"6) {ad}: kur göç etmez", lambda y=yol: vt.kur(y), turler)
+        s.kontrol(f"6) {ad}: döküm aynı, sürüm 2 kaldı", dokum(yol) == once and dosya_surumu(yol) == 2)
+
+    # 7) Sürüm 1 -> 3 ve şemaların aynılığı
+    v1 = surum1_veritabani(klasor, "v1.db")
+    s.esit("7) sürüm 1 dosyada kur: iki göç", vt.kur(v1), "Göç uygulandı: sürüm 1 -> 3.")
+    s.kontrol("7) şema: 1->3 göç edilen = yeni kurulum = 2->3 göç edilen",
+              dosya_ozeti(v1)[0] == dosya_ozeti(yeni)[0] == sema_sonra)
+
+    # 8) Sürüm 2 yedeği yeni kodla geri yüklenir, kur ile 3'e geçer
+    geri = os.path.join(klasor, "geri_v2.db")
+    ust = ygy.hedefe_yukle(yedek_v2, parola, geri)
+    s.esit("8) sürüm 2 yedeği yeni kodla açılır (üst bilgide sürüm 2)", ust["sema_surumu"], 2)
+    s.reddedilmeli("8) geri yüklenen sürüm 2 dosyasına baglan reddedilir, kur ister", lambda: vt.baglan(geri),
+                   (vt.VeritabaniHatasi,), "kur")
+    s.esit("8) kur geri yüklenen dosyayı 3'e geçirir", vt.kur(geri), "Göç uygulandı: sürüm 2 -> 3.")
+    sema_geri, tablolar_geri = dosya_ozeti(geri)
+    s.kontrol("8) geri yükleme + kur sonrası şema ve veri tabloları doğrudan göç edilen dosyayla aynı",
+              sema_geri == sema_sonra and all(tablolar_geri[t] == tablolar_sonra[t]
+                                              for t in veri_tablolari + list(GOC3_TABLOLARI)))
+
+    # 9) --kontrol: sürüm 2 yedek - sürüm 3 canlı; sonra sürüm 3 yedeği
+    r = ygy.kontrol_et(yedek_v2, parola, v2)
+    s.kontrol("9) göç öncesi yedek - göç sonrası canlı: şema FARKLI", not r["sema_ayni"])
+    s.esit("9) farklı olan tek tablo sema_surumu", [t["tablo"] for t in r["tablolar"] if not t["ayni"]],
+           ["sema_surumu"])
+    s.esit("9) sema_surumu yedek 2, canlı 3; piyasa_kodlari yedek 0, canlı 0, aynı",
+           [(t["tablo"], t["yedek"], t["canli"], t["ayni"]) for t in r["tablolar"]
+            if t["tablo"] in ("sema_surumu", "piyasa_kodlari")],
+           [("piyasa_kodlari", 0, 0, True), ("sema_surumu", 2, 3, False)])
+    _, sonuclar = yedek_al.yedek_al(v2, [yedek_klasoru], parola, simdi=datetime(2026, 11, 10, 15, 0, 0))
+    yedek_v3 = sonuclar[0]["yol"]
+    r = ygy.kontrol_et(yedek_v3, parola, v2)
+    s.kontrol("9) göçten sonra alınan yedek canlıyla tamamen aynı",
+              r["sema_ayni"] and all(t["ayni"] for t in r["tablolar"]))
+    kod, cikti = cli_calistir(ygy, [yedek_v3, "--hedef", os.path.join(klasor, "cli_geri_v3.db")],
+                              parola_sor=lambda: parola)
+    s.kontrol("9) komut satırı, sürüm 3 yedeği: bilgi satırı yok", kod == 0 and "Bilgi:" not in cikti,
+              f"{kod}: {cikti}")
+
+    # 10) Yeni kısıtlar
+    b = vt.baglan(v2)
+    try:
+        tmg = tek_deger(b, "SELECT id FROM varliklar WHERE kod = ?", "TMG")
+        dze = tek_deger(b, "SELECT id FROM varliklar WHERE kod = ?", "DZE")
+        ekle = "INSERT INTO fiyatlar (varlik_id, tarih, fiyat_e8, kaynak, eklenme_zamani) VALUES (?, ?, ?, ?, ?)"
+        try:
+            sql_islemde(b, (ekle, (tmg, "2026-11-09", 5, "binance", "2026-11-09T08:00:00Z")))()
+            binance = True
+        except sqlite3.DatabaseError:
+            binance = False
+        s.kontrol("10) kaynak 'binance' kabul edilir", binance)
+        s.reddedilmeli("10) bilinmeyen kaynak CHECK ile reddedilir",
+                       sql_islemde(b, (ekle, (tmg, "2026-11-09", 5, "baska", "2026-11-09T08:00:00Z"))), butunluk,
+                       "CHECK")
+        s.reddedilmeli("10) aynı varlık, tarih, kaynak: UNIQUE korunur",
+                       sql_islemde(b, (ekle, (tmg, "2026-11-05", 5, "tefas_dosya", "2026-11-09T08:00:00Z"))),
+                       butunluk, "UNIQUE")
+        pk_ekle = "INSERT INTO piyasa_kodlari (varlik_id, kaynak, kod) VALUES (?, ?, ?)"
+        for ad, parametreler, icerir in [("küçük harfli kod", (tmg, "tefas_dosya", "tmg"), "CHECK"),
+                                         ("bilinmeyen kaynak", (tmg, "elle", "TMG"), "CHECK"),
+                                         ("olmayan varlık", (9999, "tefas_dosya", "TMG"), "FOREIGN KEY")]:
+            s.reddedilmeli(f"10) piyasa_kodlari: {ad} reddedilir", sql_islemde(b, (pk_ekle, parametreler)), butunluk,
+                           icerir)
+        s.reddedilmeli("10) piyasa_kodlari: aynı kaynakta aynı kod iki varlığa bağlanamaz (UNIQUE)",
+                       sql_islemde(b, (pk_ekle, (tmg, "tefas_dosya", "AAA")), (pk_ekle, (dze, "tefas_dosya", "AAA"))),
+                       butunluk, "UNIQUE")
+        yeni_id = pk.fiyat_ekle(b, "DZE", "2026-11-09", vt.fiyat_coz("1,31"), bugun=BUGUN)
+        s.esit("10) göçten sonra elle fiyat eklenir, yeni id göçten önceki en büyük id + 1", yeni_id, en_buyuk_id + 1)
+        pk.fiyat_sil(b, yeni_id)
+        s.esit("10) fiyat-sil çalışır", tek_deger(b, "SELECT COUNT(*) FROM fiyatlar WHERE id = ?", yeni_id), 0)
+    finally:
+        b.close()
+
+    # 11) piyasa_kodlari silinmiş sürüm 3 dosyası açılmaz
+    eksik = os.path.join(klasor, "eksik_tablo.db")
+    vt.kur(eksik)
+    c = sqlite3.connect(eksik, autocommit=True)
+    try:
+        c.execute("DROP TABLE piyasa_kodlari")
+    finally:
+        c.close()
+    s.reddedilmeli("11) piyasa_kodlari tablosu eksik dosyaya baglan reddedilir, adı mesajda", lambda: vt.baglan(eksik),
+                   (vt.VeritabaniHatasi,), "piyasa_kodlari tablosu yok")
+    s.reddedilmeli("11) piyasa_kodlari tablosu eksik dosyada kur reddedilir", lambda: vt.kur(eksik),
+                   (vt.VeritabaniHatasi,), "piyasa_kodlari")
+
+
+def fiyat_komutu(argv, cevaplar):
+    """fiyat_yukle.py komutunu, onay sorusuna sırayla verilen cevaplarla çalıştırır (onayla islem_ekle'dedir)."""
+    sira = iter(cevaplar)
+    islem_ekle.input = lambda _mesaj="": next(sira)
+    try:
+        return cli_calistir(fiyat_yukle, argv)
+    finally:
+        del islem_ekle.input
+
+
+def fiyat_yukleme(s, ana_klasor):
+    print("\n14) Fiyat önceliği, piyasa kodları ve TEFAS dosyası yükleme (uydurma dosya)")
+    klasor = os.path.join(ana_klasor, "fiyat_yukleme")
+    os.makedirs(klasor)
+    yol = senaryo_veritabani(klasor, "fiyat.db")
+    baytlar = dosya_oku(UYDURMA_TEFAS)
+    sha = hashlib.sha256(baytlar).hexdigest()
+
+    # Öncelik
+    sira = re.findall(r"WHEN '([a-z_]+)' THEN ([0-9]+)", vt.FIYAT_ONCELIGI_SQL)
+    s.esit("öncelik sabiti FIYAT_KAYNAKLARI sırasıyla", sira, [(k, str(i)) for i, k in enumerate(vt.FIYAT_KAYNAKLARI)])
+    s.esit("öncelik: elle > tefas_dosya > binance > evds", vt.FIYAT_KAYNAKLARI,
+           ("elle", "tefas_dosya", "binance", "evds"))
+    b = vt.baglan(yol)
+    try:
+        dze = tek_deger(b, "SELECT id FROM varliklar WHERE kod = ?", "DZE")
+        for i, kaynak in enumerate(("evds", "binance", "tefas_dosya")):
+            b.execute("INSERT INTO fiyatlar (varlik_id, tarih, fiyat_e8, kaynak, eklenme_zamani) VALUES (?, ?, ?, ?, ?)",
+                      (dze, DEGERLEME, 100 + i, kaynak, vt.utc_simdi()))
+        secilen = []
+        for _ in range(4):
+            f = pdurum.fiyat_sec(b, dze, DEGERLEME)
+            secilen.append(f["kaynak"])
+            b.execute("DELETE FROM fiyatlar WHERE varlik_id = ? AND tarih = ? AND kaynak = ?",
+                      (dze, DEGERLEME, f["kaynak"]))
+        s.esit("fiyat_sec aynı günde dört kaynaktan sırayla seçer", secilen, ["elle", "tefas_dosya", "binance", "evds"])
+        pk.fiyat_ekle(b, "DZE", DEGERLEME, vt.fiyat_coz("1,3"), bugun=BUGUN)  # senaryonun elle fiyatı geri
+        durum_once = pdurum.durum_hesapla(b, DEGERLEME)
+
+        # Eşleme ve miktar ölçütü (TMG ve DZE 2026-11-03'te alınır)
+        s.esit("eşleme yokken uyarı yalnızca miktarı > 0 olan fonlara (2026-11-10)",
+               pk.eslenmemis_varliklar(b, "tefas_dosya", DEGERLEME), ["DZE", "TMG"])
+        s.esit("alımdan önce (2026-11-02) miktar 0: uyarı yok",
+               pk.eslenmemis_varliklar(b, "tefas_dosya", "2026-11-02"), [])
+        pk.varlik_ekle(b, "FON_X", "Uydurma fon", "fon", "pay")
+        pk.piyasa_kodu_belirle(b, "FON_X", "FFF")
+        pk.piyasa_kodu_belirle(b, "TMG", "GGG")
+        s.esit("piyasa kodları yazılır", [(r["varlik_kod"], r["kod"]) for r in pk.piyasa_kodlari(b, "tefas_dosya")],
+               [("FON_X", "FFF"), ("TMG", "GGG")])
+        s.reddedilmeli("piyasa kodu: metal varlığa reddedilir", lambda: pk.piyasa_kodu_belirle(b, "gram_altin", "XAU"),
+                       icerir="yalnızca fon ve kripto")
+        s.reddedilmeli("piyasa kodu: aynı kod iki varlığa reddedilir", lambda: pk.piyasa_kodu_belirle(b, "DZE", "GGG"),
+                       icerir="zaten TMG")
+    finally:
+        b.close()
+    dokum_once = dokum(yol)
+
+    # Komut satırı: kuru, hayır, evet, tekrar
+    kod, cikti = fiyat_komutu(["--veritabani", yol, "tefas", UYDURMA_TEFAS, "--kuru"], [])
+    # Dosyanın son günü (2026-10-05) DZE henüz alınmamış (miktar 0): eşlenmemiş olsa da uyarı çıkmaz
+    s.kontrol("tefas --kuru: 6 satır yazılacak, dosya dönemi sonunda miktarı 0 olan DZE için uyarı yok",
+              kod == 0 and "Yazılacak: 6" in cikti and "Uyarı:" not in cikti
+              and "Kuru çalıştırma: hiçbir şey yazılmadı." in cikti and dokum(yol) == dokum_once, f"{kod}: {cikti}")
+    kod, cikti = fiyat_komutu(["--veritabani", yol, "tefas", UYDURMA_TEFAS], ["h"])
+    s.kontrol("tefas, onay hayır: kaydedilmedi", kod == 0 and "Kaydedilmedi." in cikti and dokum(yol) == dokum_once)
+    kod, cikti = fiyat_komutu(["--veritabani", yol, "tefas", UYDURMA_TEFAS], ["e"])
+    s.kontrol("tefas, onay evet: 6 fiyat yazıldı", kod == 0 and "Kaydedildi: 6 fiyat yazıldı, 0 atlandı." in cikti,
+              f"{kod}: {cikti}")
+    dokum_yuklu = dokum(yol)
+    kod, cikti = fiyat_komutu(["--veritabani", yol, "tefas", UYDURMA_TEFAS], [])
+    s.kontrol("tefas ikinci kez: 6 atlandı, yazılacak yok, döküm aynı",
+              kod == 0 and "Aynı değerle zaten var (atlanacak): 6" in cikti and dokum(yol) == dokum_yuklu, cikti)
+    b = vt.baglan(yol)
+    try:
+        satirlar = b.execute("SELECT kaynak_ayrinti, dosya_sha256 FROM fiyatlar WHERE kaynak = ?",
+                             ("tefas_dosya",)).fetchall()
+        s.kontrol("yazılan satırlar: dosya_sha256 dosyanın SHA-256'sı, ayrıntıda yol ve dosya adı yok",
+                  len(satirlar) == 6 and all(r["dosya_sha256"] == sha and "/" not in r["kaynak_ayrinti"]
+                                             and "\\" not in r["kaynak_ayrinti"] and ".csv" not in r["kaynak_ayrinti"]
+                                             for r in satirlar))
+        tmg = tek_deger(b, "SELECT id FROM varliklar WHERE kod = ?", "TMG")
+        s.esit("TMG 2026-10-05: TEFAS fiyatı (GGG, 25,525)", tuple(pdurum.fiyat_sec(b, tmg, "2026-10-05")),
+               (2_552_500_000, "2026-10-05", "tefas_dosya"))
+        s.kontrol("eski tarihli TEFAS fiyatları 2026-11-10 durumunu değiştirmez (daha yeni elle fiyat)",
+                  pdurum.durum_hesapla(b, DEGERLEME) == durum_once)
+        b.execute("CREATE TEMP TRIGGER deneme_red BEFORE INSERT ON fiyatlar WHEN NEW.tarih = '2026-11-06' "
+                  "BEGIN SELECT RAISE(ABORT, 'deneme reddi'); END")
+        once = list(b.iterdump())
+        fiyatlar = [pk.PiyasaFiyati(tmg, t, 1, "uydurma") for t in ("2026-11-05", "2026-11-06")]
+        s.reddedilmeli("tek işlem: ikinci kayıt veritabanında reddedilince birincisi de yazılmaz",
+                       lambda: pk.fiyatlari_yukle(b, "tefas_dosya", fiyatlar, bugun=BUGUN), (sqlite3.IntegrityError,),
+                       "deneme reddi")
+        s.kontrol("tek işlem: döküm aynı", list(b.iterdump()) == once)
+    finally:
+        b.close()
+
+    # Çakışma, sıfır fiyat, biçim hatası
+    cakisan = os.path.join(klasor, "cakisan.csv")
+    dosya_yaz(cakisan, baytlar.replace(b'"25,525"', b'"25,526"'))
+    kod, cikti = fiyat_komutu(["--veritabani", yol, "tefas", cakisan], ["e"])
+    s.kontrol("farklı değer: çakışma, çıkış 1, döküm aynı, fiyat-sil önerilir",
+              kod == 1 and "fiyat veritabanındakinden farklı; hiçbir şey yazılmadı" in cikti and "fiyat-sil" in cikti
+              and dokum(yol) == dokum_yuklu, f"{kod}: {cikti}")
+    b = vt.baglan(yol)
+    try:
+        pk.piyasa_kodu_belirle(b, "FON_X", "HHH")
+    finally:
+        b.close()
+    dokum_hhh = dokum(yol)
+    kod, cikti = fiyat_komutu(["--veritabani", yol, "tefas", UYDURMA_TEFAS], ["e"])
+    s.kontrol("eşlenen fonda sıfır fiyat: çıkış 1, hiçbir şey yazılmadı",
+              kod == 1 and "fiyat sıfır" in cikti and "Hiçbir şey yazılmadı." in cikti and dokum(yol) == dokum_hhh,
+              f"{kod}: {cikti}")
+    bozuk = os.path.join(klasor, "bozuk.csv")
+    dosya_yaz(bozuk, baytlar.replace(b'"1,234567"', b'"1.234567"'))
+    kod, cikti = fiyat_komutu(["--veritabani", yol, "tefas", bozuk], [])
+    s.kontrol("biçim hatası: satır ve sütun adıyla hata, çıkış 1, traceback yok",
+              kod == 1 and "Satır 5, Fiyat" in cikti and "Traceback" not in cikti, f"{kod}: {cikti}")
+
+    # piyasa-kodu komutu: DZE'yi seç, varsayılan cevabı (DZE) kabul et, onayla
+    b = vt.baglan(yol)
+    try:
+        secenekler = [r[0] for r in b.execute("SELECT kod FROM varliklar WHERE tur IN ('fon', 'kripto') ORDER BY kod")]
+    finally:
+        b.close()
+    kod, cikti = girdili_calistir(islem_ekle, ["--veritabani", yol, "piyasa-kodu"],
+                                  [str(secenekler.index("DZE") + 1), "", "e"])
+    b = vt.baglan(yol)
+    try:
+        kodlar = {r["varlik_kod"]: r["kod"] for r in pk.piyasa_kodlari(b, "tefas_dosya")}
+    finally:
+        b.close()
+    s.kontrol("islem_ekle piyasa-kodu: varsayılan cevap varlık kodu (DZE), onayla kaydedilir",
+              kod == 0 and "Kaydedildi." in cikti and kodlar.get("DZE") == "DZE", f"{kod}: {cikti}")
+
+
 def gercek_dosyalar():
     """Gerçek veritabanının boyut ve değişme zamanı ile gerçek yedek klasörlerinin dosya listesi.
 
@@ -1724,6 +2105,24 @@ def main():
     gercek_vt_vardi = os.path.exists(VERITABANI_YOLU)
     gercek_once = gercek_dosyalar()
     s = Sayac()
+    # Doğrulama ağa çıkmaz; engel çıkışta kaldırılır (calistir.py adımları ayrı süreçlerdir)
+    with ag_engelle() as ag_sayaci:
+        dogrulamalar(s)
+    # Engellenen deneme kodda yakalanıp yutulmuş olsa bile sayaç artar
+    s.esit("ağ engeli: doğrulama boyunca hiç bağlantı denenmedi", ag_sayaci["engellenen"], 0)
+    s.esit("gerçek veritabanı dosyasının varlığı değişmedi", os.path.exists(VERITABANI_YOLU), gercek_vt_vardi)
+    s.kontrol("gerçek veritabanı ve gerçek yedek klasörleri (OneDrive) değişmedi", gercek_dosyalar() == gercek_once)
+
+    print()
+    print(f"Toplam {s.tamam + s.hata} kontrol: {s.tamam} TAMAM, {s.hata} HATA")
+    if s.hata:
+        print(f"DOĞRULAMA BAŞARISIZ: {s.hata} hata.")
+        sys.exit(1)
+    print("Tüm doğrulamalar geçti.")
+
+
+def dogrulamalar(s):
+    """Geçici klasörde bütün doğrulama bölümlerini sırayla çalıştırır."""
     donusumler(s)
     with tempfile.TemporaryDirectory(prefix="vt_dogrulama_", ignore_cleanup_errors=True) as klasor:
         kurulum(s, klasor)
@@ -1742,15 +2141,8 @@ def main():
         su_doldurma(s)
         komut_satiri(s, klasor)
         sema_gocu_2(s, klasor)
-    s.esit("gerçek veritabanı dosyasının varlığı değişmedi", os.path.exists(VERITABANI_YOLU), gercek_vt_vardi)
-    s.kontrol("gerçek veritabanı ve gerçek yedek klasörleri (OneDrive) değişmedi", gercek_dosyalar() == gercek_once)
-
-    print()
-    print(f"Toplam {s.tamam + s.hata} kontrol: {s.tamam} TAMAM, {s.hata} HATA")
-    if s.hata:
-        print(f"DOĞRULAMA BAŞARISIZ: {s.hata} hata.")
-        sys.exit(1)
-    print("Tüm doğrulamalar geçti.")
+        sema_gocu_3(s, klasor)
+        fiyat_yukleme(s, klasor)
 
 
 if __name__ == "__main__":

@@ -34,7 +34,10 @@ Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döv
 | `arac_dogrulama.py` | Yeni motorun eski P10'u birebir ürettiğini, FIFO ve endeksleme hesabını, geleceğe bakmayı test eder |
 | `veritabani.py` | İşlem veritabanının bağlantısı, şeması, göçleri ve sayı dönüşümleri |
 | `portfoy_kayit.py` | Veritabanına doğrulamalı yazma fonksiyonları (komut satırı ve ileride dashboard ortak kullanır) |
-| `islem_ekle.py` | Komut satırından kurum, hesap, ayak, strateji, işlem, vade ve fiyat girer; kaydetmeden önce özet gösterip onay ister |
+| `islem_ekle.py` | Komut satırından kurum, hesap, ayak, strateji, işlem, vade, fiyat ve piyasa kodu girer; kaydetmeden önce özet gösterip onay ister |
+| `fiyat_yukle.py` | Elle indirilen TEFAS "Fon Verileri" CSV dosyasındaki fiyatları, piyasa kodu eşlenmiş fonlar için veritabanına yükler (bkz. "Fiyat yükleme") |
+| `tefas_dosya.py` | TEFAS CSV dosyasını katı kurallarla ayrıştırır; veritabanına dokunmaz, ağ kullanmaz |
+| `ag_engeli.py` | Testlerde ve `veritabani_dogrulama.py`'de yerel olmayan ağ bağlantılarını engeller |
 | `portfoy_durum.py` | Hesap ve kova değerlerini, geçerli stratejinin ağırlıklarını, yeni para dağılımı hesabını, FIFO maliyeti, uyarıları ve son yedeğin yaşını ekrana yazar; dosya yazmaz |
 | `yedek_ortak.py` | Şifreli yedeğin ortak parçaları: anlık görüntü, AES-256-GCM şifreleme ve çözme, güvenli dosya yazma |
 | `yedek_al.py` | Veritabanının şifreli yedeğini alır, tanımlı her klasöre yazar ve her dosyayı geri okuyarak doğrular |
@@ -370,6 +373,8 @@ python islem_ekle.py hesap-ekle     # kurum + varlık + kova
 python islem_ekle.py kova-hedef ACIL <tutar>
 python islem_ekle.py acilis         # açılış bakiyeleri; maliyet bilinmiyorsa boş bırakılır
 python islem_ekle.py fiyat          # elle fiyat
+python islem_ekle.py piyasa-kodu    # fonun TEFAS kodu (bkz. "Fiyat yükleme")
+python fiyat_yukle.py tefas data\fonlar\tefas_2026_11.csv --kuru   # TEFAS dosyası, yazmadan
 python islem_ekle.py strateji-liste # stratejiler ve hedefleri; bugün geçerli olan işaretli
 python islem_ekle.py strateji-ekle  # yeni strateji (ör. P10'dan P7'ye geçiş)
 python portfoy_durum.py             # güncel durum; --tarih YYYY-AA-GG ile geçmiş bir gün
@@ -391,9 +396,11 @@ Komutlar eksik bilgileri sırayla sorar ve her girdiyi hemen doğrular. Kayıt �
 - **Karar kaynağı:** Yıllık dengeleme, düzenli birikim ya da kendi kararım. ACILIS, KAR_PAYI, MASRAF ve IPTAL kayıtlarında boş kalabilir.
 - **Değişmezlik:** İşlemler silinmez ve değiştirilmez; veritabanı tetikleyicileri bunu engeller. Yanlış kayıt `iptal` ile, bacaklarının tersini içeren ve asıl işlemin tarihini taşıyan bir kayıtla düzeltilir. İptal edilen işlem ve onun iptal kaydı hesaplarda birlikte dışarıda kalır. İşlem bacağı olan bir hesabın varlığı ve kurumu da değiştirilemez; aksi halde geçmiş miktarlar başka bir varlığa ait görünürdü (değer aynı kalıyorsa UPDATE serbesttir, kova ve açıklama değişebilir).
 - **INSERT OR REPLACE kapalı:** `INSERT OR REPLACE` (ve `REPLACE INTO`) çakışan satırı silip yeniden yazar. Bu sırada silme ve değiştirme tetikleyicileri çalışmaz, aynı id yeniden yazıldığı için yabancı anahtar denetimi de durdurmaz. DB Browser for SQLite ve `sqlite3` komut satırında yabancı anahtar denetimi varsayılan olarak kapalı olduğu için bu yolla bir işlem ya da hesap fark edilmeden değiştirilebilirdi. Şema sürümü 2'den itibaren silme ya da değiştirme yasağı olan tablolarda (işlemler, işlem bacakları, varlıklar, ayaklar, hesaplar, stratejiler, strateji hedefleri) var olan satırla çakışan ekleme tetikleyiciyle reddedilir. Uygulama REPLACE kullanmaz; normal eklemeler aynen çalışır, aynı kodla ikinci kayıt yine "bu kod zaten kayıtlı" hatası verir.
+- **`piyasa_kodlari` için REPLACE kapatma tetikleyicisi yok (karar, sürüm 3):** Eşleme geçmiş veri değildir, uygulama REPLACE ve UPSERT kullanmaz, değişiklik DELETE + INSERT ile tek işlemde yapılır; tabloda silme ya da değiştirme yasağı da yoktur. `fiyatlar` da aynı nedenle açıktır: satır `fiyat-sil` ile silinebilir, yükleyiciler üzerine yazmaz.
 - **Bakiye:** Hiçbir hesabın gün sonu bakiyesi hiçbir tarihte eksiye düşemez. Geçmiş tarihli bir kayıt girildiğinde sonraki günler de kontrol edilir. Gelecek tarihli işlem ve fiyat girilemez.
 - **Vadeler:** Katılma hesabı için başlangıç, bitiş, anapara ve ilan edilen yıllık brüt oran tutulur. Vade sonunda yatan kâr payı, KAR_PAYI işlemine bağlanır ve vade "doldu" olur.
-- **Fiyatlar:** Kaynağı ve tarihiyle ayrı bir tabloda tutulur. Değerlemede, değerleme tarihindeki ya da ondan önceki en yeni fiyat kullanılır. Aynı günde birden fazla kaynak varsa öncelik elle > TEFAS dosyası > EVDS sırasıyladır. Şu an yalnızca elle giriş vardır. Altın ve gümüş, bankanın kullanıcıdan alış fiyatıyla (kullanıcının satış fiyatı) değerlenir. Kripto fiyatı TL olarak girilir.
+- **Fiyatlar:** Kaynağı ve tarihiyle ayrı bir tabloda tutulur. Değerlemede, değerleme tarihindeki ya da ondan önceki en yeni fiyat kullanılır. Aynı günde birden fazla kaynak varsa öncelik elle > TEFAS dosyası > Binance > EVDS sırasıyladır; daha yeni tarihli fiyat her zaman daha eski tarihli fiyatın önüne geçer. Kaynaklar: elle giriş, TEFAS dosyası (`fiyat_yukle.py`, bkz. "Fiyat yükleme"); Binance yükleyicisi sonraki parçada gelecek, EVDS yalnızca kontrol amaçlıdır ve henüz kullanılmıyor. Altın ve gümüş, bankanın kullanıcıdan alış fiyatıyla (kullanıcının satış fiyatı) elle değerlenir. Kripto fiyatı TL olarak girilir.
+- **Piyasa kodları:** Fon ve kripto varlıklarının dış piyasadaki kodu (TEFAS fon kodu, Binance taban varlığı) `piyasa_kodlari` tablosunda, varlık başına en çok bir kod olarak tutulur. Kod yükleyicinin hangi satırları alacağını belirler; varlık kodundan bağımsızdır.
 
 ### Sayıların saklanması
 
@@ -417,6 +424,65 @@ Değer, `miktar × fiyat` çarpımı Python tam sayılarıyla hesaplanıp kuruş
 
 İşlem, fiyat ve kâr payına bağlı vade sonuçları yalnızca değerleme tarihine bağlıdır: bu tarihten sonraki işlem ve fiyatlar sonucu değiştirmez (`veritabani_dogrulama.py` bunu test eder). Rapor yalnızca ekrana yazılır, kişisel tutar içerdiği için dosyaya kaydedilmez. `calistir.py` bu raporu çalıştırmaz.
 
+### Fiyat yükleme
+
+Fon fiyatları TEFAS'tan elle indirilen dosyadan, altın ve gümüş elle (`islem_ekle.py fiyat`) girilir. Fiyat yükleyici TEFAS'a, Kuveyt Türk'e ve başka hiçbir siteye istek atmaz. Kripto için Binance yükleyicisi sonraki parçada eklenecek.
+
+**1) Piyasa kodunu bir kez girin.** Yükleyici yalnızca piyasa kodu eşlenmiş varlıkları alır. Miktarı sıfırdan büyük olan her fon için (Parça 2'den sonra kripto için de) bir kez:
+
+```powershell
+python islem_ekle.py piyasa-kodu
+```
+
+Varsayılan cevap varlık kodunun büyük harfli halidir; kod zaten TEFAS koduyla aynıysa Enter'a basmak yeter. TEFAS kodu 3 karakterdir (A-Z, 0-9; kural gözleme dayanır). `-` kodu kaldırır. Aynı kod iki varlığa bağlanamaz.
+
+**2) TEFAS dosyasını indirin.** tefas.gov.tr "Fon Verileri" sayfasında tarih aralığını seçin (sayfa en çok 1 aya izin veriyor), fonlarınızı içeren fon türünün seçili olduğundan emin olun ve **CSV** olarak indirin. Dosyayı Excel'de açıp **kaydetmeyin**; Excel kodlamayı ve ayırıcıyı değiştirebilir. Dosyayı `data\fonlar\` altına kaydedin (ör. `data\fonlar\tefas_2026_11.csv`). `data/` ve bütün `*.csv` dosyaları git dışındadır. (Sayfa adımları kullanıcı gözlemidir; kod siteye bağlanmadığı için doğrulanmadı.)
+
+**3) Önce yazmadan, sonra onayla yükleyin:**
+
+```powershell
+python fiyat_yukle.py tefas data\fonlar\tefas_2026_11.csv --kuru
+python fiyat_yukle.py tefas data\fonlar\tefas_2026_11.csv
+```
+
+İkinci komut aynı özeti gösterip onay ister; varsayılan cevap "hayır"dır. Örnek özet (uydurma):
+
+```
+Dosyadaki tarih aralığı: 2026-11-03 - 2026-12-01 (21 gün, 190 fon; fiyatı sıfır olan satır 42)
+Eşlenen fonlar: FFF -> FFF
+Okunan satır: 3990; eşlenen fonlara ait: 21
+  Yazılacak: 20
+  Aynı değerle zaten var (atlanacak): 1
+  Farklı değerle var (çakışma): 0
+```
+
+**Kurallar:**
+
+- **Beklenen dosya:** UTF-8 (BOM'lu ya da BOM'suz), virgülle ayrılmış. 1. satır `Dışa Aktarım Tarihi:` ve `GG.AA.YYYY SS:DD:ss`, 2. satır `Toplam Kayıt Sayısı:` ve sayı, ardından boş satır ve başlık: `Fon Kodu, Fon Adı, Tarih, Fiyat, Tedavüldeki Pay Sayısı, Kişi Sayısı, Fon Toplam Değer`. `Fiyat` ve `Fon Toplam Değer` virgül ondalıklı, `Tedavüldeki Pay Sayısı` nokta ondalıklıdır; binlik ayırıcı yoktur. Tarih `GG.AA.YYYY`'dir.
+- **Katı okuma:** Başlık birebir aynı olmalı, okunan satır sayısı üst bilgideki sayıya eşit olmalı, her sütun kendi biçiminde olmalı (ASCII rakam, `Fiyat`'ta en çok 8 ondalık), aynı fon ve tarih iki kez geçmemeli, tarih bugünden ve dışa aktarım gününden sonra olmamalı. Tek bir satır bile uymazsa dosyanın tamamı reddedilir; tahminle devam edilmez. `.xlsx` okunmaz.
+- **Sıfır fiyat:** TEFAS işlem görmeyen fonları her gün fiyat, pay ve toplam değer sıfır (`0,00`) olarak yazıyor. Bu satırlar okunur ama hiçbir zaman yazılmaz; eşlenmiş bir fonda sıfır fiyat çıkarsa yükleme reddedilir.
+- **Tutarlılık:** Eşlenen fonlarda `Fiyat × Pay Sayısı`, `Fon Toplam Değer`'den %1'den fazla farklıysa yükleme reddedilir. Ondalık ayırıcısının değişmesi (ör. `1,234`'ün binlik ayırıcı olması) fiyatı 10'un katları kadar kaydıracağı için bu kontrolle yakalanır.
+- **Hangi satırlar:** Eşlenen fonların dosyadaki bütün günleri yazılır. Ay ortası tarihli raporlar da güncel fiyatla değerlenir; ay sonu raporu yine ayın son fiyatını kullanır.
+- **Tekrar yükleme:** Aynı fon, tarih ve kaynakta aynı değer varsa satır atlanır. Farklı değer varsa hiçbir satır yazılmaz (üzerine yazma yok); mesaj eski satırın numarasını verir. Dosyadaki değer doğruysa `python islem_ekle.py fiyat-sil` ile o numaralı satırı silip yüklemeyi tekrarlayın; değilse dosyayı yeniden indirin.
+- **Tek işlem:** Bütün dosya tek veritabanı işleminde yazılır; bir kayıt reddedilirse hiçbiri yazılmaz.
+- **Kaynak bilgisi:** Her satıra `kaynak_ayrinti` olarak `TEFAS Fon Verileri; fon FFF; dışa aktarım 2026-12-01T10:15:00` ve dosyanın SHA-256'sı (`dosya_sha256`) yazılır. Dosya adı ve yol yazılmaz.
+- **Uyarılar:** Eşlenmemiş ya da dosyada bulunmayan fon için uyarı yalnızca dosyanın son gününde miktarı sıfırdan büyükse çıkar. Satılmış (miktarı 0) varlığın hesabı kalsa da her ay uyarı çıkmaz. Eşlenmiş ama miktarı 0 olan fonun fiyatı yine yazılır.
+- **Aynı gün elle fiyat:** Çakışma sayılmaz, bilgi olarak gösterilir; değerlemede elle fiyat kullanılır.
+
+**Hata mesajları ve yapılacaklar:**
+
+| Mesaj (özet) | Yapılacak |
+|---|---|
+| "Dosya UTF-8 değil" | TEFAS'tan yeniden indirin, Excel'de açıp kaydetmeyin |
+| "Sütunlar beklenenden farklı" | TEFAS biçimi değişmiş olabilir; dosyayı saklayın, kodun güncellenmesi gerekir |
+| "Satır N, Fiyat: … geçersiz" | Dosya bozuk ya da biçim değişti; yeniden indirin, sürerse kod güncellenmeli |
+| "Üst bilgide N kayıt yazıyor, M satır okundu" | Dosya eksik indirilmiş; yeniden indirin |
+| "fiyat × pay sayısı … %1'den fazla farklı" | Ondalık biçimi değişmiş olabilir; kod güncellenene kadar elle girin |
+| "fiyat sıfır" | Fon işlem görmüyor ya da eşleme yanlış; `piyasa-kodu` ile kontrol edin |
+| "N fiyat veritabanındakinden farklı" | Mesajdaki `fiyat-sil` önerisine bakın |
+| "Uyarı: … TEFAS kodu tanımlı değil" | `python islem_ekle.py piyasa-kodu` ile girin |
+| "Uyarı: … dosyada yok" | TEFAS'ta fon türü filtresini kontrol edip yeniden indirin |
+
 ### Doğrulama
 
 `veritabani_dogrulama.py` her testi geçici bir klasörde, uydurma sayılarla kurulmuş yeni bir veritabanında çalıştırır. Gerçek veritabanına ve `data/` klasörüne dokunmaz, `calistir.py`'nin son adımıdır. Kapsadığı testler:
@@ -432,6 +498,8 @@ Değer, `miktar × fiyat` çarpımı Python tam sayılarıyla hesaplanıp kuruş
 - iptal, kâr payı ile vade bağlantısı, aktarımla maliyet taşıma
 - şema göçü 2: sürüm 1 veritabanının `kur` ile sürüm 2'ye geçmesi, göçten sonra bütün veri tablolarının ve durum raporunun birebir aynı kalması, şemaya yalnızca yeni tetikleyicilerin eklenmesi; son ifadesi hatalı bir göçün tamamen geri alınması; `kur`'un ikinci kez çalışınca hiçbir şeyi değiştirmemesi; sürüm 1 yedeğinin yeni kodla geri yüklenip `kur` ile güncellenmesi ve `--kontrol`'de yalnızca şema ile `sema_surumu` farkı göstermesi; 3c öncesi ya da tetikleyicisi eksik dosyada `kur`'un veriye dokunmadan durması
 - INSERT OR REPLACE ile üzerine yazmanın yabancı anahtar denetimi açıkken ve kapalıyken reddedilmesi (işlemler, bacaklar, varlıklar, ayaklar, hesaplar, strateji hedefleri); işlemi olan hesabın varlık ve kurumunun değiştirilememesi, işlemsiz hesapta ise değiştirilebilmesi; silme ya da değiştirme yasağı olan her tablonun REPLACE'e kapalı olması (kalıcı kural); ASCII dışı rakamların (`٣`, `１２`) reddedilmesi
+- şema göçü 3: sürüm 2 veritabanının `kur` ile 3'e geçmesi; `fiyatlar` dahil bütün veri tablolarının (id'ler, kaynak ayrıntısı, SHA, id boşluğu) ve durum raporunun birebir aynı kalması; şemada yalnızca `fiyatlar` tanımının ve yeni `piyasa_kodlari` tablosunun değişmesi; `fiyatlar`'a başvuran tetikleyici ve yabancı anahtar olmaması; son ifadesi hatalı göçün tamamen geri alınması; yabancı anahtar ihlali olan dosyada göç yapılmaması; 1 -> 3 göçü ve yeni kurulumla aynı şema; sürüm 2 yedeğinin geri yüklenip `kur` ile güncellenmesi ve `--kontrol`'de yalnızca şema ile `sema_surumu` farkı göstermesi; `binance` kaynağı ve `piyasa_kodlari` kısıtları; `piyasa_kodlari` tablosu eksik dosyanın açılmaması
+- fiyat yükleme: aynı gün dört kaynakta öncelik; eşleme uyarısının miktar ölçütü; uydurma TEFAS dosyasının komut satırından kuru, onaysız ve onaylı yüklenmesi; ikinci yüklemenin hiçbir şeyi değiştirmemesi; çakışmada, sıfır fiyatta ve biçim hatasında hiçbir şey yazılmaması; tek işlem; `piyasa-kodu` komutu
 - geleceğe bakma
 - şifreli yedek: yedek alıp geri yükleyince verinin birebir aynı çıkması; yanlış parolanın, başlıkta ya da şifreli içerikte tek baytı değişmiş dosyanın ve kesik dosyanın reddedilmesi (hiçbir durumda hedefte dosya oluşmaması); aynı veriyle alınan iki yedeğin tuz, nonce ve şifreli içeriğinin farklı olması; dosyada düz metin tablo adı ve SQLite başlığı bulunmaması; onay verilmezse canlı veritabanının değişmemesi; başka bir bağlantı açıkken, onay beklenirken canlı veritabanı değiştiğinde, hedefin yanında eski `-wal` dosyası varken ve OneDrive içine geri yüklemenin reddedilmesi; gerçek terminal yokken parolanın sorulmaması; WAL kipinde, açık bir işlem varken alınan yedeğin tutarlı olması; komut satırında traceback ve parola görünmemesi
 
@@ -445,6 +513,9 @@ Değer, `miktar × fiyat` çarpımı Python tam sayılarıyla hesaplanıp kuruş
 - **Strateji silme kuralı bilgisayarın saatine bağlıdır.** "Başlamış" kararı yerel tarihe göre verilir; saat yanlışsa sonuç da yanlış olur.
 - **Hedefte olmayan ayak satılmadıkça hedef yüzdelerine tam ulaşılamaz.** Yeni para dağılımı satış önermez; böyle bir ayak elde durdukça hedefli ayaklar ancak kendi aralarında dengelenir.
 - **3c öncesi veritabanı ve yedek açılmaz.** Strateji tabloları olmayan sürüm-1 veritabanına bağlanılmaz, böyle bir yedek geri yüklenmez.
+- **Tablo adları da denetlenir.** Sürümün gerektirdiği tablolardan biri (ör. `piyasa_kodlari`) yoksa veritabanı açılmaz. `fiyatlar` tablosundaki kaynak listesinin (CHECK) içeriği denetlenmez.
+- **Göç yabancı anahtar ihlalinde durur.** Her göçün sonunda `foreign_key_check` çalışır; uygulama dışındaki bir araçla yetim kayıt bırakılmışsa göç geri alınır ve veriye dokunulmaz.
+- **TEFAS biçimi gözleme dayanır.** Fon kodunun 3 karakter olması ve dosya yapısı Kasım 2026'da indirilen dosyadan gözlenmiştir; TEFAS biçimi değiştirirse yükleyici dosyayı reddeder ve kodun güncellenmesi gerekir.
 - **Şemanın tamlığı tetikleyici adlarıyla denetlenir.** Sürümün gerektirdiği tetikleyicilerden biri yoksa (veritabanı elle değiştirilmişse) veritabanı açılmaz, yedeği geri yüklenmez, `kur` göç uygulamaz; mesajda eksik tetikleyicinin adı yazar. Tetikleyicinin içeriği karşılaştırılmaz.
 - **Elle `id = -1` yazılmamalı.** SQLite, id verilmeden yapılan eklemede tetikleyicideki `NEW.id` değerini -1 yapar. Bir tabloya elle id'si -1 olan satır eklenirse o tabloya normal ekleme "üzerine yazılamaz" diye reddedilir. Uygulama hiçbir zaman eksi id yazmaz.
 - **Yabancı anahtar denetimi kapalı bir araçla silme hâlâ mümkündür.** Varlık, ayak ve hesap satırları için silme tetikleyicisi yoktur. Uygulama dışındaki bir araçta yabancı anahtar denetimi kapalıyken başvurulan bir satır silinirse yetim kayıt kalır; bu durumda `yedek_al.py` `foreign_key_check`'te durur. Aynı araçta işlemli bir hesap silinip aynı id ile başka bir varlıkla yeniden eklenirse (ya da hesabın id'si UPDATE ile değiştirilirse) yetim kayıt kalmaz ve bu denetim de yakalamaz; işlemli hesabın varlık kuralı yalnızca tek adımlı UPDATE ve REPLACE'e karşı korur. Veritabanını uygulama dışındaki araçlarla değiştirmeyin.
@@ -491,7 +562,7 @@ Takılı olmayan bir USB klasörü atlanır ve sonunda hata olarak bildirilir. O
 
 ### Şema güncellemesi
 
-Kodda şema sürümü yükseldiğinde (ör. sürüm 1'den 2'ye) var olan veritabanı açılmaz, önce `kur` ister. Göç verilere dokunmaz, yalnızca şemaya ekleme yapar. Her göç tek bir veritabanı işleminde uygulanır; hata olursa o göç tamamen geri alınır. `kur` önce dosyanın kendi sürümüne uyup uymadığına bakar; uymuyorsa (3c öncesi şema ya da eksik tetikleyici) veriye dokunmadan durur. (Bağlantı dosyayı WAL kipine geçirir; `kur` ile kurulmuş bir veritabanı zaten bu kiptedir.)
+Kodda şema sürümü yükseldiğinde (ör. sürüm 1'den 2'ye) var olan veritabanı açılmaz, önce `kur` ister. Göç verileri değiştirmez: göç 2 yalnızca şemaya ekleme yapar, göç 3 `fiyatlar` tablosunu aynı satırlar ve id'lerle yeniden kurar. Her göç tek bir veritabanı işleminde uygulanır; hata olursa o göç tamamen geri alınır. `kur` önce dosyanın kendi sürümüne uyup uymadığına bakar; uymuyorsa (3c öncesi şema ya da eksik tetikleyici) veriye dokunmadan durur. (Bağlantı dosyayı WAL kipine geçirir; `kur` ile kurulmuş bir veritabanı zaten bu kiptedir.)
 
 ```powershell
 # 1) Veritabanını açık tutan bir program olmadığından emin olun, sonra yedek alın (dosya adını not edin)
@@ -514,6 +585,39 @@ python yedek_geri_yukle.py <1. adımdaki dosya>.ptyedek --kontrol
 python yedek_al.py
 python yedek_geri_yukle.py <yeni dosya>.ptyedek --kontrol
 ```
+
+#### Sürüm 3 (fiyat yükleyici) için adımlar
+
+Sürüm 3, `fiyatlar` tablosuna `binance` kaynağını ekler (tablo aynı verilerle yeniden kurulur) ve `piyasa_kodlari` tablosunu getirir. Komutlar aynı PowerShell penceresinde sırayla çalıştırılır; `$k`, `$y1` ve `$y2` o pencerede kalır. OneDrive yoksa ilk satırdaki klasör yerine `$k = "yedekler"` yazılır.
+
+```powershell
+.venv\Scripts\Activate.ps1
+python yedek_al.py
+$k = "$env:OneDrive\PiyasaTarayiciYedek"
+$y1 = (Get-ChildItem "$k\portfoy_*.ptyedek" | Sort-Object Name)[-1].FullName
+python portfoy_durum.py > $env:TEMP\durum_once.txt
+git switch main
+git pull
+python islem_ekle.py kur
+python portfoy_durum.py > $env:TEMP\durum_sonra.txt
+fc.exe /U $env:TEMP\durum_once.txt $env:TEMP\durum_sonra.txt
+Remove-Item $env:TEMP\durum_once.txt, $env:TEMP\durum_sonra.txt
+python yedek_geri_yukle.py $y1 --kontrol
+python yedek_al.py
+$y2 = (Get-ChildItem "$k\portfoy_*.ptyedek" | Sort-Object Name)[-1].FullName
+python yedek_geri_yukle.py $y2 --kontrol
+python islem_ekle.py piyasa-kodu
+```
+
+Beklenenler:
+
+- `kur`: "Göç uygulandı: sürüm 2 -> 3." Göç 2 henüz uygulanmadıysa "Göç uygulandı: sürüm 1 -> 3."
+- `fc.exe`: "FC: fark bulunamadı" (İngilizce Windows'ta "FC: no differences encountered").
+- `$y1 --kontrol`: "Şema: FARKLI"; `sema_surumu` yedek 2, canlı 3 satır, FARKLI; `piyasa_kodlari` yedek 0, canlı 0 satır, aynı; diğer bütün tablolar aynı.
+- `$y2 --kontrol`: "Yedek canlı veritabanıyla aynı."
+- `piyasa-kodu`: miktarı sıfırdan büyük olan her fon için (Parça 2'den sonra kripto için de) bir kez çalıştırılır (bkz. "Fiyat yükleme").
+
+Geri dönmek gerekirse `python yedek_geri_yukle.py $y1` (onaylı) çalıştırılır. Geri yüklenen sürüm 2 dosyası yeni kodla yine `kur` ister; sürüm 3 yedeği eski kodla açılmaz.
 
 `kur` "3c öncesi" ya da "şema eksik" hatası verirse veriye dokunulmamıştır; dosyayı olduğu gibi bırakıp nedenine bakın. Geri dönmek gerekirse 1. adımdaki yedek `python yedek_geri_yukle.py <dosya>.ptyedek` ile (onaylı) geri yüklenir; geri yüklenen sürüm 1 dosyası yeni kodla yine `kur` ister. Yeni sürümle alınan yedek eski kodla açılmaz ("koddan yeni").
 
@@ -561,6 +665,10 @@ Hypothesis ile özellik tabanlı testler şunları kapsar:
 - şifreleme gidiş-dönüşü ve tek bayt değişiminin reddi
 - ASCII dışı rakam (Unicode `Nd`, örneğin `٣`, `１２`) içeren tutar ve tarihin reddi
 - INSERT OR REPLACE ile üzerine yazmanın, REPLACE'e kapalı her tabloda rastgele satır ve değerlerle, yabancı anahtar denetimi açık ve kapalıyken reddedilmesi; silme ya da değiştirme yasağı olan tablo listesinin sabit listeyle aynı olması
+- TEFAS fiyat metninin gidiş-dönüşü ve bozuk biçimlerin (nokta, binlik ayırıcı, boşluk, işaret, ASCII dışı rakam, 9. ondalık) reddi; rastgele TEFAS dosyasının (BOM'lu/BOM'suz, CRLF/LF) gidiş-dönüşü ve tek bozuk alanın bütün dosyayı reddetmesi
+- fiyat yüklemenin tekrar edilince hiçbir şeyi değiştirmemesi; çakışmada dökümün hiç değişmemesi
+
+**Ağ engeli:** `tests/conftest.py` oturum boyunca `ag_engeli.ag_engelle()`'yi açar. Yerel döngü dışındaki her bağlantı denemesi engellenir ve sayılır; bir testte sayaç artarsa, hata kodda yakalanıp yutulmuş olsa bile test düşer (engelin kendi testleri hariç). `veritabani_dogrulama.py` de aynı engelle çalışır ve sonda sayacın 0 olduğunu denetler. Engel çıkışta, istisna olsa bile, özgün `socket` fonksiyonlarını geri koyar (`tests/test_ag_engeli.py`); `calistir.py` her adımı ayrı süreçte çalıştırdığı için indirme adımları etkilenmez.
 
 **Hypothesis profilleri:**
 

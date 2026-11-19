@@ -16,6 +16,7 @@ Kullanım örnekleri:
   python islem_ekle.py strateji-ekle
   python islem_ekle.py strateji-liste
   python islem_ekle.py strateji-sil 2027-06-01
+  python islem_ekle.py piyasa-kodu
 Tüm komutlar: python islem_ekle.py -h
 """
 
@@ -568,6 +569,28 @@ def k_strateji_sil(b, s):
         print("Silinmedi.")
 
 
+def k_piyasa_kodu(b, s):
+    satirlar = b.execute(
+        "SELECT v.kod, v.ad, v.tur, p.kod AS piyasa FROM varliklar v LEFT JOIN piyasa_kodlari p ON p.varlik_id = v.id "
+        "WHERE v.tur IN ('fon', 'kripto') ORDER BY v.kod"
+    ).fetchall()
+    kod = sec("Varlık:", [(r["kod"], f"{r['kod']} - {r['ad']} ({r['tur']}, piyasa kodu: {r['piyasa'] or 'yok'})")
+                          for r in satirlar])
+    varlik = next(r for r in satirlar if r["kod"] == kod)
+    kaynak = pk.TURUN_KAYNAGI[varlik["tur"]]
+    ad = pk.PIYASA_KODU_ADLARI[kaynak]
+
+    def coz(metin):
+        return None if metin == "-" else pk.piyasa_kodu_dogrula(kaynak, metin)
+
+    yeni = sor(f"{ad} ('-' kaldırır)", coz, varsayilan=varlik["piyasa"] or kod.upper())
+    if yeni == varlik["piyasa"]:
+        print("Değişiklik yok.")
+        return
+    tanim_tamamla([f"Varlık: {kod}", f"{ad}: {varlik['piyasa'] or 'yok'} -> {yeni or 'kaldırılacak'}"],
+                  lambda kuru: pk.piyasa_kodu_belirle(b, kod, yeni, kuru=kuru))
+
+
 KOMUTLAR = {
     "kurum-ekle": (k_kurum_ekle, "Kurum ekler"),
     "varlik-ekle": (k_varlik_ekle, "Varlık ekler (örnek: kripto coin)"),
@@ -591,6 +614,7 @@ KOMUTLAR = {
     "strateji-ekle": (k_strateji_ekle, "Yeni strateji ve hedef ağırlıklarını ekler"),
     "strateji-liste": (k_strateji_liste, "Stratejileri ve hedeflerini listeler"),
     "strateji-sil": (k_strateji_sil, "Başlangıcı gelecekte olan stratejiyi siler"),
+    "piyasa-kodu": (k_piyasa_kodu, "Fon ya da kripto varlığının TEFAS/Binance kodunu girer, değiştirir, kaldırır"),
 }
 
 
