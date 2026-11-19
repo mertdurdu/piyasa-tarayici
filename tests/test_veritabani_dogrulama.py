@@ -12,7 +12,7 @@ import sys
 import conftest
 
 # Kontrollerin sessizce azalmasını yakalar; yeni kontrol eklenince güncellenir
-BEKLENEN_EN_AZ_KONTROL = 374
+BEKLENEN_EN_AZ_KONTROL = 465
 
 
 def test_veritabani_dogrulama_gecer():

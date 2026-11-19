@@ -90,11 +90,26 @@ def test_noktali_her_metin_reddedilir(tam, kesir, nokta):
         vt.tutar_coz(f"{tam}{nokta}{kesir}")
 
 
-@pytest.mark.xfail(strict=True, reason="ASCII dışı rakamlar bugün kabul ediliyor; Parça 2'de düzeltilecek")
 @pytest.mark.parametrize("metin", ["٣", "１２,５", "१२"])
 def test_ascii_disi_rakam_reddedilir(metin):
     with pytest.raises(vt.GirdiHatasi):
         vt.tutar_coz(metin)
+
+
+ascii_disi_rakam = st.characters(categories=["Nd"], exclude_characters="0123456789")
+
+
+@given(st.integers(0, 10**6), st.text(ascii_disi_rakam, min_size=1, max_size=4), st.booleans())
+def test_ascii_disi_rakam_iceren_her_metin_reddedilir(sayi, yabanci, basa):
+    """b5'in eki: herhangi bir Unicode ondalık rakamı (Nd, ASCII dışı) içeren metin sayı ya da tarih olarak
+    kabul edilmez."""
+    metin = f"{yabanci}{sayi}" if basa else f"{sayi},{yabanci}"
+    with pytest.raises(vt.GirdiHatasi):
+        vt.tutar_coz(metin)
+    with pytest.raises(vt.GirdiHatasi):
+        vt.miktar_coz(metin)
+    with pytest.raises(vt.GirdiHatasi):
+        vt.tarih_coz(f"{yabanci[:1] * 4}-11-01")
 
 
 @given(st.integers(-(10**20), 10**20), st.integers(-(10**20), 10**20))

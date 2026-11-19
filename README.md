@@ -389,7 +389,8 @@ Komutlar eksik bilgileri sırayla sorar ve her girdiyi hemen doğrular. Kayıt �
 - **Kurulumda eklenenler:** Üç kova, P10'un dört ayağı, beş genel varlık (gram altın, gram gümüş, TMG, DZE, TL) ve tek strateji: P10, başlangıç 2026-01-01. P10'un ağırlıkları kurulum anında `config.py`'deki P10 tanımından baz puana çevrilerek alınır; tam baz puana denk gelmeyen ağırlık kurulumu durdurur. Kurumlar, hesaplar, kripto varlıkları ve hedef tutarlar kullanıcı tarafından girilir.
 - **İşlemler:** Her işlem bir başlık ve hesap başına bir bacaktan oluşur; örneğin alışta TL hesabından çıkış ve varlık hesabına giriş. Türler: ACILIS, YATIRMA, CEKME, ALIS, SATIS, AKTARIM, KAR_PAYI, MASRAF, IPTAL. Alış ve satış aynı kurumdaki TL hesabıyla yapılır. Aktarımda miktarlar eşit olmalıdır; ücret varsa ayrı bir MASRAF kaydıyla girilir.
 - **Karar kaynağı:** Yıllık dengeleme, düzenli birikim ya da kendi kararım. ACILIS, KAR_PAYI, MASRAF ve IPTAL kayıtlarında boş kalabilir.
-- **Değişmezlik:** İşlemler silinmez ve değiştirilmez; veritabanı tetikleyicileri bunu engeller. Yanlış kayıt `iptal` ile, bacaklarının tersini içeren ve asıl işlemin tarihini taşıyan bir kayıtla düzeltilir. İptal edilen işlem ve onun iptal kaydı hesaplarda birlikte dışarıda kalır.
+- **Değişmezlik:** İşlemler silinmez ve değiştirilmez; veritabanı tetikleyicileri bunu engeller. Yanlış kayıt `iptal` ile, bacaklarının tersini içeren ve asıl işlemin tarihini taşıyan bir kayıtla düzeltilir. İptal edilen işlem ve onun iptal kaydı hesaplarda birlikte dışarıda kalır. İşlem bacağı olan bir hesabın varlığı ve kurumu da değiştirilemez; aksi halde geçmiş miktarlar başka bir varlığa ait görünürdü (değer aynı kalıyorsa UPDATE serbesttir, kova ve açıklama değişebilir).
+- **INSERT OR REPLACE kapalı:** `INSERT OR REPLACE` (ve `REPLACE INTO`) çakışan satırı silip yeniden yazar. Bu sırada silme ve değiştirme tetikleyicileri çalışmaz, aynı id yeniden yazıldığı için yabancı anahtar denetimi de durdurmaz. DB Browser for SQLite ve `sqlite3` komut satırında yabancı anahtar denetimi varsayılan olarak kapalı olduğu için bu yolla bir işlem ya da hesap fark edilmeden değiştirilebilirdi. Şema sürümü 2'den itibaren silme ya da değiştirme yasağı olan tablolarda (işlemler, işlem bacakları, varlıklar, ayaklar, hesaplar, stratejiler, strateji hedefleri) var olan satırla çakışan ekleme tetikleyiciyle reddedilir. Uygulama REPLACE kullanmaz; normal eklemeler aynen çalışır, aynı kodla ikinci kayıt yine "bu kod zaten kayıtlı" hatası verir.
 - **Bakiye:** Hiçbir hesabın gün sonu bakiyesi hiçbir tarihte eksiye düşemez. Geçmiş tarihli bir kayıt girildiğinde sonraki günler de kontrol edilir. Gelecek tarihli işlem ve fiyat girilemez.
 - **Vadeler:** Katılma hesabı için başlangıç, bitiş, anapara ve ilan edilen yıllık brüt oran tutulur. Vade sonunda yatan kâr payı, KAR_PAYI işlemine bağlanır ve vade "doldu" olur.
 - **Fiyatlar:** Kaynağı ve tarihiyle ayrı bir tabloda tutulur. Değerlemede, değerleme tarihindeki ya da ondan önceki en yeni fiyat kullanılır. Aynı günde birden fazla kaynak varsa öncelik elle > TEFAS dosyası > EVDS sırasıyladır. Şu an yalnızca elle giriş vardır. Altın ve gümüş, bankanın kullanıcıdan alış fiyatıyla (kullanıcının satış fiyatı) değerlenir. Kripto fiyatı TL olarak girilir.
@@ -429,10 +430,12 @@ Değer, `miktar × fiyat` çarpımı Python tam sayılarıyla hesaplanıp kuruş
 - yeni para dağılımı: elle hesaplanmış örnekler ve sabit tohumlu 3000 rastgele durumda toplamın yeni paraya eşitliği, kuruş kuruş dağıtan bağımsız yöntemle en çok 1 kuruş fark
 - komut satırı: `--yeni-para`, geçmiş tarihli `strateji-ekle`'nin ayrı onayı, `strateji-liste`, `strateji-sil`
 - iptal, kâr payı ile vade bağlantısı, aktarımla maliyet taşıma
+- şema göçü 2: sürüm 1 veritabanının `kur` ile sürüm 2'ye geçmesi, göçten sonra bütün veri tablolarının ve durum raporunun birebir aynı kalması, şemaya yalnızca yeni tetikleyicilerin eklenmesi; son ifadesi hatalı bir göçün tamamen geri alınması; `kur`'un ikinci kez çalışınca hiçbir şeyi değiştirmemesi; sürüm 1 yedeğinin yeni kodla geri yüklenip `kur` ile güncellenmesi ve `--kontrol`'de yalnızca şema ile `sema_surumu` farkı göstermesi; 3c öncesi ya da tetikleyicisi eksik dosyada `kur`'un veriye dokunmadan durması
+- INSERT OR REPLACE ile üzerine yazmanın yabancı anahtar denetimi açıkken ve kapalıyken reddedilmesi (işlemler, bacaklar, varlıklar, ayaklar, hesaplar, strateji hedefleri); işlemi olan hesabın varlık ve kurumunun değiştirilememesi, işlemsiz hesapta ise değiştirilebilmesi; silme ya da değiştirme yasağı olan her tablonun REPLACE'e kapalı olması (kalıcı kural); ASCII dışı rakamların (`٣`, `１２`) reddedilmesi
 - geleceğe bakma
 - şifreli yedek: yedek alıp geri yükleyince verinin birebir aynı çıkması; yanlış parolanın, başlıkta ya da şifreli içerikte tek baytı değişmiş dosyanın ve kesik dosyanın reddedilmesi (hiçbir durumda hedefte dosya oluşmaması); aynı veriyle alınan iki yedeğin tuz, nonce ve şifreli içeriğinin farklı olması; dosyada düz metin tablo adı ve SQLite başlığı bulunmaması; onay verilmezse canlı veritabanının değişmemesi; başka bir bağlantı açıkken, onay beklenirken canlı veritabanı değiştiğinde, hedefin yanında eski `-wal` dosyası varken ve OneDrive içine geri yüklemenin reddedilmesi; gerçek terminal yokken parolanın sorulmaması; WAL kipinde, açık bir işlem varken alınan yedeğin tutarlı olması; komut satırında traceback ve parola görünmemesi
 
-Yedek testlerinin parolası her çalıştırmada `secrets` ile rastgele üretilir ve yalnızca bellekte durur. Testler gerçek yedek klasörlerine yazmaz; sonda gerçek veritabanının ve yedek klasörlerinin değişmediği de kontrol edilir.
+`tests/test_ozellik_replace.py` aynı REPLACE kuralını Hypothesis ile rastgele satırlar ve değerlerle dener. Yedek testlerinin parolası her çalıştırmada `secrets` ile rastgele üretilir ve yalnızca bellekte durur. Testler gerçek yedek klasörlerine yazmaz; sonda gerçek veritabanının ve yedek klasörlerinin değişmediği de kontrol edilir.
 
 ### Sınırlar
 
@@ -442,6 +445,9 @@ Yedek testlerinin parolası her çalıştırmada `secrets` ile rastgele üretili
 - **Strateji silme kuralı bilgisayarın saatine bağlıdır.** "Başlamış" kararı yerel tarihe göre verilir; saat yanlışsa sonuç da yanlış olur.
 - **Hedefte olmayan ayak satılmadıkça hedef yüzdelerine tam ulaşılamaz.** Yeni para dağılımı satış önermez; böyle bir ayak elde durdukça hedefli ayaklar ancak kendi aralarında dengelenir.
 - **3c öncesi veritabanı ve yedek açılmaz.** Strateji tabloları olmayan sürüm-1 veritabanına bağlanılmaz, böyle bir yedek geri yüklenmez.
+- **Şemanın tamlığı tetikleyici adlarıyla denetlenir.** Sürümün gerektirdiği tetikleyicilerden biri yoksa (veritabanı elle değiştirilmişse) veritabanı açılmaz, yedeği geri yüklenmez, `kur` göç uygulamaz; mesajda eksik tetikleyicinin adı yazar. Tetikleyicinin içeriği karşılaştırılmaz.
+- **Elle `id = -1` yazılmamalı.** SQLite, id verilmeden yapılan eklemede tetikleyicideki `NEW.id` değerini -1 yapar. Bir tabloya elle id'si -1 olan satır eklenirse o tabloya normal ekleme "üzerine yazılamaz" diye reddedilir. Uygulama hiçbir zaman eksi id yazmaz.
+- **Yabancı anahtar denetimi kapalı bir araçla silme hâlâ mümkündür.** Varlık, ayak ve hesap satırları için silme tetikleyicisi yoktur. Uygulama dışındaki bir araçta yabancı anahtar denetimi kapalıyken başvurulan bir satır silinirse yetim kayıt kalır; bu durumda `yedek_al.py` `foreign_key_check`'te durur. Aynı araçta işlemli bir hesap silinip aynı id ile başka bir varlıkla yeniden eklenirse (ya da hesabın id'si UPDATE ile değiştirilirse) yetim kayıt kalmaz ve bu denetim de yakalamaz; işlemli hesabın varlık kuralı yalnızca tek adımlı UPDATE ve REPLACE'e karşı korur. Veritabanını uygulama dışındaki araçlarla değiştirmeyin.
 - **Canlı veritabanı şifresizdir.** Bilgisayardaki dosyayı disk şifrelemesi (Windows "Cihaz şifrelemesi" ya da BitLocker) korur. Yedekler ayrıca şifrelenir.
 - **Parola unutulursa yedek açılamaz.** Kurtarma yolu yoktur. Parola bir parola yöneticisinde saklanmalıdır.
 - **Eski yedekler otomatik silinmez.** Yedekler küçük dosyalardır, gerekirse elle silinir.
@@ -481,6 +487,35 @@ Takılı olmayan bir USB klasörü atlanır ve sonunda hata olarak bildirilir. O
 - Seçeneksiz: Mevcut veritabanı önce aynı klasöre `portfoy.db.<zaman>.eski` adıyla yedeklenir. Ardından yedeğin ve mevcut veritabanının tablo satır sayıları gösterilir ve onay sorulur. Varsayılan cevap "hayır"dır. Hayır denirse canlı veritabanı değişmez, `.eski` kopyası silinir. Evet denirse önce, onay beklenirken canlı veritabanına yeni kayıt girilip girilmediğine bakılır. Girildiyse o kayıt `.eski` kopyasında olmadığı için geri yükleme yapılmaz. Ardından veritabanının başka bir programda açık olmadığı kontrol edilir. Yedek önce geçici bir dosyaya yazılıp kontrol edilir, sonra tek adımda canlı dosyanın yerine konur.
 - `--kontrol`: Veriyi değiştirmeden ve dosya oluşturmadan yedeği canlı veritabanıyla tablo tablo karşılaştırır. Ayda bir çalıştırılması önerilir. (SQLite bağlantıyı kapatırken WAL'daki kayıtları ana dosyaya aktarabilir. İçerik aynı kalır, dosyanın değişme zamanı değişebilir.)
 - Hedef ya da canlı veritabanı OneDrive içindeyse geri yükleme reddedilir.
+- Koddan eski şema sürümündeki bir yedek de geri yüklenir; geri yüklenen dosya kullanılmadan önce `python islem_ekle.py kur` ile güncellenmelidir. Geri yükleme bunu bir bilgi satırıyla hatırlatır. Göçten önce alınmış bir yedekle `--kontrol` çalıştırılırsa şema ve `sema_surumu` tablosunun "FARKLI", diğer tabloların "aynı" çıkması beklenir.
+
+### Şema güncellemesi
+
+Kodda şema sürümü yükseldiğinde (ör. sürüm 1'den 2'ye) var olan veritabanı açılmaz, önce `kur` ister. Göç verilere dokunmaz, yalnızca şemaya ekleme yapar. Her göç tek bir veritabanı işleminde uygulanır; hata olursa o göç tamamen geri alınır. `kur` önce dosyanın kendi sürümüne uyup uymadığına bakar; uymuyorsa (3c öncesi şema ya da eksik tetikleyici) veriye dokunmadan durur. (Bağlantı dosyayı WAL kipine geçirir; `kur` ile kurulmuş bir veritabanı zaten bu kiptedir.)
+
+```powershell
+# 1) Veritabanını açık tutan bir program olmadığından emin olun, sonra yedek alın (dosya adını not edin)
+python yedek_al.py
+# 2) İsteğe bağlı: raporu karşılaştırma için kaydedin. Yeni kod eski sürümü açmadığı için bu adım
+#    yalnızca kod güncellenmeden önce, eski kodla yapılabilir; yapılmadıysa atlanır.
+python portfoy_durum.py > $env:TEMP\durum_once.txt
+# 3) Kodu güncelleyin (yeni şema sürümünü getiren commit; örneğin git pull), sonra göç.
+#    Beklenen: "Göç uygulandı: sürüm 1 -> 2."
+python islem_ekle.py kur
+# 4) Rapor normal açılmalı; 2. adım yapıldıysa fark olmamalı ("FC: fark bulunamadı" ya da İngilizce Windows'ta "FC: no differences encountered"). PowerShell 5.1'de `>`
+#    UTF-16 yazdığı için /U kullanılır. İki dosya kişisel tutar içerir, sonra silin.
+python portfoy_durum.py > $env:TEMP\durum_sonra.txt
+fc.exe /U $env:TEMP\durum_once.txt $env:TEMP\durum_sonra.txt
+Remove-Item $env:TEMP\durum_once.txt, $env:TEMP\durum_sonra.txt
+# 5) Göç öncesi yedekle karşılaştırma. Beklenen: "Şema: FARKLI", sema_surumu "yedek 1, canlı 2 satır, FARKLI",
+#    diğer bütün tablolar "aynı"
+python yedek_geri_yukle.py <1. adımdaki dosya>.ptyedek --kontrol
+# 6) Yeni sürümle yedek alın ve kontrol edin. Beklenen: "Yedek canlı veritabanıyla aynı."
+python yedek_al.py
+python yedek_geri_yukle.py <yeni dosya>.ptyedek --kontrol
+```
+
+`kur` "3c öncesi" ya da "şema eksik" hatası verirse veriye dokunulmamıştır; dosyayı olduğu gibi bırakıp nedenine bakın. Geri dönmek gerekirse 1. adımdaki yedek `python yedek_geri_yukle.py <dosya>.ptyedek` ile (onaylı) geri yüklenir; geri yüklenen sürüm 1 dosyası yeni kodla yine `kur` ister. Yeni sürümle alınan yedek eski kodla açılmaz ("koddan yeni").
 
 **Son yedek uyarısı:** `portfoy_durum.py` raporun sonunda son yedeğin tarihini yazar. Hiç yedek yoksa ya da son yedek `YEDEK_UYARI_GUN` (7) günden eskiyse uyarır. Bu satır değerleme tarihine değil bugüne bakar. Yalnızca dosya adlarını okur, parola istemez. Canlı veritabanı OneDrive içindeyse ayrıca uyarı verir.
 
@@ -524,8 +559,8 @@ Hypothesis ile özellik tabanlı testler şunları kapsar:
 - `agirlik_bp`
 - FIFO maliyetin bağımsız bir uygulamayla karşılaştırılması
 - şifreleme gidiş-dönüşü ve tek bayt değişiminin reddi
-
-ASCII dışı rakamların (örneğin `٣`) bugün tutar olarak kabul edilmesi bilinen bir eksiktir. Bunu belgeleyen test `xfail` olarak işaretlidir.
+- ASCII dışı rakam (Unicode `Nd`, örneğin `٣`, `１２`) içeren tutar ve tarihin reddi
+- INSERT OR REPLACE ile üzerine yazmanın, REPLACE'e kapalı her tabloda rastgele satır ve değerlerle, yabancı anahtar denetimi açık ve kapalıyken reddedilmesi; silme ya da değiştirme yasağı olan tablo listesinin sabit listeyle aynı olması
 
 **Hypothesis profilleri:**
 
