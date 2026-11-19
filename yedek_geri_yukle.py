@@ -30,6 +30,7 @@ import sys
 from contextlib import suppress
 from datetime import datetime
 
+import veritabani as vt
 import yedek_ortak as yo
 from config import VERITABANI_YOLU
 
@@ -208,6 +209,18 @@ def _yedek_bilgisi(ust):
     return f"Yedek: {ust['olusturma_zamani']} (UTC), şema sürümü {ust['sema_surumu']}, {toplam} satır."
 
 
+def eski_surum_notu(ust, yol):
+    """Geri yüklenen yedek koddan eski şema sürümündeyse kullanıcıya kur adımını hatırlatan satır; değilse None.
+
+    Davranışı değiştirmez: eski sürümlü dosyayı baglan() zaten açmaz, 'kur' ile güncellenir.
+    """
+    if ust["sema_surumu"] >= vt.SEMA_SURUMU:
+        return None
+    ek = "" if os.path.abspath(yol) == os.path.abspath(VERITABANI_YOLU) else f' --veritabani "{yol}"'
+    return (f"Bilgi: bu yedeğin şema sürümü {ust['sema_surumu']}, kodun beklediği {vt.SEMA_SURUMU}. "
+            f"Kullanmadan önce yedek alıp 'python islem_ekle.py{ek} kur' çalıştırın.")
+
+
 def _onay_ekrani(canli):
     """canliya_yukle'ye verilen onay fonksiyonunu üretir: özeti yazar, onay sorar."""
     def onay(ust, mevcut_sayilar, eski):
@@ -260,6 +273,9 @@ def main(argv=None):
             ust = hedefe_yukle(secenekler.dosya, parola, secenekler.hedef)
             print(_yedek_bilgisi(ust))
             print(f"Yedek {secenekler.hedef} dosyasına yazıldı. Canlı veritabanına dokunulmadı.")
+            notu = eski_surum_notu(ust, secenekler.hedef)
+            if notu:
+                print(notu)
         else:
             sonuc = canliya_yukle(secenekler.dosya, parola, secenekler.veritabani,
                                   _onay_ekrani(secenekler.veritabani))
@@ -269,6 +285,9 @@ def main(argv=None):
                 print(f"Geri yüklendi: {secenekler.veritabani}")
                 if sonuc["eski"]:
                     print(f"Önceki veritabanı: {sonuc['eski']} (git dışında; gerekmiyorsa silebilirsiniz).")
+                notu = eski_surum_notu(sonuc["ust"], secenekler.veritabani)
+                if notu:
+                    print(notu)
         del parola
     except (KeyboardInterrupt, EOFError):
         print("\nİptal edildi.")

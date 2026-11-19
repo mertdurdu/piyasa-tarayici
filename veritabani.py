@@ -262,11 +262,64 @@ BASLANGIC_VARLIKLARI = [
     ("TL", "Türk lirası", "tl", "TL", "tl_mevduat"),
 ]
 
+# ---------------------------------------------------------------------------
+# Şema (sürüm 2)
+# ---------------------------------------------------------------------------
+# INSERT OR REPLACE (ve REPLACE INTO) çakışan satırı silip yeniden yazar. Bu sırada DELETE ve
+# UPDATE tetikleyicileri çalışmaz; aynı id yeniden yazıldığı için yabancı anahtar denetimi de
+# durdurmaz. UPDATE ya da DELETE yasağı olan tablolarda var olan satırla çakışan eklemeyi BEFORE
+# INSERT tetikleyicisi baştan reddeder. Bilinen sınır: id verilmeyen eklemede SQLite NEW.id'yi -1
+# yapar; elle id = -1 olan satır eklenirse o tabloya id'siz ekleme reddedilir (uygulama eksi id yazmaz).
+SEMA_2 = [
+    """CREATE TRIGGER islem_uzerine_yazilamaz BEFORE INSERT ON islemler
+       WHEN EXISTS (SELECT 1 FROM islemler WHERE id = NEW.id
+                    OR (NEW.iptal_edilen_islem_id IS NOT NULL
+                        AND iptal_edilen_islem_id = NEW.iptal_edilen_islem_id))
+       BEGIN SELECT RAISE(ABORT, 'var olan işlem üzerine yazılamaz; IPTAL kullanın'); END""",
+    """CREATE TRIGGER bacak_uzerine_yazilamaz BEFORE INSERT ON islem_bacaklari
+       WHEN EXISTS (SELECT 1 FROM islem_bacaklari WHERE id = NEW.id
+                    OR (islem_id = NEW.islem_id AND hesap_id = NEW.hesap_id))
+       BEGIN SELECT RAISE(ABORT, 'var olan işlem bacağı üzerine yazılamaz; IPTAL kullanın'); END""",
+    # Yalnızca id: aynı kodla yeni id izinli bir silmeye denktir ve normal eklemede "UNIQUE" mesajı korunur
+    """CREATE TRIGGER varlik_uzerine_yazilamaz BEFORE INSERT ON varliklar
+       WHEN EXISTS (SELECT 1 FROM varliklar WHERE id = NEW.id)
+       BEGIN SELECT RAISE(ABORT, 'var olan varlık üzerine yazılamaz'); END""",
+    """CREATE TRIGGER ayak_uzerine_yazilamaz BEFORE INSERT ON ayaklar
+       WHEN EXISTS (SELECT 1 FROM ayaklar WHERE id = NEW.id)
+       BEGIN SELECT RAISE(ABORT, 'var olan ayak üzerine yazılamaz'); END""",
+    # Aşağıdaki UPDATE yasağı REPLACE ile (aynı id, başka varlık) atlatılamasın
+    """CREATE TRIGGER hesap_uzerine_yazilamaz BEFORE INSERT ON hesaplar
+       WHEN EXISTS (SELECT 1 FROM hesaplar WHERE id = NEW.id)
+       BEGIN SELECT RAISE(ABORT, 'var olan hesap üzerine yazılamaz'); END""",
+    # İşlemi olan hesabın varlığı ya da kurumu değişirse geçmiş miktarlar başka varlığa ait görünür
+    # (FIFO ve değerleme bozulur). Değer aynı kalıyorsa UPDATE serbesttir.
+    """CREATE TRIGGER islemli_hesabin_varligi_degismez BEFORE UPDATE OF varlik_id, kurum_id ON hesaplar
+       WHEN (NEW.varlik_id IS NOT OLD.varlik_id OR NEW.kurum_id IS NOT OLD.kurum_id)
+        AND EXISTS (SELECT 1 FROM islem_bacaklari WHERE hesap_id = OLD.id)
+       BEGIN SELECT RAISE(ABORT, 'işlemi olan hesabın varlığı ve kurumu değiştirilemez'); END""",
+]
+
 # (sürüm, açıklama, ifadeler)
 GOCLER = [
     (1, "İlk şema", SEMA_1),
+    (2, "INSERT OR REPLACE ile üzerine yazma kapatıldı; işlemi olan hesabın varlığı ve kurumu sabit", SEMA_2),
 ]
 SEMA_SURUMU = GOCLER[-1][0]
+
+_TETIKLEYICI_DESENI = re.compile(r"^\s*CREATE\s+TRIGGER\s+([A-Za-z_][A-Za-z0-9_]*)\s")
+
+
+def beklenen_tetikleyiciler(surum):
+    """Verilen şema sürümünde bulunması gereken tetikleyici adları (göç metinlerinden çıkarılır)."""
+    adlar = []
+    for goc_surum, _, ifadeler in GOCLER:
+        if goc_surum > surum:
+            continue
+        for ifade in ifadeler:
+            eslesme = _TETIKLEYICI_DESENI.match(ifade)
+            if eslesme:
+                adlar.append(eslesme.group(1))
+    return adlar
 
 
 # ---------------------------------------------------------------------------
@@ -319,23 +372,42 @@ def baglan(yol):
         raise VeritabaniHatasi(
             f"Veritabanının şema sürümü ({surum}) koddan ({SEMA_SURUMU}) yeni. Kod güncellenmeden yazılmaz."
         )
+    # Önce kendi sürümüne göre uyumluluk: 3c öncesi ya da eksik şemada "kur çalıştırın" yanıltıcı olurdu.
+    # Sürüm 0 (boş dosya) kur ile kurulabilir; ona aşağıdaki "kur" mesajı verilir.
+    sorun = sema_sorunu(baglanti, surum) if surum > 0 else None
+    if sorun:
+        baglanti.close()
+        raise VeritabaniHatasi(f"{yol}: {sorun}. Bu kodla açılamaz.")
     if surum < SEMA_SURUMU:
         baglanti.close()
         raise VeritabaniHatasi(
             f"Veritabanı şema sürümü {surum}, beklenen {SEMA_SURUMU}. Önce yedek alın, sonra 'islem_ekle.py kur'."
         )
-    if not sema_uyumlu_mu(baglanti):
-        baglanti.close()
-        raise VeritabaniHatasi(
-            f"{yol} 3c öncesi şemayla kurulmuş (strateji tabloları yok); bu kodla açılamaz."
-        )
     return baglanti
 
 
-def sema_uyumlu_mu(baglanti):
-    """Veritabanında GEREKLI_TABLOLAR'ın hepsi var mı (3c öncesi sürüm-1 şemasına karşı koruma)."""
-    adlar = {r[0] for r in baglanti.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    return all(tablo in adlar for tablo in GEREKLI_TABLOLAR)
+def sema_sorunu(baglanti, surum=None):
+    """Şema, sürümünün gerektirdiği tablo ve tetikleyicilere sahip değilse nedenini döndürür; uyumluysa None.
+
+    Tablo eksikse 3c öncesi şemadır. Tetikleyici eksikse veritabanı elle değiştirilmiş olabilir.
+    surum verilmezse veritabanından okunur. Tetikleyici adları kişisel veri değildir.
+    """
+    if surum is None:
+        surum = surum_oku(baglanti)
+    adlar = {(r[0], r[1]) for r in baglanti.execute(
+        "SELECT type, name FROM sqlite_master WHERE type IN ('table', 'trigger')")}
+    if any(("table", tablo) not in adlar for tablo in GEREKLI_TABLOLAR):
+        return "3c öncesi şemayla kurulmuş (strateji tabloları yok)"
+    eksik = [ad for ad in beklenen_tetikleyiciler(surum) if ("trigger", ad) not in adlar]
+    if eksik:
+        return (f"şema eksik: {', '.join(eksik)} tetikleyicisi yok; veritabanı elle değiştirilmiş olabilir, "
+                "sağlam bir yedekten geri yükleyin")
+    return None
+
+
+def sema_uyumlu_mu(baglanti, surum=None):
+    """Veritabanında GEREKLI_TABLOLAR ve sürümün tetikleyicilerinin hepsi var mı (bkz. sema_sorunu)."""
+    return sema_sorunu(baglanti, surum) is None
 
 
 @contextmanager
@@ -415,11 +487,17 @@ def _goc_uygula(baglanti, surum, aciklama, ifadeler):
         )
 
 
-def kur(yol):
+def kur(yol, hedef_surum=None):
     """Veritabanını oluşturur ya da bekleyen göçleri uygular.
 
-    Var olan bir veritabanının üzerine yazmaz. Döndürdüğü metin yapılanı anlatır.
+    Var olan bir veritabanının üzerine yazmaz. Var olan dosyanın şeması kendi sürümüne uymuyorsa
+    (3c öncesi ya da eksik tetikleyici) göç uygulamadan durur. Her göç kendi işleminde uygulanır;
+    biri hata verirse o göç tamamen geri alınır. Döndürdüğü metin yapılanı anlatır.
+    hedef_surum yalnızca testlerde verilir (eski sürümlü veritabanı kurmak için).
     """
+    hedef = SEMA_SURUMU if hedef_surum is None else hedef_surum
+    if not 1 <= hedef <= SEMA_SURUMU:
+        raise VeritabaniHatasi(f"Hedef şema sürümü 1 ile {SEMA_SURUMU} arasında olmalı.")
     klasor = os.path.dirname(yol)
     if klasor:
         os.makedirs(klasor, exist_ok=True)
@@ -433,26 +511,35 @@ def kur(yol):
                 raise VeritabaniHatasi(f"{yol} bu projenin veritabanı değil gibi görünüyor; dokunulmadı.")
         if surum > SEMA_SURUMU:
             raise VeritabaniHatasi(f"Veritabanının şema sürümü ({surum}) koddan ({SEMA_SURUMU}) yeni.")
+        if surum > 0:
+            sorun = sema_sorunu(baglanti, surum)
+            if sorun:
+                raise VeritabaniHatasi(f"{yol}: {sorun}. Göç uygulanmadı, veriye dokunulmadı.")
         uygulanan = []
         for goc_surum, aciklama, ifadeler in GOCLER:
-            if goc_surum > surum:
+            if surum < goc_surum <= hedef:
                 _goc_uygula(baglanti, goc_surum, aciklama, ifadeler)
                 uygulanan.append(goc_surum)
+        if uygulanan:
+            sorun = sema_sorunu(baglanti)
+            if sorun:
+                raise VeritabaniHatasi(f"{yol}: göçten sonra {sorun}.")
     finally:
         baglanti.close()
     if not uygulanan:
-        return f"Veritabanı zaten güncel (şema sürümü {SEMA_SURUMU})."
-    if yeni:
-        return f"Veritabanı oluşturuldu: {yol} (şema sürümü {SEMA_SURUMU})."
-    return f"Göç uygulandı: sürüm {uygulanan[0]} -> {uygulanan[-1]}."
+        return f"Veritabanı zaten güncel (şema sürümü {surum})."
+    if yeni or surum == 0:
+        return f"Veritabanı oluşturuldu: {yol} (şema sürümü {uygulanan[-1]})."
+    return f"Göç uygulandı: sürüm {surum} -> {uygulanan[-1]}."
 
 
 # ---------------------------------------------------------------------------
 # Sayı ve tarih dönüşümleri
 # ---------------------------------------------------------------------------
 
-_SAYI_DESENI = re.compile(r"^(\d+)(?:,(\d+))?$")
-_TARIH_DESENI = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+# \d yerine [0-9]: \d Unicode rakamlarını da kabul eder ("٣" -> 3, "１２" -> 12)
+_SAYI_DESENI = re.compile(r"^([0-9]+)(?:,([0-9]+))?$")
+_TARIH_DESENI = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 
 
 def ondalik_coz(metin, ondalik):
