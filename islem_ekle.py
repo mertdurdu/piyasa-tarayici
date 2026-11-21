@@ -117,10 +117,13 @@ def varlik_kod_coz(metin):
     return metin
 
 
-def tarih_sor(mesaj="Tarih (YYYY-AA-GG)", varsayilan_bugun=True, gelecek_olabilir=False):
+def tarih_sor(mesaj="Tarih (YYYY-AA-GG)", varsayilan_bugun=True, gelecek_olabilir=False, ileri_gun=0):
+    """Tarih sorar. gelecek_olabilir=False iken tarih bugünden en fazla ileri_gun gün sonra olabilir."""
     def coz(metin):
         tarih = vt.tarih_coz(metin)
-        if not gelecek_olabilir and tarih > date.today().isoformat():
+        if not gelecek_olabilir and tarih > (date.today() + timedelta(days=ileri_gun)).isoformat():
+            if ileri_gun:
+                raise vt.GirdiHatasi(f"{tarih}: bugünden en fazla {ileri_gun} gün ileri olabilir.")
             raise vt.GirdiHatasi(f"{tarih}: gelecek tarihli kayıt girilemez.")
         return tarih
     return sor(mesaj, coz, varsayilan=date.today().isoformat() if varsayilan_bugun else None)
@@ -354,8 +357,8 @@ def k_kar_payi(b, s):
     vadeler = b.execute(
         "SELECT vd.id, h.kod, vd.baslangic_tarihi, vd.bitis_tarihi, vd.anapara_kurus FROM vadeler vd "
         "JOIN hesaplar h ON h.id = vd.hesap_id WHERE vd.durum = 'acik' AND vd.kar_payi_islem_id IS NULL "
-        "AND vd.hesap_id = ? ORDER BY vd.bitis_tarihi",
-        (hesap["id"],),
+        "AND vd.hesap_id = ? AND vd.baslangic_tarihi <= ? ORDER BY vd.bitis_tarihi",
+        (hesap["id"], tarih),
     ).fetchall()
     vade_id = sec("Bağlanacak vade:", [
         (v["id"], f"{v['id']}: {v['kod']}, {v['baslangic_tarihi']} - {v['bitis_tarihi']}, "
@@ -367,15 +370,17 @@ def k_kar_payi(b, s):
 
 def k_vade_ac(b, s):
     hesap = hesap_sec(b, "Katılma hesabı:", lambda h: h["hesap_tur"] == "katilma")
-    baslangic = tarih_sor("Vade başlangıcı (YYYY-AA-GG)")
+    baslangic = tarih_sor("Vade başlangıcı (YYYY-AA-GG)", ileri_gun=pk.VADE_EN_FAZLA_ILERI_GUN)
     bitis = tarih_sor("Vade sonu (YYYY-AA-GG)", varsayilan_bugun=False, gelecek_olabilir=True)
     anapara = tutar_sor("Anapara")
     oran = sor("İlan edilen yıllık brüt kâr payı oranı, % (örnek: 42,5)", vt.oran_coz, bos_olabilir=True)
-    tanim_tamamla(
-        [f"Vade: {hesap['kod']}, {baslangic} - {bitis}", f"Anapara: {vt.kurus_metin(anapara)} TL, "
-         f"oran: {vt.oran_metin(oran) if oran is not None else '-'}"],
-        lambda kuru: pk.vade_ac(b, hesap["kod"], baslangic, bitis, anapara, oran, kuru=kuru),
-    )
+    ozet = [f"Vade: {hesap['kod']}, {baslangic} - {bitis}", f"Anapara: {vt.kurus_metin(anapara)} TL, "
+            f"oran: {vt.oran_metin(oran) if oran is not None else '-'}"]
+    ileri = (date.fromisoformat(baslangic) - date.today()).days
+    if ileri > 0:
+        ozet.append(f"Not: Başlangıç ileri tarihli ({ileri} gün sonra). Vade bu tarihe kadar durum raporunda "
+                    "görünmez; kâr payı bu tarihten önce bağlanamaz.")
+    tanim_tamamla(ozet, lambda kuru: pk.vade_ac(b, hesap["kod"], baslangic, bitis, anapara, oran, kuru=kuru))
 
 
 def k_vade_kapat(b, s):

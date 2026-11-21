@@ -398,7 +398,7 @@ Komutlar eksik bilgileri sırayla sorar ve her girdiyi hemen doğrular. Kayıt �
 - **INSERT OR REPLACE kapalı:** `INSERT OR REPLACE` (ve `REPLACE INTO`) çakışan satırı silip yeniden yazar. Bu sırada silme ve değiştirme tetikleyicileri çalışmaz, aynı id yeniden yazıldığı için yabancı anahtar denetimi de durdurmaz. DB Browser for SQLite ve `sqlite3` komut satırında yabancı anahtar denetimi varsayılan olarak kapalı olduğu için bu yolla bir işlem ya da hesap fark edilmeden değiştirilebilirdi. Şema sürümü 2'den itibaren silme ya da değiştirme yasağı olan tablolarda (işlemler, işlem bacakları, varlıklar, ayaklar, hesaplar, stratejiler, strateji hedefleri) var olan satırla çakışan ekleme tetikleyiciyle reddedilir. Uygulama REPLACE kullanmaz; normal eklemeler aynen çalışır, aynı kodla ikinci kayıt yine "bu kod zaten kayıtlı" hatası verir.
 - **`piyasa_kodlari` için REPLACE kapatma tetikleyicisi yok (karar, sürüm 3):** Eşleme geçmiş veri değildir, uygulama REPLACE ve UPSERT kullanmaz, değişiklik DELETE + INSERT ile tek işlemde yapılır; tabloda silme ya da değiştirme yasağı da yoktur. `fiyatlar` da aynı nedenle açıktır: satır `fiyat-sil` ile silinebilir, yükleyiciler üzerine yazmaz.
 - **Bakiye:** Hiçbir hesabın gün sonu bakiyesi hiçbir tarihte eksiye düşemez. Geçmiş tarihli bir kayıt girildiğinde sonraki günler de kontrol edilir. Gelecek tarihli işlem ve fiyat girilemez.
-- **Vadeler:** Katılma hesabı için başlangıç, bitiş, anapara ve ilan edilen yıllık brüt oran tutulur. Vade sonunda yatan kâr payı, KAR_PAYI işlemine bağlanır ve vade "doldu" olur.
+- **Vadeler:** Katılma hesabı için başlangıç, bitiş, anapara ve ilan edilen yıllık brüt oran tutulur. Vade sonunda yatan kâr payı, KAR_PAYI işlemine bağlanır ve vade "doldu" olur. Başlangıç bugünden en fazla 7 gün ileri olabilir (vade akşam açılıp ertesi gün başlıyorsa); işlem, fiyat ve hesap açılış tarihleri gelecek tarihli girilemez. İleri tarihli vade başlayana kadar durum raporunda görünmez ve `kar-payi` listesinde çıkmaz.
 - **Fiyatlar:** Kaynağı ve tarihiyle ayrı bir tabloda tutulur. Değerlemede, değerleme tarihindeki ya da ondan önceki en yeni fiyat kullanılır. Aynı günde birden fazla kaynak varsa öncelik elle > TEFAS dosyası > Binance > EVDS sırasıyladır; daha yeni tarihli fiyat her zaman daha eski tarihli fiyatın önüne geçer. Kaynaklar: elle giriş, TEFAS dosyası (`fiyat_yukle.py`, bkz. "Fiyat yükleme"); Binance yükleyicisi sonraki parçada gelecek, EVDS yalnızca kontrol amaçlıdır ve henüz kullanılmıyor. Altın ve gümüş, bankanın kullanıcıdan alış fiyatıyla (kullanıcının satış fiyatı) elle değerlenir. Kripto fiyatı TL olarak girilir.
 - **Piyasa kodları:** Fon ve kripto varlıklarının dış piyasadaki kodu (TEFAS fon kodu, Binance taban varlığı) `piyasa_kodlari` tablosunda, varlık başına en çok bir kod olarak tutulur. Kod yükleyicinin hangi satırları alacağını belirler; varlık kodundan bağımsızdır.
 
@@ -559,6 +559,24 @@ Takılı olmayan bir USB klasörü atlanır ve sonunda hata olarak bildirilir. O
 - `--kontrol`: Veriyi değiştirmeden ve dosya oluşturmadan yedeği canlı veritabanıyla tablo tablo karşılaştırır. Ayda bir çalıştırılması önerilir. (SQLite bağlantıyı kapatırken WAL'daki kayıtları ana dosyaya aktarabilir. İçerik aynı kalır, dosyanın değişme zamanı değişebilir.)
 - Hedef ya da canlı veritabanı OneDrive içindeyse geri yükleme reddedilir.
 - Koddan eski şema sürümündeki bir yedek de geri yüklenir; geri yüklenen dosya kullanılmadan önce `python islem_ekle.py kur` ile güncellenmelidir. Geri yükleme bunu bir bilgi satırıyla hatırlatır. Göçten önce alınmış bir yedekle `--kontrol` çalıştırılırsa şema ve `sema_surumu` tablosunun "FARKLI", diğer tabloların "aynı" çıkması beklenir.
+
+#### Yedeğin makine dışı kopyası ve geri yükleme provası
+
+OneDrive'daki yedek; hesabın kilitlenmesi, eşitlemeyle yayılan bir silme ya da fidye yazılımı gibi bir sorunda canlı veritabanıyla birlikte etkilenebilir. Bu yüzden en yeni yedeğin bir kopyası ayda bir ikinci bir bulut hizmetine (OneDrive dışında) elle yüklenir; o kopyayla karşılaştırma provası üç ayda bir yapılır. OneDrive'ın yedek klasörünü gerçekten eşitlediğini ara sıra web arayüzünden kontrol edin (en yeni dosyanın tarihi aynı olmalı).
+
+1. `python yedek_al.py` ile yeni bir yedek alın.
+2. Yedek klasöründeki en yeni `portfoy_*.ptyedek` dosyasını ikinci hizmete elle yükleyin. Dosya şifreli olduğu için hizmet içeriği göremez. Parolayı aynı hizmete ya da dosyanın yanına koymayın. Parolaya bilgisayar olmadan da ulaşılabildiğinden emin olun (bulut eşitlemeli parola yöneticisi ya da güvenli yerde kâğıt kopya); bilgisayar kaybolursa parola olmadan hiçbir yedek açılmaz.
+3. Prova (üç ayda bir): Yüklediğiniz dosyayı o hizmetten "İndirilenler" klasörüne geri indirin ve indirilen kopyayı canlı veritabanıyla karşılaştırın:
+
+```powershell
+$y = (Get-ChildItem "$env:USERPROFILE\Downloads\portfoy_*.ptyedek" | Sort-Object Name)[-1].FullName
+python yedek_geri_yukle.py $y --kontrol
+Remove-Item $y
+```
+
+Beklenen: "Yedek canlı veritabanıyla aynı." Yedek alındıktan sonra yeni kayıt girildiyse ilgili tablolar "FARKLI" görünür; o zaman prova yeni bir yedekle tekrarlanır. Yanlış parola, bozuk ya da eksik inmiş dosya anlaşılır bir hata verir ve hiçbir dosya yazılmaz.
+
+4. İkinci hizmette son birkaç kopyayı tutun, eskileri elle silin. İndirilen kopya proje klasörüne ya da OneDrive'a kaydedilmez; prova sonunda silinir (yukarıdaki son satır).
 
 ### Şema güncellemesi
 

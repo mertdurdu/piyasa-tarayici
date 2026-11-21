@@ -63,7 +63,8 @@ def girdileri_hazirla():
     """
     usdtry = ham_veri_oku(KUR_TICKER, pd.Timestamp.now(tz="UTC"))
     dolar = pd.read_csv(tl_dosya_yolu("dolar"), index_col="Date", parse_dates=True)["Close"]
-    kodlar = {kod for portfoy in PORTFOYLER.values() for kod in portfoy["agirliklar"] if kod not in ("dolar", MEVDUAT_KODU)}
+    # Sıra sabit olsun: set'in sırası string hash'ine göre çalıştırmadan çalıştırmaya değişir
+    kodlar = sorted({kod for portfoy in PORTFOYLER.values() for kod in portfoy["agirliklar"] if kod not in ("dolar", MEVDUAT_KODU)})
     veriler = {kod: veri_hazirla(varlik_bul(kod), usdtry) for kod in kodlar}
     mevduat = pd.read_csv(tl_dosya_yolu(MEVDUAT_KODU), index_col="Date", parse_dates=True)
     veriler[MEVDUAT_KODU] = pd.DataFrame({"fiyat_tl": mevduat["Close"]})
