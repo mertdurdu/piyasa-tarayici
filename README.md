@@ -560,6 +560,24 @@ Takılı olmayan bir USB klasörü atlanır ve sonunda hata olarak bildirilir. O
 - Hedef ya da canlı veritabanı OneDrive içindeyse geri yükleme reddedilir.
 - Koddan eski şema sürümündeki bir yedek de geri yüklenir; geri yüklenen dosya kullanılmadan önce `python islem_ekle.py kur` ile güncellenmelidir. Geri yükleme bunu bir bilgi satırıyla hatırlatır. Göçten önce alınmış bir yedekle `--kontrol` çalıştırılırsa şema ve `sema_surumu` tablosunun "FARKLI", diğer tabloların "aynı" çıkması beklenir.
 
+#### Yedeğin makine dışı kopyası ve geri yükleme provası
+
+OneDrive'daki yedek; hesabın kilitlenmesi, eşitlemeyle yayılan bir silme ya da fidye yazılımı gibi bir sorunda canlı veritabanıyla birlikte etkilenebilir. Bu yüzden en yeni yedeğin bir kopyası ayda bir ikinci bir bulut hizmetine (OneDrive dışında) elle yüklenir; o kopyayla karşılaştırma provası üç ayda bir yapılır. OneDrive'ın yedek klasörünü gerçekten eşitlediğini ara sıra web arayüzünden kontrol edin (en yeni dosyanın tarihi aynı olmalı).
+
+1. `python yedek_al.py` ile yeni bir yedek alın.
+2. Yedek klasöründeki en yeni `portfoy_*.ptyedek` dosyasını ikinci hizmete elle yükleyin. Dosya şifreli olduğu için hizmet içeriği göremez. Parolayı aynı hizmete ya da dosyanın yanına koymayın. Parolaya bilgisayar olmadan da ulaşılabildiğinden emin olun (bulut eşitlemeli parola yöneticisi ya da güvenli yerde kâğıt kopya); bilgisayar kaybolursa parola olmadan hiçbir yedek açılmaz.
+3. Prova (üç ayda bir): Yüklediğiniz dosyayı o hizmetten "İndirilenler" klasörüne geri indirin ve indirilen kopyayı canlı veritabanıyla karşılaştırın:
+
+```powershell
+$y = (Get-ChildItem "$env:USERPROFILE\Downloads\portfoy_*.ptyedek" | Sort-Object Name)[-1].FullName
+python yedek_geri_yukle.py $y --kontrol
+Remove-Item $y
+```
+
+Beklenen: "Yedek canlı veritabanıyla aynı." Yedek alındıktan sonra yeni kayıt girildiyse ilgili tablolar "FARKLI" görünür; o zaman prova yeni bir yedekle tekrarlanır. Yanlış parola, bozuk ya da eksik inmiş dosya anlaşılır bir hata verir ve hiçbir dosya yazılmaz.
+
+4. İkinci hizmette son birkaç kopyayı tutun, eskileri elle silin. İndirilen kopya proje klasörüne ya da OneDrive'a kaydedilmez; prova sonunda silinir (yukarıdaki son satır).
+
 ### Şema güncellemesi
 
 Kodda şema sürümü yükseldiğinde (ör. sürüm 1'den 2'ye) var olan veritabanı açılmaz, önce `kur` ister. Göç verileri değiştirmez: göç 2 yalnızca şemaya ekleme yapar, göç 3 `fiyatlar` tablosunu aynı satırlar ve id'lerle yeniden kurar. Her göç tek bir veritabanı işleminde uygulanır; hata olursa o göç tamamen geri alınır. `kur` önce dosyanın kendi sürümüne uyup uymadığına bakar; uymuyorsa (3c öncesi şema ya da eksik tetikleyici) veriye dokunmadan durur. (Bağlantı dosyayı WAL kipine geçirir; `kur` ile kurulmuş bir veritabanı zaten bu kiptedir.)
