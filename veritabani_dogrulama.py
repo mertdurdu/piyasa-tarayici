@@ -414,6 +414,13 @@ def reddedilenler(s, b, onceki_durum):
         b, "a_katilma", "2026-11-05", "2026-11-04", tl("1"), bugun=BUGUN))
     s.reddedilmeli("vade vadesiz hesaba", lambda: pk.vade_ac(
         b, "a_vadesiz", "2026-11-05", "2027-01-01", tl("1"), bugun=BUGUN))
+    vade_sayisi = b.execute("SELECT COUNT(*) FROM vadeler").fetchone()[0]
+    s.reddedilmeli("vade başlangıcı 8 gün ileri", lambda: pk.vade_ac(
+        b, "a_katilma", "2026-11-18", "2027-05-18", tl("1"), bugun=BUGUN), icerir="en fazla 7 gün")
+    s.esit("vade başlangıcı 7 gün ileri kabul (kuru)", isinstance(pk.vade_ac(
+        b, "a_katilma", "2026-11-17", "2027-05-17", tl("1"), kuru=True, bugun=BUGUN), int), True)
+    s.esit("kuru vade ve reddedilen vade yazılmadı",
+           b.execute("SELECT COUNT(*) FROM vadeler").fetchone()[0], vade_sayisi)
     s.reddedilmeli("TL'ye fiyat girilmez", lambda: pk.fiyat_ekle(b, "TL", DEGERLEME, vt.fiyat_coz("1"), bugun=BUGUN))
     s.reddedilmeli("aynı gün ikinci elle fiyat", lambda: pk.fiyat_ekle(
         b, "gram_altin", DEGERLEME, vt.fiyat_coz("5001"), bugun=BUGUN), icerir="fiyat-sil")
@@ -619,6 +626,8 @@ def gelecege_bakma(s, klasor, beklenen):
     try:
         senaryo(b)
         once = pdurum.durum_hesapla(b, DEGERLEME)
+        # Değerleme günü açılan, iki gün sonra başlayan vade (ileri tarihli başlangıç)
+        ileri_vade = pk.vade_ac(b, "a_katilma", "2026-11-12", "2027-05-12", tl("1000"), bugun=BUGUN)
         sonra_bugun = date(2026, 11, 12)
         pk.fiyat_ekle(b, "gram_altin", "2026-11-12", vt.fiyat_coz("9999"), bugun=sonra_bugun)
         pk.fiyat_ekle(b, "TMG", "2026-11-11", vt.fiyat_coz("3"), bugun=sonra_bugun)
@@ -633,6 +642,10 @@ def gelecege_bakma(s, klasor, beklenen):
         s.kontrol("2026-11-10 durumu, 3. bölümdeki senaryoyla aynı", once == beklenen)
         sonra = pdurum.durum_hesapla(b, "2026-11-12")
         s.esit("kontrol: 2026-11-12'de altın 10 g", hesap(sonra, "a_altin")["miktar_e8"], m("10"))
+        s.kontrol("ileri tarihli vade 2026-11-11 durumunda yok",
+                  all(v["id"] != ileri_vade for v in pdurum.durum_hesapla(b, "2026-11-11")["vadeler"]))
+        s.kontrol("ileri tarihli vade başladığı gün (2026-11-12) durumda var",
+                  any(v["id"] == ileri_vade for v in sonra["vadeler"]))
     finally:
         b.close()
 

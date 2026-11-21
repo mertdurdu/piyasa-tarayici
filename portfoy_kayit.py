@@ -10,10 +10,14 @@ Bütün sorgular parametrelidir.
 
 import re
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 
 import veritabani as vt
 from veritabani import yazma_islemi
+
+# Vade akşam açılıp ertesi gün (ya da hafta sonu, kısa bayram sonrası) başlayabilir. Bu yüzden
+# vade başlangıcı bugünden en fazla bu kadar gün ileri olabilir; diğer bütün tarihler gelecekte olamaz.
+VADE_EN_FAZLA_ILERI_GUN = 7
 
 
 class KayitHatasi(ValueError):
@@ -118,13 +122,15 @@ def _bugun(bugun):
     return bugun if bugun is not None else date.today()
 
 
-def _tarih_kontrol(tarih, bugun):
-    """Tarihi doğrular ve gelecekte olmadığını kontrol eder."""
+def _tarih_kontrol(tarih, bugun, ileri_gun=0):
+    """Tarihi doğrular ve bugünden en fazla ileri_gun gün sonra olduğunu kontrol eder (varsayılan: gelecek olamaz)."""
     try:
         tarih = vt.tarih_coz(tarih)
     except vt.GirdiHatasi as hata:
         raise KayitHatasi(str(hata)) from None
-    if date.fromisoformat(tarih) > _bugun(bugun):
+    if date.fromisoformat(tarih) > _bugun(bugun) + timedelta(days=ileri_gun):
+        if ileri_gun:
+            raise KayitHatasi(f"{tarih}: vade başlangıcı bugünden en fazla {ileri_gun} gün ileri olabilir.")
         raise KayitHatasi(f"{tarih}: gelecek tarihli kayıt girilemez.")
     return tarih
 
@@ -594,8 +600,11 @@ def islem_iptal(baglanti, islem_id, aciklama=None, kuru=False):
 
 
 def vade_ac(baglanti, hesap_kod, baslangic, bitis, anapara_kurus, beklenen_oran_bp=None, kuru=False, bugun=None):
-    """Katılma hesabına vade kaydı ekler ve id'sini döndürür."""
-    baslangic = _tarih_kontrol(baslangic, bugun)
+    """Katılma hesabına vade kaydı ekler ve id'sini döndürür.
+
+    Başlangıç bugünden en fazla VADE_EN_FAZLA_ILERI_GUN gün ileri olabilir; bitiş başlangıçtan sonra olmalı.
+    """
+    baslangic = _tarih_kontrol(baslangic, bugun, ileri_gun=VADE_EN_FAZLA_ILERI_GUN)
     try:
         bitis = vt.tarih_coz(bitis)
     except vt.GirdiHatasi as hata:
