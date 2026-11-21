@@ -130,7 +130,7 @@ def _tarih_kontrol(tarih, bugun, ileri_gun=0):
         raise KayitHatasi(str(hata)) from None
     if date.fromisoformat(tarih) > _bugun(bugun) + timedelta(days=ileri_gun):
         if ileri_gun:
-            raise KayitHatasi(f"{tarih}: vade başlangıcı bugünden en fazla {ileri_gun} gün ileri olabilir.")
+            raise KayitHatasi(f"{tarih}: bu tarih bugünden en fazla {ileri_gun} gün ileri olabilir.")
         raise KayitHatasi(f"{tarih}: gelecek tarihli kayıt girilemez.")
     return tarih
 
