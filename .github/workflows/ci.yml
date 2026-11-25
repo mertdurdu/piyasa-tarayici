@@ -84,11 +84,9 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            requirements-dev.txt
-      - name: Paketleri kur
-        run: python -m pip install -r requirements-dev.txt
+          cache-dependency-path: requirements-kilit.txt
+      - name: Paketleri kur (kilit dosyası; dolaylı bağımlılıklar da sabit)
+        run: python -m pip install -r requirements-kilit.txt
       - name: Ortam bilgisi
         run: python -c "import sys, sqlite3; print(sys.version); print('SQLite', sqlite3.sqlite_version)"
       - name: Kişisel dosya yok (önce)
@@ -119,8 +117,80 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
-          cache-dependency-path: requirements-dev.txt
+          cache-dependency-path: requirements-kilit.txt
       - name: pip-audit kur (sabit sürüm)
         run: python -m pip install "$(grep -E '^pip-audit==' requirements-dev.txt | cut -d' ' -f1)"
-      - name: Bağımlılık denetimi (requirements-dev.txt, requirements.txt'i de içerir)
-        run: pip-audit --progress-spinner off -r requirements-dev.txt
+      - name: Bağımlılık denetimi (kilit dosyası; doğrudan ve dolaylı bütün paketler)
+        run: pip-audit --progress-spinner off -r requirements-kilit.txt
+
+  arayuz:
+    name: Arayüz (npm audit, tip, vitest, derleme)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: arayuz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: arayuz/package-lock.json
+      - name: Paketleri kur (package-lock.json; kurulum betikleri .npmrc ile kapalı)
+        run: npm ci
+      - name: npm audit (yüksek ve kritik)
+        run: npm audit --audit-level=high
+      - name: OpenAPI tipleri güncel mi
+        run: |
+          npm run tip
+          git diff --exit-code -- src/api/sema.d.ts
+      - name: TypeScript (strict)
+        run: npx tsc --noEmit
+      - name: Vitest
+        run: npx vitest run
+      - name: Derleme
+        run: npx vite build
+
+  uctan-uca:
+    name: Uçtan uca (Playwright, yalnızca demo verisi)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements-kilit.txt
+      - name: Python paketleri (kilit dosyası)
+        run: python -m pip install -r requirements-kilit.txt
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: arayuz/package-lock.json
+      - name: Arayüzü kur ve derle
+        working-directory: arayuz
+        run: |
+          npm ci
+          npx vite build
+      - name: Playwright Chromium
+        working-directory: arayuz
+        run: npx playwright install --with-deps chromium
+      - name: Playwright (baslat.py --demo; konsol hatası ve 127.0.0.1 dışı istek yok)
+        working-directory: arayuz
+        env:
+          PYTHON: python
+        run: npx playwright test
+      - name: Kişisel dosya yok (sonra)
+        if: ${{ !cancelled() }}
+        run: |
+          for yol in data veritabani yedekler .env config_yerel.py; do
+            if [ -e "$yol" ]; then echo "Beklenmeyen dosya ya da klasör: $yol"; exit 1; fi
+          done
+          echo "data/, veritabani/, yedekler/, .env, config_yerel.py yok."
