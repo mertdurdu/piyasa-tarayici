@@ -23,6 +23,8 @@ Tüm Python betikleri kök dizindedir (paket yapısı yok). Aşağıdakilerin he
 | `veritabani/` | İşlem veritabanı (`portfoy.db`) ve SQLite yan dosyaları |
 | `yedekler/` | Şifreli yedekler (`*.ptyedek`); yalnızca OneDrive yoksa kullanılan yedek klasörü |
 | `.hypothesis/`, `.pytest_cache/`, `.ruff_cache/` | Test ve lint araçlarının önbellekleri |
+| `arayuz/node_modules/`, `arayuz/dist/`, `arayuz/test-results/`, `arayuz/playwright-report/` | npm paketleri, arayüz derlemesi, Playwright çıktıları |
+| `design-references/` | Üçüncü taraf tasarım referansı ekran görüntüleri (commit edilmez) |
 
 ## Önemli dosyalar
 
@@ -30,10 +32,11 @@ Tüm Python betikleri kök dizindedir (paket yapısı yok). Aşağıdakilerin he
 - `config.py`: Semboller, portföyler, maliyet ve vergi varsayımları, dosya yolları. `config_yerel.py` varsa kişisel oranları oradan okur.
 - `veri_cek.py` (Yahoo), `evds_cek.py` (EVDS): İndirme adımları.
 - `tl_donusum.py`, `gostergeler.py`, `backtest.py`, `tl_mevduat.py`, `portfoy_backtest.py`, `arac_maliyet.py`: Hesap motorları.
-- İşlem veritabanı: `veritabani.py` (bağlantı, şema sürüm 3 ve göçleri `GOCLER`, `kur` öncesi şema uyumluluk denetimi (tablo ve tetikleyici adları), fiyat kaynağı önceliği `FIYAT_KAYNAKLARI`, sayı dönüşümleri; kurulumda kovalar, ayaklar ve `config.PORTFOYLER["P10"]`'dan 2026-01-01 başlangıçlı P10 stratejisi), `portfoy_kayit.py` (doğrulamalı yazma, ayak ve strateji kayıtları, piyasa kodları, toplu fiyat yükleme `fiyatlari_yukle`; dashboard da bunu kullanacak), `islem_ekle.py` (komut satırından kayıt, strateji ekleme/listeleme/silme, `piyasa-kodu`), `portfoy_durum.py` (durum raporu, değerleme tarihinde geçerli stratejiyle ağırlıklar, `--yeni-para` su doldurma hesabı ve son yedek uyarısı, dosya yazmaz). Strateji hedefleri veritabanındadır; `config.PORTFOYLER` yalnızca backtest tanımıdır.
+- İşlem veritabanı: `veritabani.py` (bağlantı, şema sürüm 3 ve göçleri `GOCLER`, `kur` öncesi şema uyumluluk denetimi (tablo ve tetikleyici adları), fiyat kaynağı önceliği `FIYAT_KAYNAKLARI`, sayı dönüşümleri; kurulumda kovalar, ayaklar ve `config.PORTFOYLER["P10"]`'dan 2026-01-01 başlangıçlı P10 stratejisi), `portfoy_kayit.py` (doğrulamalı yazma, ayak ve strateji kayıtları, piyasa kodları, toplu fiyat yükleme `fiyatlari_yukle`; dashboard yazmaz, `demo_veri.py` uydurma veriyi bununla yazar), `islem_ekle.py` (komut satırından kayıt, strateji ekleme/listeleme/silme, `piyasa-kodu`), `portfoy_durum.py` (durum raporu, değerleme tarihinde geçerli stratejiyle ağırlıklar, `--yeni-para` su doldurma hesabı ve son yedek uyarısı, dosya yazmaz). Strateji hedefleri veritabanındadır; `config.PORTFOYLER` yalnızca backtest tanımıdır.
 - Şifreli yedek: `yedek_ortak.py` (anlık görüntü, AES-256-GCM, scrypt, güvenli dosya yazma), `yedek_al.py`, `yedek_geri_yukle.py` (`--kontrol`, `--hedef` ya da onaylı canlı geri yükleme). Yedek klasörleri `config.py`'deki `YEDEK_KLASORLERI`; varsayılan OneDrive içinde `PiyasaTarayiciYedek/`.
 - `*_ozet.py`, `*_grafik.py`: Rapor tabloları ve grafikler.
-- Testler ve CI: `tests/` (pytest; `conftest.py` yolları ve OneDrive değişkenlerini geçici klasöre yönlendirir, gerçek dosyaların değişmediğini denetler; Hypothesis profilleri `yerel`, `ci`, `derin`), `pyproject.toml` (ruff ve pytest ayarı), `.github/workflows/ci.yml` (gitleaks, ruff, pytest Linux ve Windows, pip-audit), `denetci_kontrol.py` (denetçinin değer yazdırmayan sızıntı kontrolleri: `anahtar`, `yerel-oran`).
+- Dashboard: `baslat.py` (yalnızca `127.0.0.1:8765`; `--demo`, `--tarayicisiz`, `--gelistirme`; port doluysa durur; eski demo klasörlerini temizler), `dashboard_api.py` (FastAPI, yalnızca GET: `saglik`, `genel-bakis`, `aylik-seri`, `varliklar`, `kurallar`; salt okuma bağlantısı `yedek_ortak.okuma_baglantisi`, istek başına; Host denetimi, CSP, `/docs` kapalı; ana mesaj `ana_mesaj_uret`), `tufe.py` (tek reel kural: dönem eşleme + yayın kapısı, geçici bayrağı; şimdilik yalnızca dashboard), `demo_veri.py` (sabit tohumlu uydurma veritabanı ve TÜFE, yalnızca boş klasöre), `openapi_yaz.py` (`arayuz/openapi.json`), `arayuz/` (React + Vite + TypeScript strict + Tailwind; token'lar `arayuz/src/index.css`, tr-TR biçim `arayuz/src/bicim.ts`, tipler `npm run tip` ile `src/api/sema.d.ts`). Sabitler `config.py`: `DASHBOARD_HOST`, `DASHBOARD_PORT`, `DASHBOARD_FIYAT_ESKI_GUN` (35), `DENGELEME_AY_GUN`, `GOZDEN_GECIRME_REEL_DUSUS_YUZDE`, isteğe bağlı `NAKIT_TAMPONU_TL` (`config_yerel.py`'den).
+- Testler ve CI: `tests/` (pytest; `conftest.py` yolları ve OneDrive değişkenlerini geçici klasöre yönlendirir, gerçek dosyaların değişmediğini denetler; Hypothesis profilleri `yerel`, `ci`, `derin`), `pyproject.toml` (ruff ve pytest ayarı), `.github/workflows/ci.yml` (gitleaks, ruff, pytest Linux ve Windows, pip-audit, arayüz: npm audit/tip/vitest/derleme, uçtan uca: Playwright yalnızca demo ve ubuntu), `.github/dependabot.yml` (pip, npm, github-actions; haftalık, 14 gün bekleme), `denetci_kontrol.py` (denetçinin değer yazdırmayan sızıntı kontrolleri: `anahtar`, `yerel-oran`).
 - Fiyat yükleme: `fiyat_yukle.py` (komut satırı, `tefas` alt komutu, önce kuru denetim ve onay), `tefas_dosya.py` (elle indirilen TEFAS CSV'sinin katı ayrıştırıcısı; veritabanına ve ağa dokunmaz), `ag_engeli.py` (testlerde ve `veritabani_dogrulama.py`'de yerel olmayan ağ bağlantısını engeller). Yükleyici yalnızca `piyasa_kodlari` tablosunda eşlenmiş varlıkları alır; aynı değeri atlar, farklı değerde hiçbir şey yazmaz. Uydurma test dosyası `tests/veri/tefas_uydurma.csv` (`.gitattributes` ile baytları korunur).
 - Doğrulama betikleri: `gosterge_dogrulama.py`, `backtest_dogrulama.py`, `portfoy_dogrulama.py`, `mevduat_dogrulama.py`, `arac_dogrulama.py`, `veritabani_dogrulama.py`. Sonuçları bağımsız yöntemle yeniden hesaplar ve geleceğe bakma testi yaparlar. Dosya yazmazlar. `veritabani_dogrulama.py` yalnızca geçici klasörde, uydurma sayılarla ve rastgele üretilen parolayla çalışır.
 
@@ -47,7 +50,9 @@ Tüm Python betikleri kök dizindedir (paket yapısı yok). Aşağıdakilerin he
    - 3d fiyat yükleyici: Parça 1 (şema göçü 3: `fiyatlar`'a `binance` kaynağı ve `piyasa_kodlari` tablosu, fiyat önceliği, `piyasa-kodu`, TEFAS dosya yükleyici, ağ engeli) bitti (merge 491872e); göç 3 gerçek veritabanında kullanıcı tarafından uygulandı ve doğrulandı (2026-11-19). Parça 2 (Binance yükleyici, `durum` komutu) ertelendi: kripto payı küçük, kripto fiyatı elle girilir. Sonraki işler: README "Sürüm 3" adımlarına kopyada göç provası, önce/sonra hash listesini denetçinin okuyabileceği yere bırakmak, EVDS kontrol serisi. Plan: `raporlar/fiyat_yukleyici_plan.md`.
    - Analiz sağlamlaştırma: bitti (20.11.2026). Tek seferlik betik `analiz_saglamlik.py` (BIST getiri endeksi + reel düşüş a/b/c); rapor `raporlar/analiz_saglamlik.md` git dışı. Walk-forward denetçi tarafında yapıldı. Özetlerde düşüşün ana rakamı ay sonu (yöntem c), günlük değer kur sıçraması notuyla yanında. Sonraki işler: reel CAGR ile reel düşüş farklı TÜFE kuralı kullanıyor (dashboard planında tek kurala bağlanacak).
    - Altyapı temizliği: yerel gitleaks 8.30.1 ve pre-commit kancası, `vade-ac` ileri tarihli başlangıç (en fazla 7 gün, `portfoy_kayit.VADE_EN_FAZLA_ILERI_GUN`; `kar-payi` listesi başlamamış vadeyi göstermez), `portfoy_backtest.py` varlık kodlarının sıralı işlenmesi, README'ye yedeğin makine dışı kopyası ve prova bölümü: bitti (PR #5, 21.11.2026). Plan: `raporlar/altyapi_plan.md`.
-4. Dashboard.
+4. Dashboard. Plan: `raporlar/dashboard_plan.md` (K1–K9 kararları ve D1–D4 düzeltmeleriyle).
+   - Parça 1 (salt-okuma API, `tufe.py`, demo verisi, `baslat.py`, güvenlik testleri, arayüz iskeleti, CI ve Dependabot, Python kilit dosyası): uygulandı, dal `dashboard-parca1` (merge kullanıcı onayıyla).
+   - Sıra: Parça 2a (Genel Bakış ve Varlıklar, demo veriyle Playwright MCP görüntüsü ve kullanıcı onayı) → Parça 0 (backtest'leri `tufe.py`'ye bağlama, önce/sonra; 2a'dan sonra, aynı anda tek dal) → Parça 2b (gerçek veri; kullanıcı açar) → Performans, Dengeleme, Analiz, İşlemler.
 
 Her yeni iş için önce plan yazılır ve kullanıcıya sunulur. Onay olmadan kod yazılmaz.
 
@@ -57,6 +62,7 @@ Her yeni iş için önce plan yazılır ve kullanıcıya sunulur. Onay olmadan k
 - Yahoo'ya istek atılmaz, `veri_cek.py` çalıştırılmaz. Bu yüzden `calistir.py` `--indirmeden` olmadan çalıştırılmaz.
 - Doğrulama betikleri tek tek de çalıştırılabilir.
 - Fiyat yükleme: `python fiyat_yukle.py tefas data\fonlar\tefas_2026_11.csv --kuru`, sonra `--kuru` olmadan (onaylı). Eşleme: `python islem_ekle.py piyasa-kodu`. Bunlar kişisel veriyle çalışır; Claude gerçek veritabanında çalıştırmaz.
+- Dashboard: `python baslat.py --demo` (uydurma veri). Claude gerçek veriyle `baslat.py` çalıştırmaz ve gerçek veriyle Playwright MCP kullanmaz. Arayüz: `cd arayuz; npm ci; npm run build`; testler `npx vitest run`, `npx playwright test` (yerelde `PYTHON` yorumlayıcı yolu, isteğe bağlı `PW_KANAL=msedge`).
 - Lint ve testler: `ruff check .` ve `pytest`. CI'daki örneklerin aynısı için `$env:HYPOTHESIS_PROFILE="ci"; pytest`. pytest `calistir.py`'nin adımı değildir.
 
 ## Güvenlik
@@ -84,9 +90,11 @@ Her yeni iş için önce plan yazılır ve kullanıcıya sunulur. Onay olmadan k
 
 ## Bağımlılıklar
 
-- Yeni paket `requirements.txt`'e sabit sürümle (`paket==x.y.z`) eklenir. Yalnızca geliştirmede gereken araçlar (`pip-audit`, `ruff`, `pytest`, `hypothesis`) `requirements-dev.txt`'e girer. Sürüm: en az 14 gün önce yayımlanmış, geri çekilmemiş en yeni kararlı sürüm.
+- Yeni paket `requirements.txt`'e sabit sürümle (`paket==x.y.z`) eklenir. Yalnızca geliştirmede gereken araçlar (`pip-audit`, `ruff`, `pytest`, `hypothesis`, `httpx2`) `requirements-dev.txt`'e girer. Sürüm: en az 14 gün önce yayımlanmış, geri çekilmemiş en yeni kararlı sürüm.
+- Dolaylılar dahil bütün Python paketleri `requirements-kilit.txt`'te; CI ve yerel kurulum bu dosyadan. Doğrudan bağımlılık değişince kilit boş bir sanal ortamda `pip install --uploaded-prior-to=<bugün−14 gün>` ve `pip freeze` ile yeniden üretilir (PyPI'nin `/pypi/*/json` yolu robots.txt'te yasak; tarih için pip'in kendi seçeneği kullanılır).
+- npm paketleri `arayuz/` içinde `npm install --before=<bugün−14 gün>` ile; `arayuz/.npmrc` tam sürüm ve `ignore-scripts`. `package-lock.json` commit edilir; CI'da `npm ci` ve `npm audit --audit-level=high`.
 - Gerekçesi planda ve commit mesajında yazılır.
-- `pip-audit -r requirements.txt` ve `pip-audit -r requirements-dev.txt` çalıştırılır, sonuçları rapora eklenir.
+- `pip-audit -r requirements-kilit.txt` ve `arayuz`'da `npm audit` çalıştırılır, sonuçları rapora eklenir.
 
 ## Sonuçları etkileyebilecek değişiklikler
 
