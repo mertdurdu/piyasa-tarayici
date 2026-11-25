@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+/*
+ * Renk ve yazı token'ları: tek yer (raporlar/dashboard_plan.md §7). Tailwind'in hazır renkleri kapatılır;
+ * bileşenler yalnızca bu token'ları kullanır. Vurgu rengi değişirse yalnızca --color-vurgu satırı değişir.
+ */
+@theme {
+  --color-*: initial;
+  --color-zemin: #0b0f14;
+  --color-kart: #111820;
+  --color-yuzey: #151d27;
+  --color-ayrac: #1f2935;
+  --color-metin: #e6e8eb;
+  --color-ikincil: #9aa4af;
+  /* Yalnızca eksen, ayraç ve ikon: küçük metinde WCAG AA kontrastını geçmez */
+  --color-soluk: #6b7682;
+  /* Vurgu: yalnızca çizgi olarak (odak halkası, seçili sekme alt çizgisi); dolgu olarak kullanılmaz (K4) */
+  --color-vurgu: #f2c46d;
+  /* Hata: her zaman ikon ve metinle; grafikte dolgu olarak kullanılmaz (BIST rengine yakın) */
+  --color-hata: #e5484d;
+  /* Sabit varlık renkleri (bütün ekranlarda aynı) */
+  --color-altin: #b58a2e;
+  --color-sp500: #7383f0;
+  --color-bist100: #e06a4e;
+  --color-tl: #21a090;
+  --color-plan-disi: #8a939c;
+  --color-transparent: transparent;
+
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+  body {
+    background-color: var(--color-zemin);
+    color: var(--color-metin);
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-vurgu);
+    outline-offset: 2px;
+  }
+}
+
+/* Hareketi azalt: bütün geçişler ve animasyonlar kapanır */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+  }
+}
