@@ -17,6 +17,11 @@ updates:
     cooldown:
       default-days: 14
     open-pull-requests-limit: 5
+    ignore:
+      # openapi-typescript 7.x TypeScript ^5 istiyor ve TypeScript'in JS API'sini kullanıyor; ana sürüm
+      # güncellemesi (6, 7) tip üretimini bozar. Küçük ve yama güncellemeleri gelmeye devam eder.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
