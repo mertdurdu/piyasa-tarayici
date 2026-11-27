@@ -16,6 +16,7 @@ hiçbir değer yazdırılmaz. CI'da config_yerel.py yoktur.
 import os
 import shutil
 import tempfile
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -134,3 +135,14 @@ settings.register_profile(
 settings.register_profile("yerel", max_examples=100, deadline=None, print_blob=True)
 settings.register_profile("derin", max_examples=2000, deadline=None, print_blob=True)
 settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "yerel"))
+
+
+# 5) Dashboard testleri: sabit tarihli uydurma demo veritabanı (demo_veri.py; yalnızca geçici klasöre yazar)
+DEMO_BUGUN = date(2026, 11, 26)
+
+
+@pytest.fixture(scope="session")
+def demo_yollari(tmp_path_factory):
+    import demo_veri
+
+    return demo_veri.demo_olustur(str(tmp_path_factory.mktemp("demo")), bugun=DEMO_BUGUN)

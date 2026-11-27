@@ -33,7 +33,7 @@ Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döv
 | `arac_maliyet.py` | P10'u gerçek araç maliyet ve vergi varsayımlarıyla çalıştırır, seçilen enstrümanlarla ayrı bir satır hesaplar; sonuçları `data/araclar/` klasörüne kaydeder |
 | `arac_dogrulama.py` | Yeni motorun eski P10'u birebir ürettiğini, FIFO ve endeksleme hesabını, geleceğe bakmayı test eder |
 | `veritabani.py` | İşlem veritabanının bağlantısı, şeması, göçleri ve sayı dönüşümleri |
-| `portfoy_kayit.py` | Veritabanına doğrulamalı yazma fonksiyonları (komut satırı ve ileride dashboard ortak kullanır) |
+| `portfoy_kayit.py` | Veritabanına doğrulamalı yazma fonksiyonları (komut satırı kullanır; dashboard yazmaz) |
 | `islem_ekle.py` | Komut satırından kurum, hesap, ayak, strateji, işlem, vade, fiyat ve piyasa kodu girer; kaydetmeden önce özet gösterip onay ister |
 | `fiyat_yukle.py` | Elle indirilen TEFAS "Fon Verileri" CSV dosyasındaki fiyatları, piyasa kodu eşlenmiş fonlar için veritabanına yükler (bkz. "Fiyat yükleme") |
 | `tefas_dosya.py` | TEFAS CSV dosyasını katı kurallarla ayrıştırır; veritabanına dokunmaz, ağ kullanmaz |
@@ -46,7 +46,15 @@ Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döv
 | `tests/` | pytest testleri: `veritabani_dogrulama.py`'yi çalıştıran test, Hypothesis özellik testleri, `denetci_kontrol.py` testleri (bkz. "Geliştirme ve CI") |
 | `denetci_kontrol.py` | Denetçinin sızıntı kontrolleri: `.env` anahtarı ve `config_yerel.py` değerleri git'e girecek dosyalarda geçiyor mu; değer yazdırmaz |
 | `pyproject.toml` | Yalnızca ruff ve pytest ayarları (proje paket olarak kurulmaz) |
-| `.github/workflows/ci.yml` | GitHub Actions iş akışı: gitleaks, ruff, pytest (Linux ve Windows), pip-audit |
+| `.github/workflows/ci.yml` | GitHub Actions iş akışı: gitleaks, ruff, pytest (Linux ve Windows), pip-audit, arayüz (npm audit, tip, vitest, derleme), uçtan uca (Playwright, demo) |
+| `.github/dependabot.yml` | Haftalık bağımlılık güncelleme önerileri (pip, npm, GitHub Actions; 14 gün bekleme) |
+| `requirements-kilit.txt` | Bütün Python paketleri (dolaylılar dahil) tam sürümle; CI ve yerel kurulum bu dosyadan yapılır |
+| `baslat.py` | Yerel dashboard'u başlatır: salt-okuma API ve derlenmiş arayüz, yalnızca `127.0.0.1:8765` (bkz. "Dashboard") |
+| `dashboard_api.py` | Dashboard'un salt-okuma API'si (FastAPI, yalnızca GET); hesapları mevcut fonksiyonlarla yapar |
+| `tufe.py` | Tek reel hesap kuralı (dönem eşleme + yayın kapısı); şimdilik yalnızca dashboard kullanır |
+| `demo_veri.py` | Dashboard için uydurma demo verisi (sabit tohum; yalnızca verilen boş klasöre yazar) |
+| `openapi_yaz.py` | API'nin OpenAPI şemasını sunucu açmadan `arayuz/openapi.json`'a yazar |
+| `arayuz/` | Dashboard arayüzü: React, Vite, TypeScript (strict), Tailwind; `npm run build` ile `arayuz/dist/` |
 
 ## Kurulum
 
@@ -55,9 +63,10 @@ Python 3.12 veya üstü gerekir; işlem veritabanı `sqlite3`'ün `autocommit` a
 ```powershell
 python -m venv .venv
 .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-pip install -r requirements-dev.txt   # yalnızca geliştirme: pip-audit, ruff, pytest, hypothesis
+pip install -r requirements-kilit.txt   # bütün paketler, dolaylı bağımlılıklar dahil, tam sürümle
 ```
+
+`requirements.txt` (çalışma zamanı) ve `requirements-dev.txt` (geliştirme) doğrudan bağımlılıkların listesidir; kurulum ve CI kilit dosyasından yapılır (bkz. "Bağımlılıklar"). Dashboard arayüzü için ayrıca Node.js 24 gerekir (bkz. "Dashboard").
 
 TCMB verileri için proje klasöründe bir `.env` dosyası oluşturup EVDS anahtarınızı `EVDS_API_KEY` adıyla yazın. Bu dosya `.gitignore` içindedir; anahtarı hiçbir yere kopyalamayın. Kod anahtarı yalnızca çalışma anında okur ve ekrana yazmaz.
 
@@ -641,17 +650,92 @@ Geri dönmek gerekirse `python yedek_geri_yukle.py $y1` (onaylı) çalıştırı
 
 **Son yedek uyarısı:** `portfoy_durum.py` raporun sonunda son yedeğin tarihini yazar. Hiç yedek yoksa ya da son yedek `YEDEK_UYARI_GUN` (7) günden eskiyse uyarır. Bu satır değerleme tarihine değil bugüne bakar. Yalnızca dosya adlarını okur, parola istemez. Canlı veritabanı OneDrive içindeyse ayrıca uyarı verir.
 
+## Dashboard
+
+Yerel, salt-okuma bir dashboard (4. adım; plan `raporlar/dashboard_plan.md`, git dışı). Şu an yalnızca iskelet var: API uçları, uydurma demo verisi ve boş arayüz kabuğu (Genel Bakış ve Varlıklar sekmeleri, API durum satırı). Ekranlar sonraki adımda gelecek.
+
+### Kurulum ve başlatma
+
+```powershell
+pip install -r requirements-kilit.txt         # FastAPI ve uvicorn dahil
+cd arayuz; npm ci; npm run build; cd ..       # Node.js 24; arayüzü arayuz/dist/ klasörüne derler
+python baslat.py --demo                       # uydurma veriyle dener (geçici klasör, çıkışta silinir)
+python baslat.py                              # gerçek veritabanı, salt okuma
+```
+
+Tarayıcı `http://127.0.0.1:8765/` adresinde kendiliğinden açılır; `--tarayicisiz` ile açılmaz. Port 8765 doluysa açık bir mesajla durur, başka porta geçmez. Kapatmak için Ctrl+C. Süreç sert kapatılırsa (görev yöneticisi gibi) demo klasörü geçici klasörde kalır; sonraki `--demo` açılışında silinir.
+
+Arayüz üzerinde çalışırken: `python baslat.py --demo --gelistirme` ve ayrı bir pencerede `cd arayuz; npm run dev` (Vite, `127.0.0.1:5173`; `/api` isteklerini 8765'e aktarır). API değişince `python openapi_yaz.py` ve `cd arayuz; npm run tip` çalıştırılır.
+
+**Gider tamponu (isteğe bağlı):** Vadesiz hesapta kalan bir aylık gider tamponu kişisel olduğu için kodda yoktur. `config_yerel.py`'ye tam sayı TL olarak eklenir: `NAKIT_TAMPONU_TL = 30000` (örnek değer). Tanımlıysa dağıtılmamış nakit tamponu aştığında ana mesaj para sırasını hesaplar: önce acil durum hedefine kalan tutar, acil durum doluysa strateji portföyünün en eksik ayağı (hesap, tavsiye değil). Tanımlı değilse bu mesaj üretilmez ve ekranda "tampon tanımlı değil" yazar.
+
+### Güvenlik
+
+- Veritabanına yalnızca okumak için bağlanır (`yedek_ortak.okuma_baglantisi`: `mode=rw` + `PRAGMA query_only=ON`). `mode=ro` kullanılmaz: WAL kipinde `-wal`/`-shm` yan dosyalarını geride bırakır ve `yedek_geri_yukle.py` veritabanını "açık" sanar. Bağlantı her istekte açılıp kapanır. Şema göçü yapılmaz; şema sürümü uymazsa durur.
+- API yalnızca GET kabul eder; başka her yöntem 405 alır. İşlem ve fiyat girişi komut satırında kalır (`islem_ekle.py`, `fiyat_yukle.py`).
+- Sunucu yalnızca `127.0.0.1`'e bağlanır (`config.DASHBOARD_HOST`; başka adres kodda reddedilir). Host başlığı yalnızca `127.0.0.1` ya da `localhost` olabilir (DNS rebinding'e karşı). CORS yalnızca `--gelistirme`'de Vite'in yerel adresine açılır.
+- Çalışma anında dış istek yoktur: CDN, Google Fonts, analitik yok; Inter yazı tipi npm paketinden derlemeye gömülür. CSP `default-src 'self'`. FastAPI'nin `/docs`, `/redoc` ve `/openapi.json` sayfaları kapalıdır (Swagger dış sunucudan yüklenir).
+- Testler ve uçtan uca test yalnızca uydurma demo verisiyle çalışır. Gerçek veriyle alınan ekran görüntüsü yalnızca git dışı `raporlar/ekran/` klasörüne konur.
+
+### Hesap kuralları
+
+- Değerler vergi ve masraf öncesidir: miktar × son fiyat ("Bugünkü fiyatla değer (vergi ve masraf öncesi)"). Vergi ve stopaj ekrana konmaz.
+- Reel değerler `tufe.py`'deki tek kuralla hesaplanır: tarihin ayının TÜFE'si, ancak hesap tarihinde yayımlanmışsa (ay sonu + `TUFE_YAYIN_GUNU` gün). Yayımlanmamış ayda son yayımlanan TÜFE kullanılır ve değer "geçici" işaretlenir (ör. "geçici: Kasım TÜFE'si 05.12'de"). Backtest betikleri şimdilik eski kurallarıyla çalışır; onları `tufe.py`'ye bağlamak ayrı bir adımdır.
+- Her fiyatın yanında tarihi ve kaynağı yazar (elle, TEFAS dosyası, Binance, EVDS). Metallerde (altın, gümüş) etiket "elle, banka alış"tır: 11.11 kararıyla metal değerlemesi bankanın alış fiyatıyla yapılır. "Eski" etiketi yalnızca elle ve TEFAS dosyası kaynaklı fiyat `DASHBOARD_FIYAT_ESKI_GUN` (35) takvim gününden eskiyse çıkar. `portfoy_durum.py`'nin 5 iş günü uyarısı değişmedi.
+- Dengeleme günü (`DENGELEME_AY_GUN`, 31.12) ve reel düşüş gözden geçirme eşiği (`GOZDEN_GECIRME_REEL_DUSUS_YUZDE`, %35) `config.py`'dedir; ekranda kural metni olarak görünür, alarm değildir.
+- Dönem değişimi yaklaşıktır: dönemdeki dış nakit akışları (YATIRMA, CEKME, ACILIS) dönem sonunda sayılır. Kesin getiri (XIRR) sonraki bir adımdadır.
+
+### API uçları (yalnızca GET)
+
+| Uç | İçerik |
+|---|---|
+| `/api/saglik` | Veritabanı durumu, salt okuma doğrulaması (`PRAGMA query_only`), şema sürümü, yayımlanmış son TÜFE ayı, demo mu |
+| `/api/genel-bakis?donem=ay` (`ceyrek`, `yil`) | Ana mesaj, toplam değer ve dönem değişimi (nominal ve reel), kovalar, strateji ayaklarının hedef ve gerçek ağırlığı, dengelemeye kalan gün, fiyat tazeliği, tampon, uyarılar, son yedek |
+| `/api/aylik-seri` | Ay sonu değerleri (toplam ve kovalar), reel değer ve geçici bayrağı, bugünkü nokta |
+| `/api/varliklar?tarih=` | Kova, ayak, varlık ve hesap kırılımı: miktar, fiyat (tarih ve kaynakla), değer, FIFO maliyet, ağırlık |
+| `/api/kurallar` | Kural metinleri ve sabitleri |
+
+Tutarlar ve yüzdeler ondalık noktalı metin olarak döner (`"1234.56"`); arayüz yalnızca Türkçe biçime çevirir, hesap yapmaz.
+
+## Bağımlılıklar
+
+Yeni paket sabit sürümle eklenir; sürüm en az 14 gün önce yayımlanmış, geri çekilmemiş en yeni kararlı sürümdür.
+
+- **Python:** Doğrudan bağımlılıklar `requirements.txt` ve `requirements-dev.txt`'te. Dolaylılar dahil bütün paketler `requirements-kilit.txt`'te; CI ve yerel kurulum bu dosyadan yapılır. Kilit, boş bir sanal ortamda pip'in tarih sınırıyla üretilir: `python -m pip install --uploaded-prior-to=<bugünden 14 gün önce>T00:00:00Z -r requirements-dev.txt`, sonra `pip freeze` (colorama satırına `; sys_platform == "win32"` eklenir). `tests/test_bagimlilik_kilidi.py` doğrudan bağımlılıkların kilitte aynı sürümle durduğunu denetler.
+- **npm (`arayuz/`):** `npm install --before=<bugünden 14 gün önce> <paket>`; `arayuz/.npmrc` tam sürüm yazar (`save-exact`) ve paket kurulum betiklerini çalıştırmaz (`ignore-scripts`). `package-lock.json` commit edilir; CI `npm ci` ile kurar.
+
+Dashboard için eklenen paketler:
+
+| Paket | Sürüm | Lisans | Gerekçe |
+|---|---|---|---|
+| fastapi | 0.162.5 | MIT | GET uçları, pydantic yanıt modelleri, OpenAPI şeması |
+| uvicorn | 0.54.0 | BSD-3-Clause | ASGI sunucusu (ekstrasız; yalnızca 127.0.0.1) |
+| httpx2 (geliştirme) | 2.16.0 | BSD-3-Clause | FastAPI/Starlette TestClient (Starlette `httpx` kullanımını kaldırıyor) |
+| react, react-dom | 19.3.1 | MIT | Arayüz |
+| @tanstack/react-query | 5.107.1 | MIT | API önbelleği ve yeniden yükleme |
+| @radix-ui/react-tabs | 1.2.1 | MIT | Erişilebilir sekmeler (hazır görünüm yok) |
+| @fontsource-variable/inter | 5.3.0 | OFL-1.1 | Yerel, tabular rakamlı yazı tipi (CDN yok) |
+| vite, @vitejs/plugin-react (geliştirme) | 8.3.8, 6.3.0 | MIT | Derleme ve geliştirme sunucusu |
+| typescript (geliştirme) | 5.9.3 | Apache-2.0 | Strict tip denetimi; openapi-typescript `^5` istediği için 5.x |
+| tailwindcss, @tailwindcss/vite (geliştirme) | 4.3.5 | MIT | Token tabanlı stil |
+| openapi-typescript (geliştirme) | 7.13.0 | MIT | OpenAPI şemasından TypeScript tipleri |
+| vitest (geliştirme) | 5.1.0 | MIT | Birim testleri (tr-TR biçim) |
+| @playwright/test (geliştirme) | 1.65.0 | Apache-2.0 | Uçtan uca test (yalnızca demo) |
+| @types/react, @types/react-dom, @types/node (geliştirme) | 19.3.0, 19.3.0, 26.6.6 | MIT | Tip tanımları |
+
+FastAPI'nin zorunlu dolaylı bağımlılığı `opentelemetry-api` (Apache-2.0) yalnızca API katmanıdır; SDK ya da dışa aktarıcı kurulu olmadığı için veri göndermez (testlerde ağ engeli açıktır).
+
 ## Geliştirme ve CI
 
-GitHub Actions her `main` push'unda, her pull request'te ve elle başlatıldığında (`workflow_dispatch`) dört işi paralel çalıştırır. Aynı kontroller yerelde de çalışır (sanal ortam etkin, `requirements-dev.txt` kurulu):
+GitHub Actions her `main` push'unda, her pull request'te ve elle başlatıldığında (`workflow_dispatch`) altı işi paralel çalıştırır. Aynı kontroller yerelde de çalışır (sanal ortam etkin, `requirements-kilit.txt` kurulu):
 
 ```powershell
 ruff check .                                # lint: sözdizimi (E9), pyflakes (F), bugbear (B)
 pytest                                      # tests/ klasörü (Hypothesis "yerel" profili: rastgele örnekler)
 $env:HYPOTHESIS_PROFILE="ci"; pytest        # CI'daki örneklerin aynısı (sabit örnekler)
 $env:HYPOTHESIS_PROFILE="derin"; pytest     # daha çok örnek (yavaş)
-pip-audit -r requirements.txt               # çalışma zamanı paketleri
-pip-audit -r requirements-dev.txt           # çalışma zamanı + geliştirme paketleri
+pip-audit -r requirements-kilit.txt         # bütün paketler (dolaylılar dahil)
+cd arayuz; npm audit --audit-level=high; npx tsc --noEmit; npx vitest run; npx vite build; cd ..
 gitleaks git --redact -v --log-opts="--all" .   # tüm git geçmişinde gizli bilgi taraması
 ```
 
@@ -662,7 +746,9 @@ gitleaks 8.30.1 kullanılır. Resmî sürüm sayfasından indirilir, SHA-256'sı
 - **gitleaks** (Linux): Tüm git geçmişini tarar. İkili dosya sabit sürümle indirilir ve SHA-256'sı doğrulanır. Logda yalnızca bulgu sayısı görünür, ayrıntısı görünmez.
 - **ruff** (Linux): `pyproject.toml`'daki kural setiyle lint yapar.
 - **pytest** (Linux ve Windows): `tests/` klasörünü çalıştırır. `veritabani_dogrulama.py` da bu testlerden biridir.
-- **pip-audit** (Linux): `requirements-dev.txt`'i tarar. Bu dosya `requirements.txt`'i de içerir.
+- **pip-audit** (Linux): `requirements-kilit.txt`'i, yani dolaylı bağımlılıklar dahil bütün Python paketlerini tarar.
+- **arayuz** (Linux): `npm ci` (kurulum betikleri `arayuz/.npmrc` ile kapalı), `npm audit --audit-level=high`, OpenAPI tiplerinin güncelliği (`npm run tip` sonrası `git diff`), `tsc --noEmit`, Vitest, derleme.
+- **uctan-uca** (Linux): Arayüzü derler, Playwright Chromium'u kurar, `baslat.py --demo` ile uydurma veriyle sayfayı açar; konsol hatası ve `127.0.0.1` dışına istek olmadığını denetler. Windows'ta çalışmaz (dakika maliyeti).
 
 İş akışı yalnızca okuma yetkisiyle çalışır ve hiç secret kullanmaz. Action'lar tam commit SHA'sıyla sabitlenmiştir. CI yalnızca Python 3.14'te test eder.
 
@@ -685,6 +771,9 @@ Hypothesis ile özellik tabanlı testler şunları kapsar:
 - INSERT OR REPLACE ile üzerine yazmanın, REPLACE'e kapalı her tabloda rastgele satır ve değerlerle, yabancı anahtar denetimi açık ve kapalıyken reddedilmesi; silme ya da değiştirme yasağı olan tablo listesinin sabit listeyle aynı olması
 - TEFAS fiyat metninin gidiş-dönüşü ve bozuk biçimlerin (nokta, binlik ayırıcı, boşluk, işaret, ASCII dışı rakam, 9. ondalık) reddi; rastgele TEFAS dosyasının (BOM'lu/BOM'suz, CRLF/LF) gidiş-dönüşü ve tek bozuk alanın bütün dosyayı reddetmesi
 - fiyat yüklemenin tekrar edilince hiçbir şeyi değiştirmemesi; çakışmada dökümün hiç değişmemesi
+- `tufe.reel_carpan`'ın geleceğe bakmaması: hesap tarihinden sonra yayımlanan TÜFE satırlarını silmek ya da değiştirmek sonucu değiştirmez; yayımlanmış ayda o ayın TÜFE'si, yayımlanmamış ayda son TÜFE (geçici)
+
+Dashboard testleri (`tests/test_dashboard_*.py`, `tests/test_demo_veri.py`, `tests/test_tufe.py`) uydurma demo veritabanıyla çalışır: salt okuma (yazma denemesi hata verir, istekten sonra veritabanı baytları değişmez ve `-wal`/`-shm` kalmaz), GET dışı yöntemlerin 405 alması, Host denetimi, `127.0.0.1` dışı adresin reddi, kapalı belge sayfaları, CSP, ana mesajın öncelik sırası ve tampon kuralı. `tests/test_tufe.py::test_plan_b_sutunu` yalnızca yerelde (`data/` varken) çalışır; CI'da atlanır.
 
 **Ağ engeli:** `tests/conftest.py` oturum boyunca `ag_engeli.ag_engelle()`'yi açar. Yerel döngü dışındaki her bağlantı denemesi engellenir ve sayılır; bir testte sayaç artarsa, hata kodda yakalanıp yutulmuş olsa bile test düşer (engelin kendi testleri hariç). `veritabani_dogrulama.py` de aynı engelle çalışır ve sonda sayacın 0 olduğunu denetler. Engel çıkışta, istisna olsa bile, özgün `socket` fonksiyonlarını geri koyar (`tests/test_ag_engeli.py`); `calistir.py` her adımı ayrı süreçte çalıştırdığı için indirme adımları etkilenmez.
 

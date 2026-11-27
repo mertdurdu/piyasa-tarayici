@@ -1,0 +1,1433 @@
+{
+  "components": {
+    "schemas": {
+      "AnaMesaj": {
+        "properties": {
+          "aciklama": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aciklama"
+          },
+          "digerleri": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Digerleri",
+            "type": "array"
+          },
+          "metin": {
+            "title": "Metin",
+            "type": "string"
+          },
+          "tur": {
+            "enum": [
+              "hata",
+              "uyari",
+              "bilgi"
+            ],
+            "title": "Tur",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tur",
+          "metin",
+          "aciklama",
+          "digerleri"
+        ],
+        "title": "AnaMesaj",
+        "type": "object"
+      },
+      "AyakAgirligi": {
+        "properties": {
+          "ad": {
+            "title": "Ad",
+            "type": "string"
+          },
+          "agirlik_yuzde": {
+            "title": "Agirlik Yuzde",
+            "type": "string"
+          },
+          "ayak": {
+            "title": "Ayak",
+            "type": "string"
+          },
+          "deger_tl": {
+            "title": "Deger Tl",
+            "type": "string"
+          },
+          "fark_puan": {
+            "title": "Fark Puan",
+            "type": "string"
+          },
+          "fark_tl": {
+            "title": "Fark Tl",
+            "type": "string"
+          },
+          "hedef_yuzde": {
+            "title": "Hedef Yuzde",
+            "type": "string"
+          },
+          "hedefte": {
+            "title": "Hedefte",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ayak",
+          "ad",
+          "deger_tl",
+          "agirlik_yuzde",
+          "hedef_yuzde",
+          "fark_puan",
+          "fark_tl",
+          "hedefte"
+        ],
+        "title": "AyakAgirligi",
+        "type": "object"
+      },
+      "AyakGrubu": {
+        "properties": {
+          "ad": {
+            "title": "Ad",
+            "type": "string"
+          },
+          "agirlik_yuzde": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agirlik Yuzde"
+          },
+          "ayak": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ayak"
+          },
+          "deger_tl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deger Tl"
+          },
+          "varliklar": {
+            "items": {
+              "$ref": "#/components/schemas/VarlikSatiri"
+            },
+            "title": "Varliklar",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ayak",
+          "ad",
+          "deger_tl",
+          "agirlik_yuzde",
+          "varliklar"
+        ],
+        "title": "AyakGrubu",
+        "type": "object"
+      },
+      "AylikNokta": {
+        "properties": {
+          "ay_ici": {
+            "title": "Ay Ici",
+            "type": "boolean"
+          },
+          "kovalar": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Kovalar",
+            "type": "object"
+          },
+          "reel_gecici": {
+            "title": "Reel Gecici",
+            "type": "boolean"
+          },
+          "reel_tl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reel Tl"
+          },
+          "tarih": {
+            "title": "Tarih",
+            "type": "string"
+          },
+          "toplam_tl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Toplam Tl"
+          }
+        },
+        "required": [
+          "tarih",
+          "ay_ici",
+          "toplam_tl",
+          "kovalar",
+          "reel_tl",
+          "reel_gecici"
+        ],
+        "title": "AylikNokta",
+        "type": "object"
+      },
+      "AylikSeri": {
+        "properties": {
+          "noktalar": {
+            "items": {
+              "$ref": "#/components/schemas/AylikNokta"
+            },
+            "title": "Noktalar",
+            "type": "array"
+          },
+          "reel_aciklama": {
+            "title": "Reel Aciklama",
+            "type": "string"
+          },
+          "tarih": {
+            "title": "Tarih",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tarih",
+          "reel_aciklama",
+          "noktalar"
+        ],
+        "title": "AylikSeri",
+        "type": "object"
+      },
+      "Dengeleme": {
+        "properties": {
+          "kalan_gun": {
+            "title": "Kalan Gun",
+            "type": "integer"
+          },
+          "tarih": {
+            "title": "Tarih",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tarih",
+          "kalan_gun"
+        ],
+        "title": "Dengeleme",
+        "type": "object"
+      },
+      "DonemDegisimi": {
+        "properties": {
+          "baslangic_tarihi": {
+            "title": "Baslangic Tarihi",
+            "type": "string"
+          },
+          "degisim_tl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Degisim Tl"
+          },
+          "donem": {
+            "enum": [
+              "ay",
+              "ceyrek",
+              "yil"
+            ],
+            "title": "Donem",
+            "type": "string"
+          },
+          "donem_adi": {
+            "title": "Donem Adi",
+            "type": "string"
+          },
+          "net_dis_akis_tl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Dis Akis Tl"
+          },
+          "nominal_yuzde": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nominal Yuzde"
+          },
+          "onceki_deger_tl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onceki Deger Tl"
+          },
+          "piyasa_etkisi_tl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Piyasa Etkisi Tl"
+          },
+          "reel": {
+            "$ref": "#/components/schemas/ReelDegisim"
+          },
+          "yontem": {
+            "title": "Yontem",
+            "type": "string"
+          }
+        },
+        "required": [
+          "donem",
+          "donem_adi",
+          "baslangic_tarihi",
+          "onceki_deger_tl",
+          "degisim_tl",
+          "net_dis_akis_tl",
+          "piyasa_etkisi_tl",
+          "nominal_yuzde",
+          "reel",
+          "yontem"
+        ],
+        "title": "DonemDegisimi",
+        "type": "object"
+      },
+      "FiyatBilgisi": {
+        "properties": {
+          "eski": {
+            "title": "Eski",
+            "type": "boolean"
+          },
+          "fiyat": {
+            "title": "Fiyat",
+            "type": "string"
+          },
+          "kaynak": {
+            "title": "Kaynak",
+            "type": "string"
+          },
+          "kaynak_etiketi": {
+            "title": "Kaynak Etiketi",
+            "type": "string"
+          },
+          "tarih": {
+            "title": "Tarih",
+            "type": "string"
+          },
+          "yas_gun": {
+            "title": "Yas Gun",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fiyat",
+          "tarih",
+          "kaynak",
+          "kaynak_etiketi",
+          "yas_gun",
+          "eski"
+        ],
+        "title": "FiyatBilgisi",
+        "type": "object"
+      },
+      "GenelBakis": {
+        "properties": {
+          "ana_mesaj": {
+            "$ref": "#/components/schemas/AnaMesaj"
+          },
+          "dengeleme": {
+            "$ref": "#/components/schemas/Dengeleme"
+          },
+          "kovalar": {
+            "items": {
+              "$ref": "#/components/schemas/Kova"
+            },
+            "title": "Kovalar",
+            "type": "array"
+          },
+          "son_yedek": {
+            "$ref": "#/components/schemas/SonYedek"
+          },
+          "strateji": {
+            "$ref": "#/components/schemas/StratejiDurumu"
+          },
+          "tampon": {
+            "$ref": "#/components/schemas/Tampon"
+          },
+          "tarih": {
+            "title": "Tarih",
+            "type": "string"
+          },
+          "tazelik": {
+            "$ref": "#/components/schemas/Tazelik"
+          },
+          "toplam": {
+            "$ref": "#/components/schemas/Toplam"
+          },
+          "tufe": {
+            "$ref": "#/components/schemas/TufeDurumu"
+          },
+          "uyarilar": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Uyarilar",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tarih",
+          "ana_mesaj",
+          "toplam",
+          "kovalar",
+          "strateji",
+          "dengeleme",
+          "tazelik",
+          "tampon",
+          "uyarilar",
+          "son_yedek",
+          "tufe"
+        ],
+        "title": "GenelBakis",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HesapSatiri": {
+        "properties": {
+          "agirlik_yuzde": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agirlik Yuzde"
+          },
+          "deger_tl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deger Tl"
+          },
+          "kod": {
+            "title": "Kod",
+            "type": "string"
+          },
+          "kurum": {
+            "title": "Kurum",
+            "type": "string"
+          },
+          "maliyet": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Maliyet"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "miktar": {
+            "title": "Miktar",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kod",
+          "kurum",
+          "miktar",
+          "deger_tl",
+          "maliyet",
+          "agirlik_yuzde"
+        ],
+        "title": "HesapSatiri",
+        "type": "object"
+      },
+      "Kova": {
+        "properties": {
+          "ad": {
+            "title": "Ad",
+            "type": "string"
+          },
+          "deger_tl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deger Tl"
+          },
+          "doluluk_yuzde": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doluluk Yuzde"
+          },
+          "eksik": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Eksik",
+            "type": "array"
+          },
+          "hedef_tl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hedef Tl"
+          },
+          "kod": {
+            "title": "Kod",
+            "type": "string"
+          },
+          "toplam_icindeki_yuzde": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Toplam Icindeki Yuzde"
+          }
+        },
+        "required": [
+          "kod",
+          "ad",
+          "deger_tl",
+          "eksik",
+          "hedef_tl",
+          "doluluk_yuzde",
+          "toplam_icindeki_yuzde"
+        ],
+        "title": "Kova",
+        "type": "object"
+      },
+      "KovaGrubu": {
+        "properties": {
+          "ad": {
+            "title": "Ad",
+            "type": "string"
+          },
+          "agirlik_yuzde": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agirlik Yuzde"
+          },
+          "ayaklar": {
+            "items": {
+              "$ref": "#/components/schemas/AyakGrubu"
+            },
+            "title": "Ayaklar",
+            "type": "array"
+          },
+          "deger_tl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deger Tl"
+          },
+          "kod": {
+            "title": "Kod",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kod",
+          "ad",
+          "deger_tl",
+          "agirlik_yuzde",
+          "ayaklar"
+        ],
+        "title": "KovaGrubu",
+        "type": "object"
+      },
+      "Kurallar": {
+        "properties": {
+          "deger_etiketi": {
+            "title": "Deger Etiketi",
+            "type": "string"
+          },
+          "dengeleme_ay": {
+            "title": "Dengeleme Ay",
+            "type": "integer"
+          },
+          "dengeleme_gun": {
+            "title": "Dengeleme Gun",
+            "type": "integer"
+          },
+          "fiyat_eski_gun": {
+            "title": "Fiyat Eski Gun",
+            "type": "integer"
+          },
+          "metinler": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Metinler",
+            "type": "array"
+          },
+          "reel_dusus_esigi_yuzde": {
+            "title": "Reel Dusus Esigi Yuzde",
+            "type": "integer"
+          },
+          "tavsiye_degil": {
+            "title": "Tavsiye Degil",
+            "type": "string"
+          },
+          "tufe_kurali": {
+            "title": "Tufe Kurali",
+            "type": "string"
+          },
+          "tufe_yayin_gunu": {
+            "title": "Tufe Yayin Gunu",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dengeleme_ay",
+          "dengeleme_gun",
+          "reel_dusus_esigi_yuzde",
+          "fiyat_eski_gun",
+          "tufe_yayin_gunu",
+          "tufe_kurali",
+          "deger_etiketi",
+          "metinler",
+          "tavsiye_degil"
+        ],
+        "title": "Kurallar",
+        "type": "object"
+      },
+      "Maliyet": {
+        "properties": {
+          "bilinen_tl": {
+            "title": "Bilinen Tl",
+            "type": "string"
+          },
+          "bilinmeyen_miktar": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bilinmeyen Miktar"
+          }
+        },
+        "required": [
+          "bilinen_tl",
+          "bilinmeyen_miktar"
+        ],
+        "title": "Maliyet",
+        "type": "object"
+      },
+      "ReelDegisim": {
+        "properties": {
+          "gecici": {
+            "title": "Gecici",
+            "type": "boolean"
+          },
+          "notu": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notu"
+          },
+          "yuzde": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yuzde"
+          }
+        },
+        "required": [
+          "yuzde",
+          "gecici",
+          "notu"
+        ],
+        "title": "ReelDegisim",
+        "type": "object"
+      },
+      "Saglik": {
+        "properties": {
+          "demo": {
+            "title": "Demo",
+            "type": "boolean"
+          },
+          "hata": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hata"
+          },
+          "salt_okuma": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Salt Okuma"
+          },
+          "sema_surumu": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sema Surumu"
+          },
+          "surum": {
+            "title": "Surum",
+            "type": "string"
+          },
+          "tufe_son_ay": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tufe Son Ay"
+          },
+          "uygulama": {
+            "title": "Uygulama",
+            "type": "string"
+          },
+          "veritabani": {
+            "enum": [
+              "hazir",
+              "yok",
+              "uyumsuz",
+              "okunamadi"
+            ],
+            "title": "Veritabani",
+            "type": "string"
+          }
+        },
+        "required": [
+          "uygulama",
+          "surum",
+          "demo",
+          "veritabani",
+          "salt_okuma",
+          "sema_surumu",
+          "tufe_son_ay",
+          "hata"
+        ],
+        "title": "Saglik",
+        "type": "object"
+      },
+      "SonYedek": {
+        "properties": {
+          "metin": {
+            "title": "Metin",
+            "type": "string"
+          },
+          "uyari": {
+            "title": "Uyari",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "metin",
+          "uyari"
+        ],
+        "title": "SonYedek",
+        "type": "object"
+      },
+      "StratejiDurumu": {
+        "properties": {
+          "ad": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ad"
+          },
+          "ayaklar": {
+            "items": {
+              "$ref": "#/components/schemas/AyakAgirligi"
+            },
+            "title": "Ayaklar",
+            "type": "array"
+          },
+          "baslangic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baslangic"
+          },
+          "hesaplandi": {
+            "title": "Hesaplandi",
+            "type": "boolean"
+          },
+          "kod": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kod"
+          },
+          "tanimli": {
+            "title": "Tanimli",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tanimli",
+          "kod",
+          "ad",
+          "baslangic",
+          "hesaplandi",
+          "ayaklar"
+        ],
+        "title": "StratejiDurumu",
+        "type": "object"
+      },
+      "Tampon": {
+        "properties": {
+          "bilgi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bilgi"
+          },
+          "fazla_nakit_tl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fazla Nakit Tl"
+          },
+          "tampon_tl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tampon Tl"
+          },
+          "tanimli": {
+            "title": "Tanimli",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tanimli",
+          "tampon_tl",
+          "fazla_nakit_tl",
+          "bilgi"
+        ],
+        "title": "Tampon",
+        "type": "object"
+      },
+      "Tazelik": {
+        "properties": {
+          "esik_gun": {
+            "title": "Esik Gun",
+            "type": "integer"
+          },
+          "eski_sayisi": {
+            "title": "Eski Sayisi",
+            "type": "integer"
+          },
+          "fiyatsiz": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fiyatsiz",
+            "type": "array"
+          },
+          "satirlar": {
+            "items": {
+              "$ref": "#/components/schemas/TazelikSatiri"
+            },
+            "title": "Satirlar",
+            "type": "array"
+          }
+        },
+        "required": [
+          "esik_gun",
+          "eski_sayisi",
+          "fiyatsiz",
+          "satirlar"
+        ],
+        "title": "Tazelik",
+        "type": "object"
+      },
+      "TazelikSatiri": {
+        "properties": {
+          "ad": {
+            "title": "Ad",
+            "type": "string"
+          },
+          "fiyat": {
+            "$ref": "#/components/schemas/FiyatBilgisi"
+          },
+          "varlik": {
+            "title": "Varlik",
+            "type": "string"
+          }
+        },
+        "required": [
+          "varlik",
+          "ad",
+          "fiyat"
+        ],
+        "title": "TazelikSatiri",
+        "type": "object"
+      },
+      "Toplam": {
+        "properties": {
+          "deger_tl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deger Tl"
+          },
+          "donem": {
+            "$ref": "#/components/schemas/DonemDegisimi"
+          },
+          "eksik": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Eksik",
+            "type": "array"
+          },
+          "etiket": {
+            "title": "Etiket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deger_tl",
+          "eksik",
+          "etiket",
+          "donem"
+        ],
+        "title": "Toplam",
+        "type": "object"
+      },
+      "TufeDurumu": {
+        "properties": {
+          "bilgi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bilgi"
+          },
+          "kural": {
+            "title": "Kural",
+            "type": "string"
+          },
+          "son_ay": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Son Ay"
+          }
+        },
+        "required": [
+          "son_ay",
+          "kural",
+          "bilgi"
+        ],
+        "title": "TufeDurumu",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "VarlikSatiri": {
+        "properties": {
+          "ad": {
+            "title": "Ad",
+            "type": "string"
+          },
+          "agirlik_yuzde": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agirlik Yuzde"
+          },
+          "birim": {
+            "title": "Birim",
+            "type": "string"
+          },
+          "deger_tl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deger Tl"
+          },
+          "fiyat": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FiyatBilgisi"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hesaplar": {
+            "items": {
+              "$ref": "#/components/schemas/HesapSatiri"
+            },
+            "title": "Hesaplar",
+            "type": "array"
+          },
+          "maliyet": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Maliyet"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "miktar": {
+            "title": "Miktar",
+            "type": "string"
+          },
+          "tur": {
+            "title": "Tur",
+            "type": "string"
+          },
+          "varlik": {
+            "title": "Varlik",
+            "type": "string"
+          }
+        },
+        "required": [
+          "varlik",
+          "ad",
+          "tur",
+          "birim",
+          "miktar",
+          "deger_tl",
+          "fiyat",
+          "maliyet",
+          "agirlik_yuzde",
+          "hesaplar"
+        ],
+        "title": "VarlikSatiri",
+        "type": "object"
+      },
+      "Varliklar": {
+        "properties": {
+          "agirlik_aciklama": {
+            "title": "Agirlik Aciklama",
+            "type": "string"
+          },
+          "etiket": {
+            "title": "Etiket",
+            "type": "string"
+          },
+          "kovalar": {
+            "items": {
+              "$ref": "#/components/schemas/KovaGrubu"
+            },
+            "title": "Kovalar",
+            "type": "array"
+          },
+          "tarih": {
+            "title": "Tarih",
+            "type": "string"
+          },
+          "toplam_tl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Toplam Tl"
+          }
+        },
+        "required": [
+          "tarih",
+          "etiket",
+          "agirlik_aciklama",
+          "toplam_tl",
+          "kovalar"
+        ],
+        "title": "Varliklar",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Piyasa Tarayıcı dashboard",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/aylik-seri": {
+      "get": {
+        "operationId": "aylik_seri_api_aylik_seri_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AylikSeri"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Aylik Seri"
+      }
+    },
+    "/api/genel-bakis": {
+      "get": {
+        "operationId": "genel_bakis_api_genel_bakis_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "donem",
+            "required": false,
+            "schema": {
+              "default": "ay",
+              "enum": [
+                "ay",
+                "ceyrek",
+                "yil"
+              ],
+              "title": "Donem",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenelBakis"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Genel Bakis"
+      }
+    },
+    "/api/kurallar": {
+      "get": {
+        "operationId": "kurallar_api_kurallar_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Kurallar"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Kurallar"
+      }
+    },
+    "/api/saglik": {
+      "get": {
+        "operationId": "saglik_api_saglik_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saglik"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Saglik"
+      }
+    },
+    "/api/varliklar": {
+      "get": {
+        "operationId": "varliklar_api_varliklar_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "tarih",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tarih"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Varliklar"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Varliklar"
+      }
+    }
+  }
+}

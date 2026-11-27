@@ -9,3 +9,5 @@ ruff==0.17.3
 pytest==9.2.0
 # Özellik tabanlı testler
 hypothesis==6.170.14
+# FastAPI TestClient (dashboard API testleri)
+httpx2==2.16.0

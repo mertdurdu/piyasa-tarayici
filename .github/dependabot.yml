@@ -1,0 +1,25 @@
+# Haftalık bağımlılık güncelleme önerileri. Sürüm kuralı (en az 14 gün önce yayımlanmış) cooldown ile uygulanır.
+# pip: requirements.txt, requirements-dev.txt ve requirements-kilit.txt; doğrudan bir sürüm değişince kilit
+# dosyası README "Bağımlılıklar" adımlarıyla yeniden üretilir (tests/test_bagimlilik_kilidi.py tutarlılığı denetler).
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 14
+    open-pull-requests-limit: 5
+  - package-ecosystem: "npm"
+    directory: "/arayuz"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 14
+    open-pull-requests-limit: 5
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 14

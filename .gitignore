@@ -26,3 +26,10 @@ yedekler/
 *.xlsx
 *.xls
 !tests/veri/*.csv
+# Üçüncü taraf tasarım referansları (ekran görüntüleri commit edilmez)
+design-references/
+# Dashboard arayüzü: npm paketleri, derleme çıktısı ve Playwright çıktıları
+arayuz/node_modules/
+arayuz/dist/
+arayuz/test-results/
+arayuz/playwright-report/

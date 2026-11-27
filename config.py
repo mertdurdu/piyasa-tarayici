@@ -175,6 +175,29 @@ except ImportError:
 # portfoy_durum.py son yedek bu kadar günden eskiyse ya da hiç yedek yoksa uyarır
 YEDEK_UYARI_GUN = 7
 
+# Yerel dashboard (baslat.py, dashboard_api.py). Veritabanına yalnızca okumak için bağlanır.
+# Sunucu yalnızca bu adreste çalışır; başka bir adres (0.0.0.0 gibi) kodda reddedilir.
+DASHBOARD_HOST = "127.0.0.1"
+DASHBOARD_PORT = 8765
+# Dashboard'da fiyatın tarihi ve kaynağı her zaman görünür. "Eski" etiketi yalnızca elle ve tefas_dosya
+# kaynaklı fiyat bu kadar takvim gününden eskiyse çıkar. Fiyatlar ayda bir girildiği için portfoy_durum.py'nin
+# 5 iş günü eşiği dashboard'da sürekli uyarı üretirdi; 35 gün, aylık rutinin bir hafta gecikmesine izin verir.
+# portfoy_durum.py'nin kendi uyarısı (5 iş günü) değişmez.
+DASHBOARD_FIYAT_ESKI_GUN = 35
+# Yıllık dengeleme günü (ay, gün). Ara dönemde dengeleme yapılmaz, sapma bandı yoktur.
+DENGELEME_AY_GUN = (12, 31)
+# Strateji portföyünün ay sonu reel düşüşü bu yüzdeyi geçerse: satış yok, sonraki dengeleme gününde
+# zorunlu gözden geçirme. Dashboard bunu kural metni olarak gösterir; alarm değildir.
+GOZDEN_GECIRME_REEL_DUSUS_YUZDE = 35
+# Vadesiz hesapta kalan bir aylık gider tamponu (tam sayı TL). Kişisel olduğu için burada değer yoktur;
+# isteğe bağlı olarak config_yerel.py'de tanımlanır, örnek: NAKIT_TAMPONU_TL = 30000
+# Tanımlı değilse dashboard "fazla nakit" mesajını üretmez ve "tampon tanımlı değil" yazar.
+NAKIT_TAMPONU_TL = None
+try:
+    from config_yerel import NAKIT_TAMPONU_TL  # noqa: F401
+except ImportError:
+    pass
+
 # PNG grafiklerin kaydedileceği klasörler
 GRAFIK_KLASORU = "grafikler"
 GOSTERGE_GRAFIK_KLASORU = "grafikler/gostergeler"
