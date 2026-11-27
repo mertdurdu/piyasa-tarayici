@@ -53,7 +53,9 @@ def eski_demolari_temizle(kok=None):
 
 
 def port_bos_mu(host, port):
-    """Port bu adreste dinlemeye açılabiliyor mu (kısa bir bağlama denemesi)."""
+    """Port bu adreste dinlemeye açılabiliyor mu (kısa bir bağlama denemesi). Yalnızca 127.0.0.1 denenir."""
+    if host != YEREL_ADRES:
+        raise ValueError(f"Port denetimi yalnızca {YEREL_ADRES} adresinde yapılır; '{host}' kabul edilmez.")
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as soket:
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
             # Windows: başka bir sürecin aynı portu paylaşmasına izin verme
@@ -111,7 +113,8 @@ def main(argv=None):
                 print(f"config_yerel.py: {hata}", file=sys.stderr)
                 return 1
             ayar = api.Ayar(vt_yolu=config.VERITABANI_YOLU, yedek_klasorleri=tuple(config.YEDEK_KLASORLERI),
-                            tampon_kurus=tampon, gelistirme=args.gelistirme)
+                            tampon_kurus=tampon, gelistirme=args.gelistirme,
+                            logo_klasoru=str(api.LOGO_KLASORU))
         sunucu = uvicorn.Server(sunucu_ayari(api.uygulama_olustur(ayar)))
         adres = f"http://{DASHBOARD_HOST}:{DASHBOARD_PORT}/"
         print(f"Dashboard: {adres} ({'DEMO, uydurma veri' if args.demo else 'salt okuma'}). Kapatmak için Ctrl+C.")

@@ -2,8 +2,9 @@
 
 Bir tarihteki değer, o tarihin ayının TÜFE'siyle reelleştirilir; ancak yalnızca o ayın TÜFE'si hesap
 tarihinde yayımlanmışsa. Bir ayın TÜFE'si izleyen ayın config.TUFE_YAYIN_GUNU. gününde yayımlanmış
-sayılır (ay sonu + TUFE_YAYIN_GUNU gün). Ayın TÜFE'si henüz yayımlanmamışsa hesap tarihinde yayımlanmış
-son TÜFE kullanılır ve değer "geçici" işaretlenir; TÜFE yayımlanınca değer düzelir.
+sayılır (ay sonu + TUFE_YAYIN_GUNU gün). Ayın TÜFE'si henüz yayımlanmamışsa o tarih için reel değer YOKTUR
+ve tarih "geçici" işaretlenir (geçici = TÜFE'si bekleniyor). Son yayımlanan TÜFE ile bölmek o ayın
+enflasyonunu sıfır saymak olurdu; bu yüzden yapılmaz (tasarım turu 2, 27.11.2026).
 
 Geleceğe bakmaz: sonuç yalnızca hesap tarihine kadar yayımlanmış TÜFE satırlarına bağlıdır.
 
@@ -18,7 +19,7 @@ from config import TUFE_YAYIN_GUNU, evds_dosya_yolu
 AY_ADLARI = ("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim",
              "Kasım", "Aralık")
 KURAL_ETIKETI = (f"Reel değer, tarihin ayının TÜFE'siyle hesaplanır. TÜFE izleyen ayın {TUFE_YAYIN_GUNU}'inde "
-                 "yayımlanmış sayılır; yayımlanmamış ayda son yayımlanan TÜFE kullanılır ve değer geçicidir.")
+                 "yayımlanmış sayılır; TÜFE'si yayımlanmamış ay için reel değer gösterilmez.")
 
 
 class TufeHatasi(ValueError):
@@ -57,11 +58,12 @@ def yayimlanmis(tufe, hesap_tarihi):
 def reel_carpan(tarihler, tufe, hesap_tarihi):
     """Her tarih için reelleştirmede bölünecek TÜFE değerini ve geçici bayrağını döndürür.
 
-    Döndürür: tarihler indeksli DataFrame; sütunlar "tufe" (float; TÜFE yoksa NaN), "gecici" (bool) ve
+    Döndürür: tarihler indeksli DataFrame; sütunlar "tufe" (float; reel değer yoksa NaN), "gecici" (bool) ve
     "tufe_ayi" (kullanılan TÜFE'nin ayı, pd.Period ya da NaT).
     - Tarihin ayının TÜFE'si hesap tarihinde yayımlanmışsa o değer, geçici değil.
-    - Yayımlanmamışsa ve ay, yayımlanmış son aydan sonraysa yayımlanmış son değer, geçici.
-    - Ay yayımlanmış ilk aydan önceyse ya da seride boşluk varsa NaN (reel değer yok).
+    - Yayımlanmamışsa ve ay, yayımlanmış son aydan sonraysa NaN ve geçici (TÜFE'si bekleniyor; yayımlanınca
+      değer gelir). Son yayımlanan TÜFE kullanılmaz: o ayın enflasyonunu sıfır saymak olurdu.
+    - Ay yayımlanmış ilk aydan önceyse ya da seride boşluk varsa NaN, geçici değil (reel değer hiç yok).
     """
     tarihler = pd.DatetimeIndex(pd.to_datetime(list(tarihler))).normalize()
     yayinda = yayimlanmis(tufe, hesap_tarihi)
@@ -74,9 +76,9 @@ def reel_carpan(tarihler, tufe, hesap_tarihi):
             geciciler.append(False)
             aylar.append(ay)
         elif son_ay is not None and ay > son_ay:
-            degerler.append(float(yayinda.iloc[-1]))
+            degerler.append(float("nan"))
             geciciler.append(True)
-            aylar.append(son_ay)
+            aylar.append(pd.NaT)
         else:
             degerler.append(float("nan"))
             geciciler.append(False)
@@ -90,12 +92,20 @@ def ay_adi(ay):
 
 
 def gecici_notu(tarih, hesap_tarihi):
-    """Geçici reel değer için kısa açıklama, ör. "geçici: Kasım TÜFE'si 05.12'de".
+    """Reel değeri henüz olmayan (geçici) tarih için kısa açıklama, ör. "Kasım TÜFE'si 05.12'de".
 
     Yayın günü geçtiği halde TÜFE veride yoksa veri dosyasının güncellenmesi gerektiğini söyler.
     """
     ay = pd.Timestamp(tarih).to_period("M")
     yayin = yayin_tarihi(ay)
     if yayin <= pd.Timestamp(hesap_tarihi).normalize():
-        return f"geçici: {ay_adi(ay)} TÜFE'si veride yok (EVDS verisini güncelleyin)"
-    return f"geçici: {ay_adi(ay)} TÜFE'si {yayin:%d.%m}'de"
+        return f"{ay_adi(ay)} TÜFE'si veride yok (EVDS verisini güncelleyin)"
+    return f"{ay_adi(ay)} TÜFE'si {yayin:%d.%m}'de"
+
+
+def son_yayimlanan_ay_sonu(tufe, hesap_tarihi):
+    """Hesap tarihinde TÜFE'si yayımlanmış son ayın son günü (datetime.date); yayımlanmış ay yoksa None."""
+    yayinda = yayimlanmis(tufe, hesap_tarihi)
+    if not len(yayinda):
+        return None
+    return yayinda.index[-1].to_timestamp(how="end").date()

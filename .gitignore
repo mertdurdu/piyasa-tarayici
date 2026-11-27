@@ -33,3 +33,7 @@ arayuz/node_modules/
 arayuz/dist/
 arayuz/test-results/
 arayuz/playwright-report/
+# Kişisel kurum/varlık simgeleri (marka logoları commit edilmez; kod yalnızca yerelden okur)
+arayuz/public/yerel-logolar/
+# Playwright MCP oturum çıktıları (sayfa anlık görüntüleri, konsol kayıtları)
+.playwright-mcp/

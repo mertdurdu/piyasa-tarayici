@@ -1,0 +1,4 @@
+{
+  "aciklama": "Satır içi stile izin verilen tek istisna: NumberFlow'un gölge DOM stili (SHA-256). src/csp.test.tsx doğrular; dashboard_api.py CSP'ye ekler.",
+  "stil_ozetleri": ["sha256-HR6/MuuYfB8aijiNP5MPm3YOR8WqVmL7UkE3Q8OslTs="]
+}

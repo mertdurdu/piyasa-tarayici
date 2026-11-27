@@ -82,3 +82,75 @@ export function tazelikEtiketi(fiyat: FiyatTazeligi): string {
   const temel = `${tarih(fiyat.tarih)} · ${fiyat.kaynak_etiketi}`;
   return fiyat.eski ? `${temel} · eski` : temel;
 }
+
+/** API'nin ondalık metnini sayıya çevirir (yalnızca çizim ve rakam geçişi için; hesap yapılmaz). */
+export function sayi(metin: string): number {
+  return sayiyaCevir(metin);
+}
+
+const KISA_AYLAR = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"] as const;
+
+/** Grafik ekseni için kısa ay adı: "2026-01-31" -> "Oca" */
+export function ayKisa(metin: string): string {
+  const eslesme = /^(\d{4})-(\d{2})-(\d{2})$/.exec(metin);
+  const ad = eslesme ? KISA_AYLAR[Number(eslesme[2]) - 1] : undefined;
+  if (!eslesme || ad === undefined) throw new Error(`Geçersiz tarih: ${metin}`);
+  return ad;
+}
+
+/** Ay sonu tarihinin ayı: "2026-01-31" -> "Ocak 2026" */
+export function tarihinAyi(metin: string): string {
+  return ay(metin.slice(0, 7));
+}
+
+const kisaOndalik = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 });
+
+/** Grafik ekseni için kısa tutar (kısaltma harfi yok): 800000 -> "₺800 bin", 1250000 -> "₺1,3 milyon" */
+export function kisaTl(deger: number): string {
+  const mutlak = Math.abs(deger);
+  const isaret = deger < 0 ? EKSI : "";
+  if (mutlak >= 1_000_000) return `${isaret}₺${kisaOndalik.format(mutlak / 1_000_000)} milyon`;
+  if (mutlak >= 1_000) return `${isaret}₺${kisaOndalik.format(mutlak / 1_000)} bin`;
+  return `${isaret}₺${kisaOndalik.format(mutlak)}`;
+}
+
+/*
+ * Sayı hassasiyeti (tasarım turu 2, B3). Yalnızca gösterim: tam değer title/aria'da kalır.
+ * Miktar: gram 2, fon payı 2, kripto adedi en çok 8 anlamlı basamak, diğerleri en çok 8 ondalık.
+ * Fiyat: gram altın 2, fon 6 (TEFAS biçimi), kripto TL'de 0, diğerleri 2–6 ondalık.
+ */
+const ikiOndalik = new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const anlamli8 = new Intl.NumberFormat("tr-TR", { maximumSignificantDigits: 8 });
+const fiyatBicimleri = {
+  metal: new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", minimumFractionDigits: 2,
+    maximumFractionDigits: 2 }),
+  fon: new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", minimumFractionDigits: 6,
+    maximumFractionDigits: 6 }),
+  kripto: new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", minimumFractionDigits: 0,
+    maximumFractionDigits: 0 }),
+  diger: new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", minimumFractionDigits: 2,
+    maximumFractionDigits: 6 }),
+} as const;
+
+/** Varlık miktarı, türüne göre hassasiyetle: ("27.13013454", "metal") -> "27,13" */
+export function varlikMiktari(metin: string | null | undefined, tur: string): string {
+  if (metin == null) return BOS;
+  const s = sayiyaCevir(metin);
+  if (tur === "metal" || tur === "fon") return eksiIsareti(ikiOndalik.format(s));
+  if (tur === "kripto") return eksiIsareti(anlamli8.format(s));
+  return eksiIsareti(miktarBicimi.format(s));
+}
+
+/** Birim fiyat, varlık türüne göre: ("2.00339932", "fon") -> "₺2,003399", ("2989590.6", "kripto") -> "₺2.989.591" */
+export function varlikFiyati(metin: string | null | undefined, tur: string): string {
+  if (metin == null) return BOS;
+  const bicim = tur === "metal" || tur === "fon" || tur === "kripto" ? fiyatBicimleri[tur] : fiyatBicimleri.diger;
+  return eksiIsareti(bicim.format(sayiyaCevir(metin)));
+}
+
+/** İşaretli tutar (hedeften fark gibi): "8276.34" -> "+₺8.276,34", "-12.00" -> "−₺12,00", "0.00" -> "₺0,00" */
+export function isaretliTl(metin: string | null | undefined): string {
+  if (metin == null) return BOS;
+  const s = sayiyaCevir(metin);
+  return s > 0 ? `+${tl(metin)}` : tl(metin);
+}

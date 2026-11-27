@@ -77,6 +77,17 @@
           "hedefte": {
             "title": "Hedefte",
             "type": "boolean"
+          },
+          "toplam_icindeki_yuzde": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Toplam Icindeki Yuzde"
           }
         },
         "required": [
@@ -84,6 +95,7 @@
           "ad",
           "deger_tl",
           "agirlik_yuzde",
+          "toplam_icindeki_yuzde",
           "hedef_yuzde",
           "fark_puan",
           "fark_tl",
@@ -198,6 +210,28 @@
               }
             ],
             "title": "Toplam Tl"
+          },
+          "yatirilan_reel_tl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yatirilan Reel Tl"
+          },
+          "yatirilan_tl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yatirilan Tl"
           }
         },
         "required": [
@@ -205,7 +239,9 @@
           "ay_ici",
           "toplam_tl",
           "kovalar",
+          "yatirilan_tl",
           "reel_tl",
+          "yatirilan_reel_tl",
           "reel_gecici"
         ],
         "title": "AylikNokta",
@@ -224,6 +260,17 @@
             "title": "Reel Aciklama",
             "type": "string"
           },
+          "reel_bekleyen_notu": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reel Bekleyen Notu"
+          },
           "tarih": {
             "title": "Tarih",
             "type": "string"
@@ -232,6 +279,7 @@
         "required": [
           "tarih",
           "reel_aciklama",
+          "reel_bekleyen_notu",
           "noktalar"
         ],
         "title": "AylikSeri",
@@ -259,6 +307,14 @@
         "properties": {
           "baslangic_tarihi": {
             "title": "Baslangic Tarihi",
+            "type": "string"
+          },
+          "baslik": {
+            "title": "Baslik",
+            "type": "string"
+          },
+          "bitis_tarihi": {
+            "title": "Bitis Tarihi",
             "type": "string"
           },
           "degisim_tl": {
@@ -296,6 +352,17 @@
             ],
             "title": "Net Dis Akis Tl"
           },
+          "nominal_notu": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nominal Notu"
+          },
           "nominal_yuzde": {
             "anyOf": [
               {
@@ -332,22 +399,42 @@
           "reel": {
             "$ref": "#/components/schemas/ReelDegisim"
           },
+          "son_deger_tl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Son Deger Tl"
+          },
           "yontem": {
             "title": "Yontem",
+            "type": "string"
+          },
+          "yontem_kisa": {
+            "title": "Yontem Kisa",
             "type": "string"
           }
         },
         "required": [
           "donem",
           "donem_adi",
+          "baslik",
           "baslangic_tarihi",
+          "bitis_tarihi",
           "onceki_deger_tl",
+          "son_deger_tl",
           "degisim_tl",
           "net_dis_akis_tl",
           "piyasa_etkisi_tl",
           "nominal_yuzde",
+          "nominal_notu",
           "reel",
-          "yontem"
+          "yontem",
+          "yontem_kisa"
         ],
         "title": "DonemDegisimi",
         "type": "object"
@@ -395,6 +482,10 @@
           "ana_mesaj": {
             "$ref": "#/components/schemas/AnaMesaj"
           },
+          "bos": {
+            "title": "Bos",
+            "type": "boolean"
+          },
           "dengeleme": {
             "$ref": "#/components/schemas/Dengeleme"
           },
@@ -437,6 +528,7 @@
         },
         "required": [
           "tarih",
+          "bos",
           "ana_mesaj",
           "toplam",
           "kovalar",
@@ -496,6 +588,10 @@
             "title": "Kurum",
             "type": "string"
           },
+          "kurum_ad": {
+            "title": "Kurum Ad",
+            "type": "string"
+          },
           "maliyet": {
             "anyOf": [
               {
@@ -509,11 +605,17 @@
           "miktar": {
             "title": "Miktar",
             "type": "string"
+          },
+          "tur": {
+            "title": "Tur",
+            "type": "string"
           }
         },
         "required": [
           "kod",
+          "tur",
           "kurum",
+          "kurum_ad",
           "miktar",
           "deger_tl",
           "maliyet",
@@ -568,6 +670,17 @@
             ],
             "title": "Hedef Tl"
           },
+          "hedefe_kalan_tl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hedefe Kalan Tl"
+          },
           "kod": {
             "title": "Kod",
             "type": "string"
@@ -591,6 +704,7 @@
           "eksik",
           "hedef_tl",
           "doluluk_yuzde",
+          "hedefe_kalan_tl",
           "toplam_icindeki_yuzde"
         ],
         "title": "Kova",
@@ -652,6 +766,10 @@
             "title": "Deger Etiketi",
             "type": "string"
           },
+          "degisim_yontemi": {
+            "title": "Degisim Yontemi",
+            "type": "string"
+          },
           "dengeleme_ay": {
             "title": "Dengeleme Ay",
             "type": "integer"
@@ -696,10 +814,27 @@
           "tufe_yayin_gunu",
           "tufe_kurali",
           "deger_etiketi",
+          "degisim_yontemi",
           "metinler",
           "tavsiye_degil"
         ],
         "title": "Kurallar",
+        "type": "object"
+      },
+      "Logolar": {
+        "properties": {
+          "dosyalar": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Dosyalar",
+            "type": "object"
+          }
+        },
+        "required": [
+          "dosyalar"
+        ],
+        "title": "Logolar",
         "type": "object"
       },
       "Maliyet": {
@@ -977,6 +1112,17 @@
       },
       "Tazelik": {
         "properties": {
+          "en_eski_tarih": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "En Eski Tarih"
+          },
           "esik_gun": {
             "title": "Esik Gun",
             "type": "integer"
@@ -1003,6 +1149,7 @@
         "required": [
           "esik_gun",
           "eski_sayisi",
+          "en_eski_tarih",
           "fiyatsiz",
           "satirlar"
         ],
@@ -1057,13 +1204,36 @@
           "etiket": {
             "title": "Etiket",
             "type": "string"
+          },
+          "reel_donem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DonemDegisimi"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reel_donem_notu": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reel Donem Notu"
           }
         },
         "required": [
           "deger_tl",
           "eksik",
           "etiket",
-          "donem"
+          "donem",
+          "reel_donem",
+          "reel_donem_notu"
         ],
         "title": "Toplam",
         "type": "object"
@@ -1166,6 +1336,17 @@
             "title": "Birim",
             "type": "string"
           },
+          "deger_notu": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deger Notu"
+          },
           "deger_tl": {
             "anyOf": [
               {
@@ -1224,6 +1405,7 @@
           "birim",
           "miktar",
           "deger_tl",
+          "deger_notu",
           "fiyat",
           "maliyet",
           "agirlik_yuzde",
@@ -1237,6 +1419,10 @@
           "agirlik_aciklama": {
             "title": "Agirlik Aciklama",
             "type": "string"
+          },
+          "bos": {
+            "title": "Bos",
+            "type": "boolean"
           },
           "etiket": {
             "title": "Etiket",
@@ -1267,6 +1453,7 @@
         },
         "required": [
           "tarih",
+          "bos",
           "etiket",
           "agirlik_aciklama",
           "toplam_tl",
@@ -1362,6 +1549,24 @@
           }
         },
         "summary": "Kurallar"
+      }
+    },
+    "/api/logolar": {
+      "get": {
+        "operationId": "logolar_api_logolar_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Logolar"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Logolar"
       }
     },
     "/api/saglik": {

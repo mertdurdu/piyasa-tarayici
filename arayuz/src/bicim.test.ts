@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { ay, miktar, puan, tarih, tazelikEtiketi, tl, yuzde } from "./bicim";
+import {
+  ay, ayKisa, isaretliTl, kisaTl, miktar, puan, sayi, tarih, tarihinAyi, tazelikEtiketi, tl, varlikFiyati,
+  varlikMiktari, yuzde,
+} from "./bicim";
 
 describe("tr-TR biçim", () => {
   it("TL: binlik nokta, ondalık virgül, ₺", () => {
@@ -44,5 +47,44 @@ describe("tr-TR biçim", () => {
       .toBe("20.11.2026 · elle, banka alış");
     expect(tazelikEtiketi({ tarih: "2026-09-01", kaynak_etiketi: "TEFAS dosyası", eski: true }))
       .toBe("01.09.2026 · TEFAS dosyası · eski");
+  });
+});
+
+describe("grafik ve tablo biçimleri", () => {
+  it("kısa ay, ay sonu ayı, kısa tutar (kısaltma harfi yok)", () => {
+    expect(ayKisa("2026-01-31")).toBe("Oca");
+    expect(ayKisa("2026-08-31")).toBe("Ağu");
+    expect(tarihinAyi("2026-02-28")).toBe("Şubat 2026");
+    expect(kisaTl(800000)).toBe("₺800 bin");
+    expect(kisaTl(716816.27)).toBe("₺716,8 bin");
+    expect(kisaTl(1250000)).toBe("₺1,3 milyon");
+    expect(kisaTl(0)).toBe("₺0");
+    expect(kisaTl(-2500)).toBe("−₺2,5 bin");
+    expect(() => ayKisa("2026-13-01")).toThrow();
+  });
+
+  it("miktar hassasiyeti: gram 2, fon payı 2, kripto en çok 8 anlamlı basamak", () => {
+    expect(varlikMiktari("27.13013454", "metal")).toBe("27,13");
+    expect(varlikMiktari("69454.16981912", "fon")).toBe("69.454,17");
+    expect(varlikMiktari("0.00201596", "kripto")).toBe("0,00201596");
+    expect(varlikMiktari("1.234567891", "kripto")).toBe("1,2345679");
+    expect(varlikMiktari("1500", "tl")).toBe("1.500");
+    expect(varlikMiktari(null, "fon")).toBe("—");
+  });
+
+  it("fiyat hassasiyeti: altın 2, fon 6, kripto 0", () => {
+    expect(varlikFiyati("5136.18395419", "metal")).toBe("₺5.136,18");
+    expect(varlikFiyati("2.00339932", "fon")).toBe("₺2,003399");
+    expect(varlikFiyati("4.8", "fon")).toBe("₺4,800000");
+    expect(varlikFiyati("2989590.599712", "kripto")).toBe("₺2.989.591");
+    expect(varlikFiyati("12.5", "diger")).toBe("₺12,50");
+  });
+
+  it("işaretli tutar ve sayı", () => {
+    expect(isaretliTl("8276.34")).toBe("+₺8.276,34");
+    expect(isaretliTl("-12974.06")).toBe("−₺12.974,06");
+    expect(isaretliTl("0.00")).toBe("₺0,00");
+    expect(sayi("6.54")).toBe(6.54);
+    expect(() => sayi("6,54")).toThrow();
   });
 });
