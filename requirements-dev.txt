@@ -4,7 +4,7 @@
 # Bağımlılık güvenlik denetimi
 pip-audit==2.10.1
 # Lint: sözdizimi, pyflakes, bugbear (ayarı pyproject.toml'da)
-ruff==0.17.3
+ruff==0.17.5
 # Test çalıştırıcı
 pytest==9.2.0
 # Özellik tabanlı testler
