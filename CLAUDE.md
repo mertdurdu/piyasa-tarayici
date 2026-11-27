@@ -51,7 +51,7 @@ Tüm Python betikleri kök dizindedir (paket yapısı yok). Aşağıdakilerin he
    - Analiz sağlamlaştırma: bitti (20.11.2026). Tek seferlik betik `analiz_saglamlik.py` (BIST getiri endeksi + reel düşüş a/b/c); rapor `raporlar/analiz_saglamlik.md` git dışı. Walk-forward denetçi tarafında yapıldı. Özetlerde düşüşün ana rakamı ay sonu (yöntem c), günlük değer kur sıçraması notuyla yanında. Sonraki işler: reel CAGR ile reel düşüş farklı TÜFE kuralı kullanıyor (dashboard planında tek kurala bağlanacak).
    - Altyapı temizliği: yerel gitleaks 8.30.1 ve pre-commit kancası, `vade-ac` ileri tarihli başlangıç (en fazla 7 gün, `portfoy_kayit.VADE_EN_FAZLA_ILERI_GUN`; `kar-payi` listesi başlamamış vadeyi göstermez), `portfoy_backtest.py` varlık kodlarının sıralı işlenmesi, README'ye yedeğin makine dışı kopyası ve prova bölümü: bitti (PR #5, 21.11.2026). Plan: `raporlar/altyapi_plan.md`.
 4. Dashboard. Plan: `raporlar/dashboard_plan.md` (K1–K9 kararları ve D1–D4 düzeltmeleriyle).
-   - Parça 1 (salt-okuma API, `tufe.py`, demo verisi, `baslat.py`, güvenlik testleri, arayüz iskeleti, CI ve Dependabot, Python kilit dosyası): uygulandı, dal `dashboard-parca1` (merge kullanıcı onayıyla).
+   - Parça 1 (salt-okuma API, `tufe.py`, demo verisi, `baslat.py`, güvenlik testleri, arayüz iskeleti, CI ve Dependabot, Python kilit dosyası): bitti (PR #6). Sıradaki: Parça 2a.
    - Sıra: Parça 2a (Genel Bakış ve Varlıklar, demo veriyle Playwright MCP görüntüsü ve kullanıcı onayı) → Parça 0 (backtest'leri `tufe.py`'ye bağlama, önce/sonra; 2a'dan sonra, aynı anda tek dal) → Parça 2b (gerçek veri; kullanıcı açar) → Performans, Dengeleme, Analiz, İşlemler.
 
 Her yeni iş için önce plan yazılır ve kullanıcıya sunulur. Onay olmadan kod yazılmaz.
