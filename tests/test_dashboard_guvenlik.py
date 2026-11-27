@@ -170,6 +170,13 @@ def test_baska_adres_reddedilir(host):
         baslat.sunucu_ayari(object(), host=host)
 
 
+@pytest.mark.parametrize("host", ["0.0.0.0", "localhost", "::", "192.168.1.10", ""])
+def test_port_denetimi_yalnizca_127_0_0_1(host):
+    # Dış arayüzde kısa süreli de olsa bağlama denemesi yapılmaz
+    with pytest.raises(ValueError):
+        baslat.port_bos_mu(host, 8765)
+
+
 @pytest.fixture
 def dolu_port():
     soket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
