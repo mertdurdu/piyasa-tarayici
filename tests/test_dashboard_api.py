@@ -63,7 +63,8 @@ def test_genel_bakis(istemci):
                               "aciklama": None, "digerleri": []}
     assert g["toplam"]["etiket"] == "Bugünkü fiyatla değer (vergi ve masraf öncesi)"
     kovalar = {k["kod"]: k for k in g["kovalar"]}
-    assert list(kovalar) == ["STRATEJI", "ACIL", "PLAN_DISI", "DAGITILMAMIS"]
+    # Para planı sırası (ekranlarda ve API'de aynı)
+    assert list(kovalar) == ["STRATEJI", "ACIL", "DAGITILMAMIS", "PLAN_DISI"]
     assert sum(D(k["deger_tl"]) for k in g["kovalar"]) == D(g["toplam"]["deger_tl"])
     assert kovalar["ACIL"]["hedef_tl"] == "150000.00" and kovalar["ACIL"]["doluluk_yuzde"] is not None
     ayaklar = g["strateji"]["ayaklar"]
@@ -91,12 +92,17 @@ def test_donem_degisimi_ve_gecici_reel(istemci, demo_yollari):
     finally:
         b.close()
     assert D(donem["net_dis_akis_tl"]) * 100 == yatirma // 10**6
-    # Kasım TÜFE'si yayımlanmadı: reel geçici, Ekim TÜFE'siyle (iki uç da Ekim) reel = nominal
-    assert donem["reel"]["gecici"] is True
-    assert donem["reel"]["notu"] == "geçici: Kasım TÜFE'si 05.12'de"
-    assert donem["reel"]["yuzde"] == donem["nominal_yuzde"]
+    assert donem["baslik"] == "Bu ay (31.10.2026 sonrası)" and donem["bitis_tarihi"] == "2026-11-26"
+    # Kasım TÜFE'si yayımlanmadı: reel RAKAM YOK (son TÜFE ile bölmek Kasım enflasyonunu sıfır saymak olurdu)
+    assert donem["reel"] == {"yuzde": None, "gecici": True, "notu": "Kasım TÜFE'si 05.12'de"}
+    assert donem["nominal_yuzde"] is not None
+    assert donem["yontem_kisa"] == "Yeni para hariç, yaklaşık."
     yil = istemci.get("/api/genel-bakis?donem=yil").json()["toplam"]["donem"]
     assert yil["baslangic_tarihi"] == "2025-12-31" and yil["nominal_yuzde"] is None  # yıl başında değer yok
+    # Nominalin nedeni TÜFE notuyla ezilmez (denetçi, tur 2): ayrı alanda
+    assert yil["nominal_notu"] == "Dönem başında değer yok; yüzde hesaplanmaz."
+    assert yil["reel"] == {"yuzde": None, "gecici": True, "notu": "Kasım TÜFE'si 05.12'de"}
+    assert donem["nominal_notu"] is None
     assert istemci.get("/api/genel-bakis?donem=hafta").status_code == 422
 
 
@@ -147,11 +153,17 @@ def test_aylik_seri(istemci):
     assert s["reel_aciklama"].startswith("Reel değerler Ekim 2026 TL'siyle")
     ekim, kasim = noktalar[-2], noktalar[-1]
     assert ekim["reel_tl"] == ekim["toplam_tl"] and ekim["reel_gecici"] is False
-    assert kasim["reel_gecici"] is True
+    assert ekim["yatirilan_reel_tl"] is not None
+    # Kasım TÜFE'si yayımlanmadı: reel değer yok (çizilmez), geçici = bekleniyor
+    assert kasim["reel_gecici"] is True and kasim["reel_tl"] is None and kasim["yatirilan_reel_tl"] is None
+    assert s["reel_bekleyen_notu"] == "Kasım TÜFE'si 05.12'de"
     assert all(not n["reel_gecici"] for n in noktalar[:-1])
     for n in noktalar:
+        assert list(n["kovalar"]) == ["STRATEJI", "ACIL", "DAGITILMAMIS", "PLAN_DISI"]
         assert sum(D(v) for v in n["kovalar"].values()) == D(n["toplam_tl"])
+    for n in noktalar[:-1]:
         assert D(n["reel_tl"]) >= D(n["toplam_tl"])  # uydurma TÜFE artıyor: eski TL bugün daha değerli
+        assert D(n["yatirilan_reel_tl"]) >= D(n["yatirilan_tl"])
 
 
 def test_varliklar(istemci):
@@ -216,7 +228,7 @@ def test_tl_metni(kurus, metin):
 def test_dis_akis_turleri_sorguyla_ayni():
     import inspect
 
-    kaynak = inspect.getsource(api.dis_akis_kurus)
+    kaynak = inspect.getsource(api.dis_akislar)
     assert "i.tur IN (" + ", ".join(f"'{t}'" for t in api.DIS_AKIS_TURLERI) + ")" in kaynak
 
 
@@ -332,8 +344,14 @@ def test_bozuk_veritabani_acik_mesaj(demo_yollari, tmp_path):
 def test_donem_basi_tufe_de_beklenirse_iki_not(demo_yollari):
     # 3 Kasım: dönem başı (31 Ekim) için Ekim TÜFE'si de henüz yayımlanmadı (5 Kasım)
     g = istemci_yap(demo_yollari, bugun=lambda: date(2026, 11, 3)).get("/api/genel-bakis").json()
-    notu = g["toplam"]["donem"]["reel"]["notu"]
-    assert notu == "geçici: Ekim TÜFE'si 05.11'de; geçici: Kasım TÜFE'si 05.12'de"
+    reel = g["toplam"]["donem"]["reel"]
+    assert reel["notu"] == "Ekim TÜFE'si 05.11'de; Kasım TÜFE'si 05.12'de" and reel["yuzde"] is None
+    seri = istemci_yap(demo_yollari, bugun=lambda: date(2026, 11, 3)).get("/api/aylik-seri").json()
+    assert seri["reel_bekleyen_notu"] == "Ekim TÜFE'si 05.11'de; Kasım TÜFE'si 05.12'de"
+    assert [n["tarih"] for n in seri["noktalar"] if n["reel_gecici"]] == ["2026-10-31", "2026-11-03"]
+    # Reel dönem Eylül sonuna bağlanır (Ekim TÜFE'si henüz yok)
+    assert g["toplam"]["reel_donem"]["bitis_tarihi"] == "2026-09-30"
+    assert g["toplam"]["reel_donem"]["baslik"] == "Eylül 2026"
 
 
 def test_gecmis_tarihte_fiyat_yasi_degerleme_gunune_gore(istemci):
@@ -414,3 +432,255 @@ def test_acilista_kilitli_veritabani_503(demo_yollari, monkeypatch):
     assert istemci.get("/api/saglik").json()["veritabani"] == "okunamadi"
     yanit = istemci.get("/api/varliklar")
     assert yanit.status_code == 503 and yanit.json()["detail"] == api.KILITLI
+
+
+# --- Parça 2a: ekranların kullandığı ek alanlar -------------------------------------------------------------
+
+
+def test_acil_hedefe_kalan(istemci, demo_yollari):
+    kovalar = {k["kod"]: k for k in istemci.get("/api/genel-bakis").json()["kovalar"]}
+    # Demo acil kovası hedefi (150.000 TL) aşmış: kalan sıfır, eksi yazılmaz
+    acil = kovalar["ACIL"]
+    assert D(acil["deger_tl"]) > D(acil["hedef_tl"]) and acil["hedefe_kalan_tl"] == "0.00"
+    # Hedefi olmayan kovada kalan yok
+    assert kovalar["STRATEJI"]["hedefe_kalan_tl"] is None
+    # Erken bir tarihte acil hedefin altında: kalan = hedef − değer
+    erken = istemci_yap(demo_yollari, bugun=lambda: date(2026, 3, 15)).get("/api/genel-bakis").json()
+    acil = {k["kod"]: k for k in erken["kovalar"]}["ACIL"]
+    assert D(acil["hedefe_kalan_tl"]) == D(acil["hedef_tl"]) - D(acil["deger_tl"]) > 0
+
+
+def test_tazelik_en_eski_tarih(istemci):
+    t = istemci.get("/api/genel-bakis").json()["tazelik"]
+    assert t["en_eski_tarih"] == min(s["fiyat"]["tarih"] for s in t["satirlar"])
+    # Demo: altın ve kripto elle, haftalık; son elle fiyat 20.11.2026
+    assert t["en_eski_tarih"] == "2026-11-20"
+
+
+def test_bos_veritabani(demo_yollari, tmp_path):
+    assert istemci_yap(demo_yollari).get("/api/genel-bakis").json()["bos"] is False
+    yol = str(tmp_path / "bos.db")
+    vt.kur(yol)
+    istemci = istemci_yap(demo_yollari, vt_yolu=yol)
+    g = istemci.get("/api/genel-bakis").json()
+    assert g["bos"] is True and g["toplam"]["deger_tl"] == "0.00"
+    assert g["tazelik"]["en_eski_tarih"] is None
+    assert istemci.get("/api/varliklar").json()["kovalar"] == []
+    assert istemci.get("/api/aylik-seri").json()["noktalar"] == []
+
+
+def test_bos_bayragi_iptal_edilen_islemi_saymaz(demo_yollari, tmp_path):
+    yol = str(tmp_path / "iptal.db")
+    vt.kur(yol)
+    b = vt.baglan(yol)
+    try:
+        pk.kurum_ekle(b, "ornek", "Örnek (uydurma)")
+        pk.hesap_ekle(b, "vadesiz", "ornek", "TL", None, "vadesiz", "2026-11-01", bugun=DEMO_BUGUN)
+        islem = pk.islem_kaydet(b, "2026-11-02", "YATIRMA", [Bacak("vadesiz", 100 * vt.KURUS_BASINA_MIKTAR)],
+                                karar_kaynagi="duzenli_birikim", bugun=DEMO_BUGUN)
+        pk.islem_iptal(b, islem["islem_id"])
+    finally:
+        b.close()
+    istemci = istemci_yap(demo_yollari, vt_yolu=yol)
+    assert istemci.get("/api/genel-bakis").json()["bos"] is True
+    # Hesap var ama etkin işlem yok: Varlıklar da aynı tanımla boş der (ağaç sıfır değerli de olsa)
+    v = istemci.get("/api/varliklar").json()
+    assert v["bos"] is True and v["kovalar"] != []
+    assert istemci_yap(demo_yollari).get("/api/varliklar").json()["bos"] is False
+
+
+def test_varlik_kurum_adi_ve_deger_notu(istemci, demo_yollari, tmp_path):
+    v = istemci.get("/api/varliklar").json()
+    altin = v["kovalar"][0]["ayaklar"][0]["varliklar"][0]
+    assert altin["deger_notu"] is None
+    assert altin["hesaplar"][0]["kurum"] == "ornekbanka"
+    assert altin["hesaplar"][0]["kurum_ad"] == "Örnek Katılım Bankası (demo)"
+    # Fiyatı olmayan fon: değer None, görünür neden metni
+    yol = str(tmp_path / "eksik.db")
+    vt.kur(yol)
+    b = vt.baglan(yol)
+    try:
+        pk.kurum_ekle(b, "ornek", "Örnek (uydurma)")
+        pk.hesap_ekle(b, "fon_tmg", "ornek", "TMG", "STRATEJI", "fon", "2026-11-01", bugun=DEMO_BUGUN)
+        pk.islem_kaydet(b, "2026-11-02", "ACILIS", [Bacak("fon_tmg", 5 * 10**8, None)], bugun=DEMO_BUGUN)
+    finally:
+        b.close()
+    fon = istemci_yap(demo_yollari, vt_yolu=yol).get("/api/varliklar").json()["kovalar"][0]["ayaklar"][0]
+    fon = fon["varliklar"][0]
+    assert fon["deger_tl"] is None and fon["fiyat"] is None
+    assert fon["deger_notu"] == "Fiyat yok (26.11.2026 veya öncesi); değer bilinmiyor."
+
+
+def test_yayimlanmis_tufe_yoksa_reel_seri_nedenini_soyler(demo_yollari, tmp_path):
+    # TÜFE dosyası var ama bütün ayları bugünden sonra yayımlanıyor: reel nokta yok, açıklama nedeni yazar
+    gelecek = tmp_path / "tufe.csv"
+    gelecek.write_text("Date,Deger\n2026-11-01,100\n2026-12-01,101\n", encoding="utf-8")
+    seri = istemci_yap(demo_yollari, tufe_yolu=str(gelecek)).get("/api/aylik-seri").json()
+    assert seri["reel_aciklama"] == api.TUFE_YAYIMLANMAMIS
+    assert seri["noktalar"] and all(n["reel_tl"] is None for n in seri["noktalar"])
+
+
+# --- Tasarım turu 2: reel dönem, yatırılan para, sıra, ağırlık, logolar ----------------------------------------
+
+
+def test_reel_donem_tufe_yayimlanmis_son_aya_baglanir(istemci):
+    t = istemci.get("/api/genel-bakis?donem=ay").json()["toplam"]
+    rd = t["reel_donem"]
+    assert t["reel_donem_notu"] is None
+    assert (rd["baslik"], rd["baslangic_tarihi"], rd["bitis_tarihi"]) == ("Ekim 2026", "2026-09-30", "2026-10-31")
+    # İki uç da yayımlanmış: reel rakam var, nominal yanında
+    assert rd["reel"]["gecici"] is False and rd["reel"]["yuzde"] is not None and rd["nominal_yuzde"] is not None
+    assert D(rd["degisim_tl"]) == D(rd["net_dis_akis_tl"]) + D(rd["piyasa_etkisi_tl"])
+    assert D(rd["son_deger_tl"]) - D(rd["onceki_deger_tl"]) == D(rd["degisim_tl"])
+    # Uydurma TÜFE artıyor: reel getiri nominalden küçük
+    assert D(rd["reel"]["yuzde"]) < D(rd["nominal_yuzde"])
+    ceyrek = istemci.get("/api/genel-bakis?donem=ceyrek").json()["toplam"]["reel_donem"]
+    assert ceyrek["baslik"] == "2026 4. çeyrek, Ekim sonuna kadar" and ceyrek["baslangic_tarihi"] == "2026-09-30"
+    yil = istemci.get("/api/genel-bakis?donem=yil").json()["toplam"]["reel_donem"]
+    assert (yil["baslik"], yil["baslangic_tarihi"]) == ("2026, Ekim sonuna kadar", "2025-12-31")
+
+
+@pytest.mark.parametrize("donem, bitis, beklenen", [
+    ("ay", date(2026, 10, 31), "Ekim 2026"),
+    ("ceyrek", date(2026, 9, 30), "2026 3. çeyrek"),
+    ("ceyrek", date(2026, 11, 30), "2026 4. çeyrek, Kasım sonuna kadar"),
+    ("yil", date(2026, 12, 31), "2026"),
+    ("yil", date(2027, 1, 31), "2027, Ocak sonuna kadar"),
+])
+def test_reel_donem_basligi(donem, bitis, beklenen):
+    assert api.reel_donem_basligi(donem, bitis) == beklenen
+
+
+def test_reel_donem_tufe_yoksa_nedeni(demo_yollari, tmp_path):
+    t = istemci_yap(demo_yollari, tufe_yolu=str(tmp_path / "yok.csv")).get("/api/genel-bakis").json()["toplam"]
+    assert t["reel_donem"] is None and t["reel_donem_notu"] == api.TUFE_YOK
+    gelecek = tmp_path / "tufe.csv"
+    gelecek.write_text("Date,Deger\n2026-11-01,100\n", encoding="utf-8")
+    t = istemci_yap(demo_yollari, tufe_yolu=str(gelecek)).get("/api/genel-bakis").json()["toplam"]
+    assert t["reel_donem"] is None and t["reel_donem_notu"] == api.TUFE_YAYIMLANMAMIS
+
+
+def test_yatirilan_para_birikimli_dis_akis(istemci, demo_yollari):
+    import yedek_ortak as yo
+
+    noktalar = istemci.get("/api/aylik-seri").json()["noktalar"]
+    b = yo.okuma_baglantisi(demo_yollari.vt_yolu)
+    try:
+        for n in noktalar:
+            # Demo: dış akış yalnızca YATIRMA (açılış ve çekme yok); vadesiz TL bacağı
+            miktar = b.execute("SELECT COALESCE(SUM(bc.miktar_e8), 0) FROM islemler i JOIN islem_bacaklari bc "
+                               "ON bc.islem_id = i.id WHERE i.tur = 'YATIRMA' AND i.tarih <= ?",
+                               (n["tarih"],)).fetchone()[0]
+            assert D(n["yatirilan_tl"]) * 100 == miktar // vt.KURUS_BASINA_MIKTAR
+    finally:
+        b.close()
+    # Birikimli: azalmaz (çekme yok); toplam değer ile yatırılan arasındaki fark ayrıca hesaplanmaz
+    degerler = [D(n["yatirilan_tl"]) for n in noktalar]
+    assert degerler == sorted(degerler) and degerler[0] > 0
+
+
+def test_yatirilan_para_acilis_fiyatsizsa_bilinmiyor(demo_yollari, tmp_path):
+    yol = str(tmp_path / "eksik.db")
+    vt.kur(yol)
+    b = vt.baglan(yol)
+    try:
+        pk.kurum_ekle(b, "ornek", "Örnek (uydurma)")
+        pk.hesap_ekle(b, "fon_tmg", "ornek", "TMG", "STRATEJI", "fon", "2026-10-01", bugun=DEMO_BUGUN)
+        pk.islem_kaydet(b, "2026-10-02", "ACILIS", [Bacak("fon_tmg", 5 * 10**8, None)], bugun=DEMO_BUGUN)
+    finally:
+        b.close()
+    noktalar = istemci_yap(demo_yollari, vt_yolu=yol).get("/api/aylik-seri").json()["noktalar"]
+    assert noktalar and all(n["yatirilan_tl"] is None for n in noktalar)
+
+
+def test_ekran_kova_sirasi_ayni_kovalar():
+    assert sorted(api.EKRAN_KOVA_SIRASI) == sorted(durum.KOVA_SIRASI)
+    # Komut satırı raporunun sırası değişmedi
+    assert durum.KOVA_SIRASI == ["STRATEJI", "ACIL", "PLAN_DISI", "DAGITILMAMIS"]
+
+
+def test_ayak_toplam_payi_ve_varlik_agirligi_toplam_icinde(istemci):
+    g = istemci.get("/api/genel-bakis").json()
+    strateji = {k["kod"]: k for k in g["kovalar"]}["STRATEJI"]
+    paylar = [D(a["toplam_icindeki_yuzde"]) for a in g["strateji"]["ayaklar"]]
+    assert abs(sum(paylar) - D(strateji["toplam_icindeki_yuzde"])) <= D("0.02")
+    v = istemci.get("/api/varliklar").json()
+    assert v["agirlik_aciklama"] == "Ağırlık: her satırda toplam varlık içindeki pay."
+    toplam = D(v["toplam_tl"])
+    for kova in v["kovalar"]:
+        for ayak in kova["ayaklar"]:
+            for varlik in ayak["varliklar"]:
+                beklenen = (D(varlik["deger_tl"]) / toplam * 100).quantize(D("0.01"))
+                assert D(varlik["agirlik_yuzde"]) == beklenen
+                for h in varlik["hesaplar"]:
+                    assert h["tur"] in vt.HESAP_TURLERI
+    # Kova içinde tek varlık olsa da ağırlık toplam içindeki paydır (eskiden kova içi %100'dü)
+    acil = v["kovalar"][1]["ayaklar"][0]
+    assert acil["agirlik_yuzde"] == v["kovalar"][1]["agirlik_yuzde"] != "100.00"
+
+
+def test_kurallar_degisim_yontemi(istemci):
+    k = istemci.get("/api/kurallar").json()
+    assert k["degisim_yontemi"] == api.YONTEM_NOTU
+
+
+def test_logolar_demoda_bos(demo_yollari, tmp_path):
+    klasor = tmp_path / "logolar"
+    klasor.mkdir()
+    (klasor / "ornekbanka.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>", encoding="utf-8")
+    # Demo: klasör verilse de hiçbir logo kullanılmaz (her zaman rozet ve tür ikonu)
+    demo = istemci_yap(demo_yollari, logo_klasoru=str(klasor))
+    assert demo.get("/api/logolar").json() == {"dosyalar": {}}
+    assert demo.get("/yerel-logolar/ornekbanka.svg").status_code == 404
+    # Logo klasörü verilmediyse de boş
+    assert istemci_yap(demo_yollari, demo=False).get("/api/logolar").json() == {"dosyalar": {}}
+
+
+def test_logolar_yalnizca_kod_adli_svg_png(demo_yollari, tmp_path):
+    klasor = tmp_path / "logolar"
+    klasor.mkdir()
+    for ad in ("ornekbanka.svg", "ornekbanka.png", "BTC.png", "gizli dosya.svg", ".gizli.svg", "x.exe",
+               "uzun" + "a" * 70 + ".svg"):
+        (klasor / ad).write_bytes(b"<svg/>")
+    (klasor / "alt").mkdir()
+    (klasor / "alt" / "ic.svg").write_bytes(b"<svg/>")
+    istemci = istemci_yap(demo_yollari, demo=False, logo_klasoru=str(klasor))
+    dosyalar = istemci.get("/api/logolar").json()["dosyalar"]
+    # Aynı kodun .svg'si önce; geçersiz adlar ve alt klasörler yok; yanıtta dosya yolu yok
+    assert dosyalar == {"BTC": "/yerel-logolar/BTC.png", "ornekbanka": "/yerel-logolar/ornekbanka.svg"}
+    assert str(tmp_path) not in istemci.get("/api/logolar").text
+    yanit = istemci.get("/yerel-logolar/ornekbanka.svg")
+    assert yanit.status_code == 200 and yanit.headers["content-type"].startswith("image/svg+xml")
+    # Doğrudan açılan SVG kum havuzunda: betik ve gezinme yok
+    csp = yanit.headers["content-security-policy"]
+    assert csp.startswith("default-src 'self'") and csp.endswith("; sandbox")
+    assert istemci.get("/yerel-logolar/BTC.png").headers["content-type"] == "image/png"
+    # Listede olmayan hiçbir şey sunulmaz: uymayan ad, alt klasör, .png'si gölgede kalan aynı kod, yol geçişi
+    for yol in ("/yerel-logolar/x.exe", "/yerel-logolar/alt/ic.svg", "/yerel-logolar/.gizli.svg",
+                "/yerel-logolar/gizli%20dosya.svg", "/yerel-logolar/ornekbanka.png",
+                "/yerel-logolar/%2e%2e%2flogolar%2fBTC.png", "/yerel-logolar/..%2fBTC.png"):
+        assert istemci.get(yol).status_code == 404, yol
+
+
+def test_logo_klasoru_sonradan_olusursa_yeniden_baslatmadan_gorunur(demo_yollari, tmp_path):
+    klasor = tmp_path / "sonra"
+    istemci = istemci_yap(demo_yollari, demo=False, logo_klasoru=str(klasor))
+    assert istemci.get("/api/logolar").json() == {"dosyalar": {}}
+    klasor.mkdir()
+    (klasor / "ornekbanka.svg").write_bytes(b"<svg/>")
+    assert istemci.get("/api/logolar").json() == {"dosyalar": {"ornekbanka": "/yerel-logolar/ornekbanka.svg"}}
+    assert istemci.get("/yerel-logolar/ornekbanka.svg").status_code == 200
+
+
+def test_logo_sembolik_bag_sunulmaz(demo_yollari, tmp_path):
+    klasor = tmp_path / "logolar"
+    klasor.mkdir()
+    hedef = tmp_path / "disarida.svg"
+    hedef.write_bytes(b"<svg/>")
+    try:
+        (klasor / "bag.svg").symlink_to(hedef)
+    except OSError:
+        pytest.skip("Bu sistemde sembolik bağ oluşturulamıyor (Windows yetkisi)")
+    istemci = istemci_yap(demo_yollari, demo=False, logo_klasoru=str(klasor))
+    assert istemci.get("/api/logolar").json() == {"dosyalar": {}}
+    assert istemci.get("/yerel-logolar/bag.svg").status_code == 404

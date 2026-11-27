@@ -12,6 +12,8 @@ Kurallar (raporlar/dashboard_plan.md §2):
 - Değerler vergi ve masraf öncesidir (miktar × son fiyat). Vergi/stopaj ekrana konmaz.
 """
 
+import json
+import re
 import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -22,7 +24,7 @@ from typing import Callable, Literal
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.cors import CORSMiddleware
@@ -45,7 +47,28 @@ TELEMETRI_KAPALI = {"auto_configure": False, "tracing": False, "metrics": False,
                     "operation_spans": False}
 # Vite geliştirme sunucusunun yerel adresi (yalnızca --gelistirme'de CORS izni alır)
 VITE_ADRESLERI = ["http://127.0.0.1:5173", "http://localhost:5173"]
-CSP = ("default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'")
+CSP_DOSYASI = KOK / "arayuz" / "csp.json"
+STIL_OZETI_DESENI = re.compile(r"^sha256-[A-Za-z0-9+/]{43}=$")
+
+
+def stil_ozetleri(yol=CSP_DOSYASI):
+    """Satır içi stile izin verilen SHA-256 özetleri (arayuz/csp.json; arayuz/src/csp.test.tsx doğrular).
+
+    Tek istisna NumberFlow'un gölge DOM stilidir; 'unsafe-inline' kullanılmaz. Biçimi bozuk özet hata verir.
+    """
+    ozetler = json.loads(Path(yol).read_text(encoding="utf-8"))["stil_ozetleri"]
+    if not isinstance(ozetler, list) or not all(isinstance(o, str) and STIL_OZETI_DESENI.match(o) for o in ozetler):
+        raise ValueError("arayuz/csp.json: stil_ozetleri yalnızca 'sha256-...' özetlerinden oluşmalı.")
+    return ozetler
+
+
+def csp_metni(ozetler):
+    stil = " ".join(["'self'", *(f"'{o}'" for o in ozetler)])
+    return ("default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'; "
+            f"style-src {stil}")
+
+
+CSP = csp_metni(stil_ozetleri())
 GUVENLIK_BASLIKLARI = {
     "Content-Security-Policy": CSP,
     "X-Content-Type-Options": "nosniff",
@@ -55,11 +78,19 @@ GUVENLIK_BASLIKLARI = {
     "Cross-Origin-Resource-Policy": "same-origin",
 }
 DEGER_ETIKETI = "Bugünkü fiyatla değer (vergi ve masraf öncesi)"
+DEGER_BILINMIYOR = "Fiyat yok ({tarih} veya öncesi); değer bilinmiyor."
 KAYNAK_ETIKETLERI = {"elle": "elle", "tefas_dosya": "TEFAS dosyası", "binance": "Binance", "evds": "EVDS"}
 ESKI_ETIKETLI_KAYNAKLAR = ("elle", "tefas_dosya")
 # Dış nakit akışı sayılan işlem türleri (dis_akis_kurus sorgusundaki sabit liste; test denetler)
 DIS_AKIS_TURLERI = ("YATIRMA", "CEKME", "ACILIS")
 DONEM_ADLARI = {"ay": "bu ay", "ceyrek": "bu çeyrek", "yil": "bu yıl"}
+DONEM_BASLIKLARI = {"ay": "Bu ay", "ceyrek": "Bu çeyrek", "yil": "Bu yıl"}
+# Ekranlardaki kova sırası (para planı sırası). portfoy_durum.KOVA_SIRASI komut satırı raporu için değişmez.
+EKRAN_KOVA_SIRASI = ("STRATEJI", "ACIL", "DAGITILMAMIS", "PLAN_DISI")
+YONTEM_KISA = "Yeni para hariç, yaklaşık."
+# Kişisel kurum/varlık simgeleri (git dışı). Dosya adı kod + .svg/.png; başka ad yok sayılır.
+LOGO_KLASORU = KOK / "arayuz" / "public" / "yerel-logolar"
+LOGO_ADI = re.compile(r"^([A-Za-z0-9_-]{1,64})\.(svg|png)$")
 YONTEM_NOTU = ("Yeni para hariç, yaklaşık: dönemdeki dış nakit akışları (yatırma, çekme, açılış) dönem sonunda "
                "sayılır. Kesin getiri (XIRR) Performans bölümünde olacak.")
 DENGELEME_GUNU_METNI = f"{config.DENGELEME_AY_GUN[1]:02d}.{config.DENGELEME_AY_GUN[0]:02d}"
@@ -114,6 +145,8 @@ class Ayar:
     demo: bool = False
     gelistirme: bool = False
     arayuz_klasoru: str | None = str(ARAYUZ_KLASORU)
+    # None: logo yok, her zaman rozet ve tür ikonu (demo ve testler)
+    logo_klasoru: str | None = None
     bugun: Callable[[], date] = field(default=date.today)
     simdi: Callable[[], datetime] = field(default=datetime.now)
 
@@ -244,6 +277,7 @@ class AnaMesaj(BaseModel):
 
 class ReelDegisim(BaseModel):
     yuzde: str | None
+    # True: dönemin bir ucunun TÜFE'si henüz yayımlanmadı; reel rakam YOK (notu ne zaman geleceğini söyler)
     gecici: bool
     notu: str | None
 
@@ -251,14 +285,21 @@ class ReelDegisim(BaseModel):
 class DonemDegisimi(BaseModel):
     donem: Literal["ay", "ceyrek", "yil"]
     donem_adi: str
+    # Ekrandaki dönem satırı, ör. "Bu ay (31.10.2026 sonrası)" ya da "Ekim 2026"
+    baslik: str
     baslangic_tarihi: str
+    bitis_tarihi: str
     onceki_deger_tl: str | None
+    son_deger_tl: str | None
     degisim_tl: str | None
     net_dis_akis_tl: str | None
     piyasa_etkisi_tl: str | None
     nominal_yuzde: str | None
+    # nominal_yuzde yoksa nedeni (ör. dönem başında değer yok); reel notundan ayrı
+    nominal_notu: str | None
     reel: ReelDegisim
     yontem: str
+    yontem_kisa: str
 
 
 class Toplam(BaseModel):
@@ -266,7 +307,11 @@ class Toplam(BaseModel):
     deger_tl: str | None
     eksik: list[str]
     etiket: str
+    # Bugüne kadar (nominal); reel rakamı yok çünkü içinde bulunulan ayın TÜFE'si yayımlanmadı
     donem: DonemDegisimi
+    # TÜFE'si yayımlanmış son ay sonuna kadar (nominal ve reel birlikte); TÜFE yoksa None, nedeni notta
+    reel_donem: DonemDegisimi | None
+    reel_donem_notu: str | None
 
 
 class Kova(BaseModel):
@@ -276,6 +321,8 @@ class Kova(BaseModel):
     eksik: list[str]
     hedef_tl: str | None
     doluluk_yuzde: str | None
+    # Hedefe kalan tutar (hedef doluysa "0.00"); hedef yoksa ya da değer bilinmiyorsa None
+    hedefe_kalan_tl: str | None
     toplam_icindeki_yuzde: str | None
 
 
@@ -284,6 +331,8 @@ class AyakAgirligi(BaseModel):
     ad: str
     deger_tl: str
     agirlik_yuzde: str
+    # Toplam varlık içindeki pay (Dağılım çubuğu); toplam bilinmiyorsa None
+    toplam_icindeki_yuzde: str | None
     hedef_yuzde: str
     fark_puan: str
     fark_tl: str
@@ -313,6 +362,8 @@ class TazelikSatiri(BaseModel):
 class Tazelik(BaseModel):
     esik_gun: int
     eski_sayisi: int
+    # Fiyat tarihlerinin en eskisi (fiyatlı varlık yoksa None)
+    en_eski_tarih: str | None
     fiyatsiz: list[str]
     satirlar: list[TazelikSatiri]
 
@@ -337,6 +388,8 @@ class TufeDurumu(BaseModel):
 
 class GenelBakis(BaseModel):
     tarih: str
+    # Etkin (iptal edilmemiş) işlem yoksa True: veritabanı kurulmuş ama açılış bakiyeleri girilmemiş
+    bos: bool
     ana_mesaj: AnaMesaj
     toplam: Toplam
     kovalar: list[Kova]
@@ -354,13 +407,19 @@ class AylikNokta(BaseModel):
     ay_ici: bool
     toplam_tl: str | None
     kovalar: dict[str, str | None]
+    # Birikimli net dış akış (yatırma − çekme + açılış değeri) bu güne kadar; bilinmiyorsa None
+    yatirilan_tl: str | None
     reel_tl: str | None
+    yatirilan_reel_tl: str | None
+    # True: bu tarihin TÜFE'si yayımlanmadı, reel değer yok
     reel_gecici: bool
 
 
 class AylikSeri(BaseModel):
     tarih: str
     reel_aciklama: str
+    # Reel değeri olmayan (TÜFE'si beklenen) noktaların notu, ör. "Ekim TÜFE'si 05.11'de; Kasım TÜFE'si 05.12'de"
+    reel_bekleyen_notu: str | None
     noktalar: list[AylikNokta]
 
 
@@ -371,7 +430,9 @@ class Maliyet(BaseModel):
 
 class HesapSatiri(BaseModel):
     kod: str
+    tur: str
     kurum: str
+    kurum_ad: str
     miktar: str
     deger_tl: str | None
     maliyet: Maliyet | None
@@ -385,6 +446,8 @@ class VarlikSatiri(BaseModel):
     birim: str
     miktar: str
     deger_tl: str | None
+    # Değer bilinmiyorsa kısa neden (ekranda görünür metin); değer biliniyorsa None
+    deger_notu: str | None
     fiyat: FiyatBilgisi | None
     maliyet: Maliyet | None
     agirlik_yuzde: str | None
@@ -409,10 +472,17 @@ class KovaGrubu(BaseModel):
 
 class Varliklar(BaseModel):
     tarih: str
+    # Genel Bakış'taki bos ile aynı tanım: etkin (iptal edilmemiş) işlem yok
+    bos: bool
     etiket: str
     agirlik_aciklama: str
     toplam_tl: str | None
     kovalar: list[KovaGrubu]
+
+
+class Logolar(BaseModel):
+    # kod -> yerel adres (/yerel-logolar/<dosya>); demoda ve klasör yoksa boş
+    dosyalar: dict[str, str]
 
 
 class Kurallar(BaseModel):
@@ -423,6 +493,7 @@ class Kurallar(BaseModel):
     tufe_yayin_gunu: int
     tufe_kurali: str
     deger_etiketi: str
+    degisim_yontemi: str
     metinler: list[str]
     tavsiye_degil: str
 
@@ -470,23 +541,33 @@ def dis_akis_kurus(baglanti, baslangic, bitis):
     Dış akış: YATIRMA (+), CEKME (−), ACILIS (açılış günündeki piyasa değeriyle +). Hesaplar arası AKTARIM,
     ALIS, SATIS, KAR_PAYI ve MASRAF dış akış değildir. İptal edilen işlemler dışarıda kalır.
     """
+    akislar = dis_akislar(baglanti, baslangic, bitis)
+    if any(k is None for _, k in akislar):
+        return None
+    return sum(k for _, k in akislar)
+
+
+def dis_akislar(baglanti, baslangic, bitis):
+    """(baslangic, bitis] aralığındaki dış akış bacakları: [(tarih, kuruş ya da None)], tarih sırasıyla.
+
+    None: açılış kaydının o güne ait fiyatı yok (değer bilinmiyor). Türler DIS_AKIS_TURLERI.
+    """
     satirlar = baglanti.execute(
         "SELECT i.tarih, b.miktar_e8, v.id AS varlik_id, v.tur AS varlik_tur "
         "FROM islem_bacaklari b JOIN islemler i ON i.id = b.islem_id JOIN hesaplar h ON h.id = b.hesap_id "
         "JOIN varliklar v ON v.id = h.varlik_id "
-        "WHERE i.tur IN ('YATIRMA', 'CEKME', 'ACILIS') AND i.tarih > ? AND i.tarih <= ? AND " + ETKIN_ISLEM_KOSULU,
+        "WHERE i.tur IN ('YATIRMA', 'CEKME', 'ACILIS') AND i.tarih > ? AND i.tarih <= ? AND " + ETKIN_ISLEM_KOSULU
+        + " ORDER BY i.tarih, i.id, b.id",
         (baslangic, bitis),
     ).fetchall()
-    toplam = 0
+    akislar = []
     for s in satirlar:
         if s["varlik_tur"] == "tl":
-            toplam += vt.tl_miktar_kurus(s["miktar_e8"])
+            akislar.append((s["tarih"], vt.tl_miktar_kurus(s["miktar_e8"])))
             continue
         fiyat = durum.fiyat_sec(baglanti, s["varlik_id"], s["tarih"])
-        if fiyat is None:
-            return None
-        toplam += vt.deger_kurus(s["miktar_e8"], fiyat["fiyat_e8"])
-    return toplam
+        akislar.append((s["tarih"], None if fiyat is None else vt.deger_kurus(s["miktar_e8"], fiyat["fiyat_e8"])))
+    return akislar
 
 
 @dataclass
@@ -561,6 +642,7 @@ def _adlar(baglanti, tablo):
         "varliklar": "SELECT kod, ad, tur, birim FROM varliklar",
         "ayaklar": "SELECT kod, ad FROM ayaklar",
         "kurumlar": "SELECT kod, ad FROM kurumlar",
+        "hesaplar": "SELECT kod, tur FROM hesaplar",
     }
     return {r["kod"]: r for r in baglanti.execute(sorgular[tablo])}
 
@@ -583,9 +665,11 @@ def _eski_ve_tazelik(d, varlik_adlari, bugun):
 
 def _strateji(d):
     s = d["strateji"]
+    genel = None if d["genel_eksik"] else d["genel_toplam_kurus"]
     ayaklar = [
         AyakAgirligi(
             ayak=a["ayak"], ad=a["ayak_ad"], deger_tl=tl(a["deger_kurus"]), agirlik_yuzde=yuzde(a["agirlik"]),
+            toplam_icindeki_yuzde=_pay(a["deger_kurus"], genel),
             hedef_yuzde=yuzde(a["hedef"]), fark_puan=yuzde(a["fark_puan"] / 100), fark_tl=tl(a["fark_kurus"]),
             hedefte=a["hedefte"],
         )
@@ -598,25 +682,40 @@ def _strateji(d):
 def _kovalar(d):
     genel = d["genel_toplam_kurus"]
     sonuc = []
-    for kod in durum.KOVA_SIRASI:
+    for kod in EKRAN_KOVA_SIRASI:
         k = d["kovalar"][kod]
-        doluluk = None
+        doluluk = kalan = None
         if k["hedef_kurus"] and not k["eksik"]:
             doluluk = yuzde(Decimal(k["deger_kurus"]) / Decimal(k["hedef_kurus"]))
+            kalan = max(k["hedef_kurus"] - k["deger_kurus"], 0)
         pay = yuzde(Decimal(k["deger_kurus"]) / Decimal(genel)) if genel > 0 and not d["genel_eksik"] else None
         deger = None if k["eksik"] else k["deger_kurus"]
         sonuc.append(Kova(kod=kod, ad=durum.KOVA_ADLARI[kod], deger_tl=tl(deger), eksik=k["eksik"],
-                          hedef_tl=tl(k["hedef_kurus"]), doluluk_yuzde=doluluk, toplam_icindeki_yuzde=pay))
+                          hedef_tl=tl(k["hedef_kurus"]), doluluk_yuzde=doluluk, hedefe_kalan_tl=tl(kalan),
+                          toplam_icindeki_yuzde=pay))
     return sonuc
 
 
-def _donem_degisimi(baglanti, d, bugun, donem, tufe_serisi, tufe_sorunu):
-    bas = donem_baslangici(bugun, donem)
+def reel_donem_basligi(donem, bitis):
+    """TÜFE'si yayımlanmış son ay sonuna kadar olan dönemin adı: "Ekim 2026", "2026 4. çeyrek, Ekim sonuna kadar"."""
+    ay = tufe.AY_ADLARI[bitis.month - 1]
+    if donem == "ay":
+        return f"{ay} {bitis.year}"
+    if donem == "ceyrek":
+        ceyrek = (bitis.month - 1) // 3 + 1
+        ad = f"{bitis.year} {ceyrek}. çeyrek"
+        return ad if bitis.month % 3 == 0 else f"{ad}, {ay} sonuna kadar"
+    return str(bitis.year) if bitis.month == 12 else f"{bitis.year}, {ay} sonuna kadar"
+
+
+def _degisim(baglanti, donem, bas, bit, d_bit, baslik, tufe_serisi, tufe_sorunu, hesap_tarihi):
+    """bas sonundan bit'e değişim: nominal (dış akış hariç) ve reel. Reel yalnızca iki ucun TÜFE'si de hesap
+    tarihinde yayımlanmışsa; değilse reel rakam yok, gecici=True ve not ne zaman geleceğini söyler."""
     onceki = durum.durum_hesapla(baglanti, bas.isoformat())
-    son_deger = None if d["genel_eksik"] else d["genel_toplam_kurus"]
+    son_deger = None if d_bit["genel_eksik"] else d_bit["genel_toplam_kurus"]
     onceki_deger = None if onceki["genel_eksik"] else onceki["genel_toplam_kurus"]
-    akis = dis_akis_kurus(baglanti, bas.isoformat(), bugun.isoformat())
-    degisim = piyasa = nominal = reel_yuzde = None
+    akis = dis_akis_kurus(baglanti, bas.isoformat(), bit.isoformat())
+    degisim = piyasa = nominal = reel_yuzde = nominal_notu = None
     reel_gecici, reel_notu = False, None
     if son_deger is not None and onceki_deger is not None:
         degisim = son_deger - onceki_deger
@@ -625,32 +724,65 @@ def _donem_degisimi(baglanti, d, bugun, donem, tufe_serisi, tufe_sorunu):
             if onceki_deger > 0:
                 nominal = yuzde(Decimal(piyasa) / Decimal(onceki_deger))
     if son_deger is None or onceki_deger is None:
+        nominal_notu = "Değeri bilinmeyen hesap var; değişim hesaplanamadı."
+    elif akis is None:
+        nominal_notu = "Dönemdeki bir açılış kaydının o güne ait fiyatı yok; değişim hesaplanamadı."
+    elif not onceki_deger:
+        nominal_notu = "Dönem başında değer yok; yüzde hesaplanmaz."
+    if son_deger is None or onceki_deger is None:
         reel_notu = "Değeri bilinmeyen hesap var; değişim hesaplanamadı."
     elif akis is None:
         reel_notu = "Dönemdeki bir açılış kaydının o güne ait fiyatı yok; değişim hesaplanamadı."
     elif tufe_serisi is None:
         reel_notu = tufe_sorunu
-    elif piyasa is not None and onceki_deger:
-        carpan = tufe.reel_carpan([bas, bugun], tufe_serisi, bugun)
-        c_bas, c_son = carpan["tufe"].iloc[0], carpan["tufe"].iloc[1]
-        if pd.isna(c_bas) or pd.isna(c_son):
+    else:
+        carpan = tufe.reel_carpan([bas, bit], tufe_serisi, hesap_tarihi)
+        if carpan["gecici"].any():
+            # TÜFE'si beklenen uç: reel rakam gösterilmez (son yayımlanan TÜFE ile bölmek ayın enflasyonunu
+            # sıfır saymak olurdu). Dönem başının TÜFE'si de beklenebilir; ikisi de yazılır.
+            reel_gecici = True
+            notlar = [tufe.gecici_notu(t, hesap_tarihi) for t, g in zip((bas, bit), carpan["gecici"]) if g]
+            reel_notu = "; ".join(dict.fromkeys(notlar))
+        elif pd.isna(carpan["tufe"].iloc[0]) or pd.isna(carpan["tufe"].iloc[1]):
             reel_notu = "Bu dönem için TÜFE yok; reel değer hesaplanamadı."
+        elif not onceki_deger:
+            reel_notu = "Dönem başında değer yok; yüzde hesaplanmaz."
         else:
+            c_bas, c_son = carpan["tufe"].iloc[0], carpan["tufe"].iloc[1]
             # (V_son − akış) / TÜFE_son ÷ (V_bas / TÜFE_bas) − 1; TÜFE Decimal'e metinle çevrilir
             oran = (Decimal(son_deger - akis) / Decimal(str(c_son))) / (Decimal(onceki_deger) / Decimal(str(c_bas)))
             reel_yuzde = yuzde(oran - 1)
-            reel_gecici = bool(carpan["gecici"].any())
-            if reel_gecici:
-                # Dönem başının TÜFE'si de beklenebilir (ör. ayın ilk günlerinde önceki ay); ikisi de yazılır
-                notlar = [tufe.gecici_notu(t, bugun) for t, g in zip((bas, bugun), carpan["gecici"]) if g]
-                reel_notu = "; ".join(dict.fromkeys(notlar))
-    elif onceki_deger == 0:
-        reel_notu = "Dönem başında değer yok; yüzde hesaplanmaz."
     return DonemDegisimi(
-        donem=donem, donem_adi=DONEM_ADLARI[donem], baslangic_tarihi=bas.isoformat(), onceki_deger_tl=tl(onceki_deger),
+        donem=donem, donem_adi=DONEM_ADLARI[donem], baslik=baslik, baslangic_tarihi=bas.isoformat(),
+        bitis_tarihi=bit.isoformat(), onceki_deger_tl=tl(onceki_deger), son_deger_tl=tl(son_deger),
         degisim_tl=tl(degisim), net_dis_akis_tl=tl(akis), piyasa_etkisi_tl=tl(piyasa), nominal_yuzde=nominal,
-        reel=ReelDegisim(yuzde=reel_yuzde, gecici=reel_gecici, notu=reel_notu), yontem=YONTEM_NOTU,
+        nominal_notu=nominal_notu, reel=ReelDegisim(yuzde=reel_yuzde, gecici=reel_gecici, notu=reel_notu), yontem=YONTEM_NOTU,
+        yontem_kisa=YONTEM_KISA,
     )
+
+
+def _donem_degisimi(baglanti, d, bugun, donem, tufe_serisi, tufe_sorunu):
+    """Bugüne kadarki değişim (içinde bulunulan ayın TÜFE'si yayımlanmadığından reel rakamı yok)."""
+    bas = donem_baslangici(bugun, donem)
+    baslik = f"{DONEM_BASLIKLARI[donem]} ({bas:%d.%m.%Y} sonrası)"
+    return _degisim(baglanti, donem, bas, bugun, d, baslik, tufe_serisi, tufe_sorunu, bugun)
+
+
+def _reel_donem(baglanti, bugun, donem, tufe_serisi, tufe_sorunu):
+    """TÜFE'si yayımlanmış son ay sonuna kadarki değişim (nominal ve reel birlikte) ve yoksa nedeni.
+
+    Dönem başı, o ay sonuna göre bulunur: ay için önceki ay sonu, çeyrek ve yıl için o çeyreğin ya da yılın
+    başı. Örnek (27.11.2026, Ekim TÜFE'si yayımlanmış): ay = 30.09–31.10, yıl = 31.12.2025–31.10.2026.
+    """
+    if tufe_serisi is None:
+        return None, tufe_sorunu
+    bit = tufe.son_yayimlanan_ay_sonu(tufe_serisi, bugun)
+    if bit is None:
+        return None, TUFE_YAYIMLANMAMIS
+    bas = donem_baslangici(bit, donem)
+    d_bit = durum.durum_hesapla(baglanti, bit.isoformat())
+    return _degisim(baglanti, donem, bas, bit, d_bit, reel_donem_basligi(donem, bit), tufe_serisi, tufe_sorunu,
+                    bugun), None
 
 
 def genel_bakis_hesapla(baglanti, ayar, donem):
@@ -711,16 +843,22 @@ def genel_bakis_hesapla(baglanti, ayar, donem):
     if tufe_serisi is not None:
         yayinda = tufe.yayimlanmis(tufe_serisi, bugun)
         son_ay = str(yayinda.index[-1]) if len(yayinda) else None
+    bos = islem_yok_mu(baglanti)
+    reel_donem, reel_donem_notu = _reel_donem(baglanti, bugun, donem, tufe_serisi, tufe_sorunu)
     return GenelBakis(
         tarih=tarih,
+        bos=bos,
         ana_mesaj=ana_mesaj_uret(girdi),
         toplam=Toplam(deger_tl=None if d["genel_eksik"] else tl(d["genel_toplam_kurus"]), eksik=d["genel_eksik"],
                       etiket=DEGER_ETIKETI,
-                      donem=_donem_degisimi(baglanti, d, bugun, donem, tufe_serisi, tufe_sorunu)),
+                      donem=_donem_degisimi(baglanti, d, bugun, donem, tufe_serisi, tufe_sorunu),
+                      reel_donem=reel_donem, reel_donem_notu=reel_donem_notu),
         kovalar=_kovalar(d),
         strateji=strateji,
         dengeleme=Dengeleme(tarih=dengeleme.isoformat(), kalan_gun=(dengeleme - bugun).days),
-        tazelik=Tazelik(esik_gun=config.DASHBOARD_FIYAT_ESKI_GUN, eski_sayisi=len(eski), fiyatsiz=fiyatsiz,
+        tazelik=Tazelik(esik_gun=config.DASHBOARD_FIYAT_ESKI_GUN, eski_sayisi=len(eski),
+                        en_eski_tarih=min((s.fiyat.tarih for s in tazelik_satirlari), default=None),
+                        fiyatsiz=fiyatsiz,
                         satirlar=tazelik_satirlari),
         tampon=tampon_bilgi,
         uyarilar=uyarilar,
@@ -728,6 +866,14 @@ def genel_bakis_hesapla(baglanti, ayar, donem):
         tufe=TufeDurumu(son_ay=son_ay, kural=tufe.KURAL_ETIKETI,
                         bilgi=tufe_sorunu),
     )
+
+
+def islem_yok_mu(baglanti):
+    """Etkin (iptal edilmemiş) işlem yoksa True. Genel Bakış ve Varlıklar aynı tanımı kullanır."""
+    return baglanti.execute("SELECT COUNT(*) FROM islemler i WHERE " + ETKIN_ISLEM_KOSULU).fetchone()[0] == 0
+
+
+TUFE_YAYIMLANMAMIS = "TÜFE verisinde bugüne kadar yayımlanmış ay yok; reel değer hesaplanamadı."
 
 
 def ay_sonlari(ilk, bugun):
@@ -753,32 +899,54 @@ def aylik_seri_hesapla(baglanti, ayar):
     ilk = baglanti.execute("SELECT MIN(i.tarih) FROM islemler i WHERE " + ETKIN_ISLEM_KOSULU).fetchone()[0]
     tarihler = [] if ilk is None else [*ay_sonlari(date.fromisoformat(ilk), bugun), bugun]
     tufe_serisi, tufe_sorunu = _tufe(ayar)
-    carpan, c_ref, aciklama = None, None, tufe_sorunu
+    # İşlem yoksa (boş veritabanı) nokta da yoktur; açıklama yine dolu döner
+    carpan, c_ref, aciklama = None, None, tufe_sorunu or tufe.KURAL_ETIKETI
     if tufe_serisi is not None:
         yayinda = tufe.yayimlanmis(tufe_serisi, bugun)
-        if len(yayinda) and tarihler:
+        if not len(yayinda):
+            aciklama = TUFE_YAYIMLANMAMIS
+        elif tarihler:
             carpan = tufe.reel_carpan(tarihler, tufe_serisi, bugun)
             c_ref = Decimal(str(yayinda.iloc[-1]))
             ay = yayinda.index[-1]
-            aciklama = (f"Reel değerler {tufe.ay_adi(ay)} {ay.year} TL'siyle (yayımlanmış son TÜFE ayı). "
-                        + tufe.KURAL_ETIKETI)
+            # Kural metni /api/kurallar'da (tufe_kurali); burada yalnızca referans ay
+            aciklama = f"Reel değerler {tufe.ay_adi(ay)} {ay.year} TL'siyle (yayımlanmış son TÜFE ayı)."
+    # Birikimli yatırılan para: bütün dış akışlar (ilk işlemden bugüne); reel için her akış kendi ayının TÜFE'siyle
+    akislar = dis_akislar(baglanti, "0000-01-01", bugun.isoformat()) if tarihler else []
+    akis_carpan = None
+    if carpan is not None and akislar:
+        akis_carpan = tufe.reel_carpan([date.fromisoformat(t) for t, _ in akislar], tufe_serisi, bugun)
     noktalar = []
     for i, gun in enumerate(tarihler):
         d = durum.durum_hesapla(baglanti, gun.isoformat())
         toplam = None if d["genel_eksik"] else d["genel_toplam_kurus"]
-        reel, gecici = None, False
-        if carpan is not None and toplam is not None and not pd.isna(carpan["tufe"].iloc[i]):
-            # değer × TÜFE_ref / TÜFE_gün, kuruşa yuvarlanır
-            oran = c_ref / Decimal(str(carpan["tufe"].iloc[i]))
-            reel = int((Decimal(toplam) * oran).quantize(Decimal(1), rounding=ROUND_HALF_UP))
-            gecici = bool(carpan["gecici"].iloc[i])
+        oncekiler = [(j, k) for j, (t, k) in enumerate(akislar) if t <= gun.isoformat()]
+        yatirilan = None if any(k is None for _, k in oncekiler) else sum(k for _, k in oncekiler)
+        reel = yatirilan_reel = None
+        gecici = bool(carpan["gecici"].iloc[i]) if carpan is not None else False
+        if carpan is not None and not pd.isna(carpan["tufe"].iloc[i]):
+            if toplam is not None:
+                # değer × TÜFE_ref / TÜFE_gün, kuruşa yuvarlanır
+                oran = c_ref / Decimal(str(carpan["tufe"].iloc[i]))
+                reel = int((Decimal(toplam) * oran).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+            if yatirilan is not None and akis_carpan is not None:
+                tufeler = [akis_carpan["tufe"].iloc[j] for j, _ in oncekiler]
+                if not any(pd.isna(x) for x in tufeler):
+                    toplam_reel = sum((Decimal(k) * c_ref / Decimal(str(x)) for (_, k), x in zip(oncekiler, tufeler)),
+                                      Decimal(0))
+                    yatirilan_reel = int(toplam_reel.quantize(Decimal(1), rounding=ROUND_HALF_UP))
         noktalar.append(AylikNokta(
             tarih=gun.isoformat(), ay_ici=gun == bugun, toplam_tl=tl(toplam),
-            kovalar={kod: None if k["eksik"] else tl(k["deger_kurus"]) for kod, k in d["kovalar"].items()},
-            reel_tl=tl(reel),
+            kovalar={kod: None if d["kovalar"][kod]["eksik"] else tl(d["kovalar"][kod]["deger_kurus"])
+                     for kod in EKRAN_KOVA_SIRASI},
+            yatirilan_tl=tl(yatirilan), reel_tl=tl(reel), yatirilan_reel_tl=tl(yatirilan_reel),
             reel_gecici=gecici,
         ))
-    return AylikSeri(tarih=bugun.isoformat(), reel_aciklama=aciklama, noktalar=noktalar)
+    bekleyen = None
+    if carpan is not None and carpan["gecici"].any():
+        notlar = [tufe.gecici_notu(g, bugun) for g, b in zip(tarihler, carpan["gecici"]) if b]
+        bekleyen = "; ".join(dict.fromkeys(notlar))
+    return AylikSeri(tarih=bugun.isoformat(), reel_aciklama=aciklama, reel_bekleyen_notu=bekleyen, noktalar=noktalar)
 
 
 def _maliyet(m):
@@ -801,14 +969,15 @@ def _toplam(degerler):
 
 
 def varliklar_hesapla(baglanti, ayar, tarih=None):
-    """Kova → ayak → varlık → hesap kırılımı. Ağırlık: kova için toplam içindeki pay, alt düzeyler için kova
-    içindeki pay."""
+    """Kova → ayak → varlık → hesap kırılımı. Ağırlık her düzeyde toplam varlık içindeki paydır."""
     gun = date.fromisoformat(tarih) if tarih else ayar.bugun()
     d = durum.durum_hesapla(baglanti, gun.isoformat())
     varlik_adlari, ayak_adlari = _adlar(baglanti, "varliklar"), _adlar(baglanti, "ayaklar")
+    kurum_adlari = _adlar(baglanti, "kurumlar")
+    hesap_turleri = {kod: satir["tur"] for kod, satir in _adlar(baglanti, "hesaplar").items()}
     genel = None if d["genel_eksik"] else d["genel_toplam_kurus"]
     kovalar = []
-    for kod in durum.KOVA_SIRASI:
+    for kod in EKRAN_KOVA_SIRASI:
         hesaplar = [h for h in d["hesaplar"] if h["kova"] == kod]
         if not hesaplar:
             continue
@@ -832,22 +1001,47 @@ def varliklar_hesapla(baglanti, ayar, tarih=None):
                     varlik=varlik, ad=bilgi["ad"], tur=bilgi["tur"], birim=bilgi["birim"],
                     miktar=olcekli(sum(h["miktar_e8"] for h in vh), vt.MIKTAR_ONDALIK) or "0",
                     deger_tl=tl(v_degeri),
+                    deger_notu=None if v_degeri is not None else DEGER_BILINMIYOR.format(tarih=f"{gun:%d.%m.%Y}"),
                     fiyat=fiyat_bilgisi(fiyatli["fiyat"], fiyatli["varlik_tur"], gun) if fiyatli else None,
-                    maliyet=v_maliyet, agirlik_yuzde=_pay(v_degeri, kova_degeri),
-                    hesaplar=[HesapSatiri(kod=h["kod"], kurum=h["kurum"],
+                    maliyet=v_maliyet, agirlik_yuzde=_pay(v_degeri, genel),
+                    hesaplar=[HesapSatiri(kod=h["kod"], tur=hesap_turleri[h["kod"]], kurum=h["kurum"],
+                                          kurum_ad=kurum_adlari[h["kurum"]]["ad"],
                                           miktar=olcekli(h["miktar_e8"], vt.MIKTAR_ONDALIK) or "0",
                                           deger_tl=tl(h["deger_kurus"]), maliyet=_maliyet(h["maliyet"]),
-                                          agirlik_yuzde=_pay(h["deger_kurus"], kova_degeri)) for h in vh],
+                                          agirlik_yuzde=_pay(h["deger_kurus"], genel)) for h in vh],
                 ))
             a_degeri = _toplam(h["deger_kurus"] for h in ayak_hesaplari)
             ayaklar.append(AyakGrubu(ayak=ayak, ad=ayak_adlari[ayak]["ad"] if ayak else "Ayaksız",
-                                     deger_tl=tl(a_degeri), agirlik_yuzde=_pay(a_degeri, kova_degeri),
+                                     deger_tl=tl(a_degeri), agirlik_yuzde=_pay(a_degeri, genel),
                                      varliklar=varliklar))
         kovalar.append(KovaGrubu(kod=kod, ad=durum.KOVA_ADLARI[kod], deger_tl=tl(kova_degeri),
                                  agirlik_yuzde=_pay(kova_degeri, genel), ayaklar=ayaklar))
-    return Varliklar(tarih=gun.isoformat(), etiket=DEGER_ETIKETI,
-                     agirlik_aciklama="Kova: toplam içindeki pay. Ayak, varlık ve hesap: kova içindeki pay.",
+    return Varliklar(tarih=gun.isoformat(), bos=islem_yok_mu(baglanti), etiket=DEGER_ETIKETI,
+                     agirlik_aciklama="Ağırlık: her satırda toplam varlık içindeki pay.",
                      toplam_tl=tl(genel), kovalar=kovalar)
+
+
+LOGO_TURLERI = {".svg": "image/svg+xml", ".png": "image/png"}
+# Doğrudan açılan SVG'de betik ve gezinme kapalı (yalnızca <img> içinde gösterim için)
+LOGO_CSP = CSP + "; sandbox"
+
+
+def logo_yollari(klasor):
+    """Yerel logo klasöründeki kod -> dosya. Yalnızca LOGO_ADI'na uyan, klasörün doğrudan içindeki normal dosyalar
+    (alt klasör ve sembolik bağ yok); aynı kodun hem .svg hem .png'si varsa .svg. Klasör yoksa ya da None ise boş."""
+    if klasor is None or not klasor.is_dir():
+        return {}
+    dosyalar = {}
+    for yol in sorted(klasor.iterdir(), key=lambda y: (y.suffix != ".svg", y.name)):
+        eslesme = LOGO_ADI.match(yol.name)
+        if eslesme and not yol.is_symlink() and yol.is_file() and eslesme.group(1) not in dosyalar:
+            dosyalar[eslesme.group(1)] = yol
+    return dosyalar
+
+
+def logo_dosyalari(klasor):
+    """Kod -> yerel adres (/yerel-logolar/<dosya adı>). Dosya yolu yanıta yazılmaz."""
+    return {kod: f"/yerel-logolar/{yol.name}" for kod, yol in logo_yollari(klasor).items()}
 
 
 def saglik_hesapla(ayar):
@@ -912,8 +1106,24 @@ def uygulama_olustur(ayar):
         return Kurallar(dengeleme_ay=ay, dengeleme_gun=gun,
                         reel_dusus_esigi_yuzde=config.GOZDEN_GECIRME_REEL_DUSUS_YUZDE,
                         fiyat_eski_gun=config.DASHBOARD_FIYAT_ESKI_GUN, tufe_yayin_gunu=config.TUFE_YAYIN_GUNU,
-                        tufe_kurali=tufe.KURAL_ETIKETI, deger_etiketi=DEGER_ETIKETI, metinler=KURAL_METINLERI,
+                        tufe_kurali=tufe.KURAL_ETIKETI, deger_etiketi=DEGER_ETIKETI,
+                        degisim_yontemi=YONTEM_NOTU, metinler=KURAL_METINLERI,
                         tavsiye_degil=durum.TAVSIYE_DEGIL)
+
+    logo_klasoru = Path(ayar.logo_klasoru) if ayar.logo_klasoru and not ayar.demo else None
+
+    @app.get("/api/logolar", response_model=Logolar)
+    def logolar():
+        return Logolar(dosyalar=logo_dosyalari(logo_klasoru))
+
+    @app.get("/yerel-logolar/{ad}", include_in_schema=False)
+    def yerel_logo(ad: str):
+        # Yalnızca /api/logolar'ın listelediği dosyalar (klasör her istekte yeniden okunur; sonradan eklenen
+        # logo yeniden başlatmadan görünür). Demoda logo_klasoru None: her zaman 404.
+        for yol in logo_yollari(logo_klasoru).values():
+            if yol.name == ad:
+                return FileResponse(yol, media_type=LOGO_TURLERI[yol.suffix])
+        raise HTTPException(status_code=404, detail="Logo yok.")
 
     arayuz = Path(ayar.arayuz_klasoru) if ayar.arayuz_klasoru else None
     if arayuz is not None and (arayuz / "index.html").is_file():
@@ -935,6 +1145,8 @@ def uygulama_olustur(ayar):
             yanit.headers[ad] = deger
         if istek.url.path.startswith("/api/"):
             yanit.headers["Cache-Control"] = "no-store"
+        if istek.url.path.startswith("/yerel-logolar/"):
+            yanit.headers["Content-Security-Policy"] = LOGO_CSP
         return yanit
 
     if ayar.gelistirme:

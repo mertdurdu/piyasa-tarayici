@@ -12,6 +12,7 @@ def test_openapi_dosyasi_guncel():
 
 def test_yalnizca_get_uclari():
     yollar = openapi_yaz.sema()["paths"]
-    assert set(yollar) == {"/api/saglik", "/api/genel-bakis", "/api/aylik-seri", "/api/varliklar", "/api/kurallar"}
+    assert set(yollar) == {"/api/saglik", "/api/genel-bakis", "/api/aylik-seri", "/api/varliklar", "/api/kurallar",
+                           "/api/logolar"}
     for yol, yontemler in yollar.items():
         assert set(yontemler) == {"get"}, yol

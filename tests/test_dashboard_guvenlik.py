@@ -261,3 +261,27 @@ def test_eski_demo_klasorleri_temizlenir(tmp_path):
     assert baslat.eski_demolari_temizle(str(tmp_path)) == 2
     assert not kalan_demo.exists() and not yan_dosyali.exists()
     assert yabanci_dosyali.exists() and baska_onek.exists() and alt_klasorlu.exists()
+
+
+# --- CSP: satır içi stil yalnızca özetle ----------------------------------------------------------------------
+
+
+def test_csp_stil_yalnizca_ozetle(istemci):
+    csp = istemci.get("/api/saglik").headers["content-security-policy"]
+    yonergeler = dict(y.strip().split(" ", 1) for y in csp.split(";"))
+    assert yonergeler["default-src"] == "'self'"
+    stil = yonergeler["style-src"].split()
+    assert stil[0] == "'self'" and "'unsafe-inline'" not in stil and "'unsafe-eval'" not in csp
+    ozetler = api.stil_ozetleri()
+    assert ozetler and stil[1:] == [f"'{o}'" for o in ozetler]
+    # script-src ayrıca açılmaz: default-src 'self' geçerli
+    assert "script-src" not in yonergeler
+
+
+@pytest.mark.parametrize("icerik", ['{"stil_ozetleri": ["unsafe-inline"]}', '{"stil_ozetleri": "sha256-x"}',
+                                    """{"stil_ozetleri": ["sha256-abc='; script-src *"]}"""])
+def test_bozuk_csp_dosyasi_reddedilir(tmp_path, icerik):
+    yol = tmp_path / "csp.json"
+    yol.write_text(icerik, encoding="utf-8")
+    with pytest.raises(ValueError):
+        api.stil_ozetleri(yol)

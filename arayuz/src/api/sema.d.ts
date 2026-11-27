@@ -55,6 +55,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/logolar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Logolar */
+        get: operations["logolar_api_logolar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/saglik": {
         parameters: {
             query?: never;
@@ -125,6 +142,8 @@ export interface components {
             hedef_yuzde: string;
             /** Hedefte */
             hedefte: boolean;
+            /** Toplam Icindeki Yuzde */
+            toplam_icindeki_yuzde: string | null;
         };
         /** AyakGrubu */
         AyakGrubu: {
@@ -155,6 +174,10 @@ export interface components {
             tarih: string;
             /** Toplam Tl */
             toplam_tl: string | null;
+            /** Yatirilan Reel Tl */
+            yatirilan_reel_tl: string | null;
+            /** Yatirilan Tl */
+            yatirilan_tl: string | null;
         };
         /** AylikSeri */
         AylikSeri: {
@@ -162,6 +185,8 @@ export interface components {
             noktalar: components["schemas"]["AylikNokta"][];
             /** Reel Aciklama */
             reel_aciklama: string;
+            /** Reel Bekleyen Notu */
+            reel_bekleyen_notu: string | null;
             /** Tarih */
             tarih: string;
         };
@@ -176,6 +201,10 @@ export interface components {
         DonemDegisimi: {
             /** Baslangic Tarihi */
             baslangic_tarihi: string;
+            /** Baslik */
+            baslik: string;
+            /** Bitis Tarihi */
+            bitis_tarihi: string;
             /** Degisim Tl */
             degisim_tl: string | null;
             /**
@@ -187,6 +216,8 @@ export interface components {
             donem_adi: string;
             /** Net Dis Akis Tl */
             net_dis_akis_tl: string | null;
+            /** Nominal Notu */
+            nominal_notu: string | null;
             /** Nominal Yuzde */
             nominal_yuzde: string | null;
             /** Onceki Deger Tl */
@@ -194,8 +225,12 @@ export interface components {
             /** Piyasa Etkisi Tl */
             piyasa_etkisi_tl: string | null;
             reel: components["schemas"]["ReelDegisim"];
+            /** Son Deger Tl */
+            son_deger_tl: string | null;
             /** Yontem */
             yontem: string;
+            /** Yontem Kisa */
+            yontem_kisa: string;
         };
         /** FiyatBilgisi */
         FiyatBilgisi: {
@@ -215,6 +250,8 @@ export interface components {
         /** GenelBakis */
         GenelBakis: {
             ana_mesaj: components["schemas"]["AnaMesaj"];
+            /** Bos */
+            bos: boolean;
             dengeleme: components["schemas"]["Dengeleme"];
             /** Kovalar */
             kovalar: components["schemas"]["Kova"][];
@@ -244,9 +281,13 @@ export interface components {
             kod: string;
             /** Kurum */
             kurum: string;
+            /** Kurum Ad */
+            kurum_ad: string;
             maliyet: components["schemas"]["Maliyet"] | null;
             /** Miktar */
             miktar: string;
+            /** Tur */
+            tur: string;
         };
         /** Kova */
         Kova: {
@@ -260,6 +301,8 @@ export interface components {
             eksik: string[];
             /** Hedef Tl */
             hedef_tl: string | null;
+            /** Hedefe Kalan Tl */
+            hedefe_kalan_tl: string | null;
             /** Kod */
             kod: string;
             /** Toplam Icindeki Yuzde */
@@ -282,6 +325,8 @@ export interface components {
         Kurallar: {
             /** Deger Etiketi */
             deger_etiketi: string;
+            /** Degisim Yontemi */
+            degisim_yontemi: string;
             /** Dengeleme Ay */
             dengeleme_ay: number;
             /** Dengeleme Gun */
@@ -298,6 +343,13 @@ export interface components {
             tufe_kurali: string;
             /** Tufe Yayin Gunu */
             tufe_yayin_gunu: number;
+        };
+        /** Logolar */
+        Logolar: {
+            /** Dosyalar */
+            dosyalar: {
+                [key: string]: string;
+            };
         };
         /** Maliyet */
         Maliyet: {
@@ -372,6 +424,8 @@ export interface components {
         };
         /** Tazelik */
         Tazelik: {
+            /** En Eski Tarih */
+            en_eski_tarih: string | null;
             /** Esik Gun */
             esik_gun: number;
             /** Eski Sayisi */
@@ -398,6 +452,9 @@ export interface components {
             eksik: string[];
             /** Etiket */
             etiket: string;
+            reel_donem: components["schemas"]["DonemDegisimi"] | null;
+            /** Reel Donem Notu */
+            reel_donem_notu: string | null;
         };
         /** TufeDurumu */
         TufeDurumu: {
@@ -429,6 +486,8 @@ export interface components {
             agirlik_yuzde: string | null;
             /** Birim */
             birim: string;
+            /** Deger Notu */
+            deger_notu: string | null;
             /** Deger Tl */
             deger_tl: string | null;
             fiyat: components["schemas"]["FiyatBilgisi"] | null;
@@ -446,6 +505,8 @@ export interface components {
         Varliklar: {
             /** Agirlik Aciklama */
             agirlik_aciklama: string;
+            /** Bos */
+            bos: boolean;
             /** Etiket */
             etiket: string;
             /** Kovalar */
@@ -531,6 +592,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Kurallar"];
+                };
+            };
+        };
+    };
+    logolar_api_logolar_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Logolar"];
                 };
             };
         };
