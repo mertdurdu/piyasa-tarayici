@@ -652,7 +652,7 @@ Geri dönmek gerekirse `python yedek_geri_yukle.py $y1` (onaylı) çalıştırı
 
 ## Dashboard
 
-Yerel, salt-okuma bir dashboard (4. adım; plan `raporlar/dashboard_plan.md`, git dışı). Şu an yalnızca iskelet var: API uçları, uydurma demo verisi ve boş arayüz kabuğu (Genel Bakış ve Varlıklar sekmeleri, API durum satırı). Ekranlar sonraki adımda gelecek.
+Yerel, salt-okuma bir dashboard (4. adım; plan `raporlar/dashboard_plan.md`, git dışı). İki ekran var: **Genel Bakış** (ana mesaj, toplam varlık ve dönem değişimi, aylık değer grafiği, dağılım, strateji ayakları, veri durumu, kurallar) ve **Varlıklar** (kova → ayak → varlık → hesap tablosu). Performans, Dengeleme, Analiz ve İşlemler sonraki adımlarda gelecek.
 
 ### Kurulum ve başlatma
 
@@ -674,13 +674,17 @@ Arayüz üzerinde çalışırken: `python baslat.py --demo --gelistirme` ve ayr�
 - Veritabanına yalnızca okumak için bağlanır (`yedek_ortak.okuma_baglantisi`: `mode=rw` + `PRAGMA query_only=ON`). `mode=ro` kullanılmaz: WAL kipinde `-wal`/`-shm` yan dosyalarını geride bırakır ve `yedek_geri_yukle.py` veritabanını "açık" sanar. Bağlantı her istekte açılıp kapanır. Şema göçü yapılmaz; şema sürümü uymazsa durur.
 - API yalnızca GET kabul eder; başka her yöntem 405 alır. İşlem ve fiyat girişi komut satırında kalır (`islem_ekle.py`, `fiyat_yukle.py`).
 - Sunucu yalnızca `127.0.0.1`'e bağlanır (`config.DASHBOARD_HOST`; başka adres kodda reddedilir). Host başlığı yalnızca `127.0.0.1` ya da `localhost` olabilir (DNS rebinding'e karşı). CORS yalnızca `--gelistirme`'de Vite'in yerel adresine açılır.
-- Çalışma anında dış istek yoktur: CDN, Google Fonts, analitik yok; Inter yazı tipi npm paketinden derlemeye gömülür. CSP `default-src 'self'`. FastAPI'nin `/docs`, `/redoc` ve `/openapi.json` sayfaları kapalıdır (Swagger dış sunucudan yüklenir).
+- Çalışma anında dış istek yoktur: CDN, Google Fonts, analitik yok; Inter yazı tipi ve ikonlar (lucide-react) npm paketlerinden derlemeye gömülür. FastAPI'nin `/docs`, `/redoc` ve `/openapi.json` sayfaları kapalıdır (Swagger dış sunucudan yüklenir).
+- CSP `default-src 'self'`; satır içi stile tek istisna, rakam geçişi kütüphanesi NumberFlow'un gölge DOM'a eklediği sabit stilin SHA-256 özetidir (`style-src 'self' 'sha256-…'`, `unsafe-inline` yok). Özet `arayuz/csp.json`'dadır. **Bakım:** NumberFlow güncellenip stili değişirse `arayuz/src/csp.test.tsx` düşer ve yeni özeti yazdırır; o özet `csp.json`'a yazılır (başka bir şey eklenmez).
+- Kurum ve varlık simgeleri (banka, borsa, fon kurucusu, coin logoları) repoya girmez: isterseniz git dışı `arayuz/public/yerel-logolar/` klasörüne `<kurum_kodu>.svg|png` ya da `<varlik_kodu>.svg|png` koyun; kod logo indirmez, demoda kullanılmaz, yoksa baş harfli rozet ve tür ikonu görünür.
 - Testler ve uçtan uca test yalnızca uydurma demo verisiyle çalışır. Gerçek veriyle alınan ekran görüntüsü yalnızca git dışı `raporlar/ekran/` klasörüne konur.
 
 ### Hesap kuralları
 
 - Değerler vergi ve masraf öncesidir: miktar × son fiyat ("Bugünkü fiyatla değer (vergi ve masraf öncesi)"). Vergi ve stopaj ekrana konmaz.
-- Reel değerler `tufe.py`'deki tek kuralla hesaplanır: tarihin ayının TÜFE'si, ancak hesap tarihinde yayımlanmışsa (ay sonu + `TUFE_YAYIN_GUNU` gün). Yayımlanmamış ayda son yayımlanan TÜFE kullanılır ve değer "geçici" işaretlenir (ör. "geçici: Kasım TÜFE'si 05.12'de"). Backtest betikleri şimdilik eski kurallarıyla çalışır; onları `tufe.py`'ye bağlamak ayrı bir adımdır.
+- Reel değerler `tufe.py`'deki tek kuralla hesaplanır: tarihin ayının TÜFE'si, ancak hesap tarihinde yayımlanmışsa (ay sonu + `TUFE_YAYIN_GUNU` gün). TÜFE'si yayımlanmamış ay için reel değer **yoktur** ("geçici" = TÜFE'si bekleniyor); son yayımlanan TÜFE ile bölmek o ayın enflasyonunu sıfır saymak olurdu. Bu yüzden içinde bulunulan ayın değişiminde reel rakam yerine "reel: Kasım TÜFE'si 05.12'de" yazar; Reel seçilince değişim, TÜFE'si yayımlanmış son ay sonuna kadar hesaplanır ve etiketlenir ("Ekim 2026"). Aylık grafikte yayımlanmamış nokta reel modda çizilmez. Backtest betikleri şimdilik eski kurallarıyla çalışır; onları `tufe.py`'ye bağlamak ayrı bir adımdır.
+- Aylık grafikte toplam varlığın yanında "Yatırılan para (birikimli net dış akış)" çizgisi vardır; iki çizgi arasındaki fark birikimin ne kadarının fiyat değişiminden geldiğini gösterir (ayrıca hesaplanıp yazılmaz). Reel modda her akış kendi ayının TÜFE'siyle çevrilir.
+- Kovalar ekranda para planı sırasıyla gelir: Strateji portföyü, Acil durum, Dağıtılmamış nakit, Plan dışı. Varlıklar tablosunda ağırlık her satırda toplam varlık içindeki paydır; ayak düzeyi yalnızca strateji kovasındadır ve tek çocuklu düzeyler tek satırda birleşir.
 - Her fiyatın yanında tarihi ve kaynağı yazar (elle, TEFAS dosyası, Binance, EVDS). Metallerde (altın, gümüş) etiket "elle, banka alış"tır: 11.11 kararıyla metal değerlemesi bankanın alış fiyatıyla yapılır. "Eski" etiketi yalnızca elle ve TEFAS dosyası kaynaklı fiyat `DASHBOARD_FIYAT_ESKI_GUN` (35) takvim gününden eskiyse çıkar. `portfoy_durum.py`'nin 5 iş günü uyarısı değişmedi.
 - Dengeleme günü (`DENGELEME_AY_GUN`, 31.12) ve reel düşüş gözden geçirme eşiği (`GOZDEN_GECIRME_REEL_DUSUS_YUZDE`, %35) `config.py`'dedir; ekranda kural metni olarak görünür, alarm değildir.
 - Dönem değişimi yaklaşıktır: dönemdeki dış nakit akışları (YATIRMA, CEKME, ACILIS) dönem sonunda sayılır. Kesin getiri (XIRR) sonraki bir adımdadır.
@@ -690,10 +694,11 @@ Arayüz üzerinde çalışırken: `python baslat.py --demo --gelistirme` ve ayr�
 | Uç | İçerik |
 |---|---|
 | `/api/saglik` | Veritabanı durumu, salt okuma doğrulaması (`PRAGMA query_only`), şema sürümü, yayımlanmış son TÜFE ayı, demo mu |
-| `/api/genel-bakis?donem=ay` (`ceyrek`, `yil`) | Ana mesaj, toplam değer ve dönem değişimi (nominal ve reel), kovalar, strateji ayaklarının hedef ve gerçek ağırlığı, dengelemeye kalan gün, fiyat tazeliği, tampon, uyarılar, son yedek |
-| `/api/aylik-seri` | Ay sonu değerleri (toplam ve kovalar), reel değer ve geçici bayrağı, bugünkü nokta |
-| `/api/varliklar?tarih=` | Kova, ayak, varlık ve hesap kırılımı: miktar, fiyat (tarih ve kaynakla), değer, FIFO maliyet, ağırlık |
-| `/api/kurallar` | Kural metinleri ve sabitleri |
+| `/api/genel-bakis?donem=ay` (`ceyrek`, `yil`) | Ana mesaj, toplam değer, bugüne kadarki dönem değişimi ve TÜFE'si yayımlanmış son ay sonuna kadarki reel dönem (nominal ve reel), kovalar (hedefe kalan dahil), strateji ayaklarının hedef ve gerçek ağırlığı, dengelemeye kalan gün, fiyat tazeliği (en eski fiyat tarihi), tampon, uyarılar, son yedek, boş veritabanı bayrağı |
+| `/api/aylik-seri` | Ay sonu değerleri (toplam ve kovalar), birikimli yatırılan para, reel değerler ve geçici (TÜFE'si bekleniyor) bayrağı, bugünkü nokta |
+| `/api/varliklar?tarih=` | Kova, ayak, varlık ve hesap kırılımı: miktar, fiyat (tarih ve kaynakla), değer (yoksa kısa neden), FIFO maliyet, toplam içindeki pay, hesap türü ve kurum adı |
+| `/api/kurallar` | Kural metinleri, sabitler ve değişimin hesaplanma yöntemi |
+| `/api/logolar` | Yerel simge klasöründeki kod → adres eşlemesi (demoda ve klasör yoksa boş) |
 
 Tutarlar ve yüzdeler ondalık noktalı metin olarak döner (`"1234.56"`); arayüz yalnızca Türkçe biçime çevirir, hesap yapmaz.
 
@@ -713,13 +718,19 @@ Dashboard için eklenen paketler:
 | httpx2 (geliştirme) | 2.16.0 | BSD-3-Clause | FastAPI/Starlette TestClient (Starlette `httpx` kullanımını kaldırıyor) |
 | react, react-dom | 19.3.1 | MIT | Arayüz |
 | @tanstack/react-query | 5.107.1 | MIT | API önbelleği ve yeniden yükleme |
-| @radix-ui/react-tabs | 1.2.1 | MIT | Erişilebilir sekmeler (hazır görünüm yok) |
+| @radix-ui/react-tabs | 1.2.1 | MIT | Erişilebilir sekmeler (sol menü; hazır görünüm yok) |
+| @radix-ui/react-collapsible | 1.2.1 | MIT | Klavyeyle açılır tablo satırları ve Kurallarım bölümü |
+| recharts | 3.10.1 | MIT | Aylık değer grafiği (animasyonları kapatılabilir) |
+| @number-flow/react | 0.6.2 | MIT | Yalnızca kullanıcı dönem ya da nominal/reel seçimini değiştirince rakam geçişi |
+| lucide-react | 1.72.0 | ISC | Tek ikon seti (ince çizgi, pakette gömülü; varlık türü, uyarı, açılır ok) |
 | @fontsource-variable/inter | 5.3.0 | OFL-1.1 | Yerel, tabular rakamlı yazı tipi (CDN yok) |
 | vite, @vitejs/plugin-react (geliştirme) | 8.3.8, 6.3.0 | MIT | Derleme ve geliştirme sunucusu |
 | typescript (geliştirme) | 5.9.3 | Apache-2.0 | Strict tip denetimi; openapi-typescript `^5` istediği için 5.x |
 | tailwindcss, @tailwindcss/vite (geliştirme) | 4.3.5 | MIT | Token tabanlı stil |
 | openapi-typescript (geliştirme) | 7.13.0 | MIT | OpenAPI şemasından TypeScript tipleri |
-| vitest (geliştirme) | 5.1.0 | MIT | Birim testleri (tr-TR biçim) |
+| vitest (geliştirme) | 5.1.0 | MIT | Birim ve bileşen testleri |
+| @testing-library/react, @testing-library/dom, @testing-library/user-event (geliştirme) | 16.3.3, 10.4.2, 14.6.10 | MIT | Bileşen testleri (klavye dahil) |
+| jsdom (geliştirme) | 31.0.0 | MIT | Bileşen testleri için tarayıcı ortamı |
 | @playwright/test (geliştirme) | 1.65.0 | Apache-2.0 | Uçtan uca test (yalnızca demo) |
 | @types/react, @types/react-dom, @types/node (geliştirme) | 19.3.0, 19.3.0, 26.6.6 | MIT | Tip tanımları |
 
@@ -771,9 +782,9 @@ Hypothesis ile özellik tabanlı testler şunları kapsar:
 - INSERT OR REPLACE ile üzerine yazmanın, REPLACE'e kapalı her tabloda rastgele satır ve değerlerle, yabancı anahtar denetimi açık ve kapalıyken reddedilmesi; silme ya da değiştirme yasağı olan tablo listesinin sabit listeyle aynı olması
 - TEFAS fiyat metninin gidiş-dönüşü ve bozuk biçimlerin (nokta, binlik ayırıcı, boşluk, işaret, ASCII dışı rakam, 9. ondalık) reddi; rastgele TEFAS dosyasının (BOM'lu/BOM'suz, CRLF/LF) gidiş-dönüşü ve tek bozuk alanın bütün dosyayı reddetmesi
 - fiyat yüklemenin tekrar edilince hiçbir şeyi değiştirmemesi; çakışmada dökümün hiç değişmemesi
-- `tufe.reel_carpan`'ın geleceğe bakmaması: hesap tarihinden sonra yayımlanan TÜFE satırlarını silmek ya da değiştirmek sonucu değiştirmez; yayımlanmış ayda o ayın TÜFE'si, yayımlanmamış ayda son TÜFE (geçici)
+- `tufe.reel_carpan`'ın geleceğe bakmaması: hesap tarihinden sonra yayımlanan TÜFE satırlarını silmek ya da değiştirmek sonucu değiştirmez; yayımlanmış ayda o ayın TÜFE'si, yayımlanmamış ayda reel değer yok (geçici = TÜFE'si bekleniyor)
 
-Dashboard testleri (`tests/test_dashboard_*.py`, `tests/test_demo_veri.py`, `tests/test_tufe.py`) uydurma demo veritabanıyla çalışır: salt okuma (yazma denemesi hata verir, istekten sonra veritabanı baytları değişmez ve `-wal`/`-shm` kalmaz), GET dışı yöntemlerin 405 alması, Host denetimi, `127.0.0.1` dışı adresin reddi, kapalı belge sayfaları, CSP, ana mesajın öncelik sırası ve tampon kuralı. `tests/test_tufe.py::test_plan_b_sutunu` yalnızca yerelde (`data/` varken) çalışır; CI'da atlanır.
+Dashboard testleri (`tests/test_dashboard_*.py`, `tests/test_demo_veri.py`, `tests/test_tufe.py`) uydurma demo veritabanıyla çalışır: salt okuma (yazma denemesi hata verir, istekten sonra veritabanı baytları değişmez ve `-wal`/`-shm` kalmaz), GET dışı yöntemlerin 405 alması, Host denetimi, `127.0.0.1` dışı adresin reddi, kapalı belge sayfaları, CSP (stil özeti ve bozuk `csp.json`), yerel logo listesi, ana mesajın öncelik sırası, tampon kuralı, reel dönem ve yatırılan para. `tests/test_tufe.py::test_plan_b_sutunu` yalnızca yerelde (`data/` varken) çalışır; CI'da atlanır. Arayüz testleri (`arayuz/src/**/*.test.ts(x)`, Vitest) biçimlendiricileri, rakam geçişinin yalnızca kullanıcı seçiminde açıldığını, reel kuralını, tablo birleştirmesini, klavyeyi ve CSP özetini; uçtan uca test (`arayuz/e2e/`, yalnızca demo) üç genişlikte konsol hatası, dış istek ve animasyon olmadığını denetler.
 
 **Ağ engeli:** `tests/conftest.py` oturum boyunca `ag_engeli.ag_engelle()`'yi açar. Yerel döngü dışındaki her bağlantı denemesi engellenir ve sayılır; bir testte sayaç artarsa, hata kodda yakalanıp yutulmuş olsa bile test düşer (engelin kendi testleri hariç). `veritabani_dogrulama.py` de aynı engelle çalışır ve sonda sayacın 0 olduğunu denetler. Engel çıkışta, istisna olsa bile, özgün `socket` fonksiyonlarını geri koyar (`tests/test_ag_engeli.py`); `calistir.py` her adımı ayrı süreçte çalıştırdığı için indirme adımları etkilenmez.
 
