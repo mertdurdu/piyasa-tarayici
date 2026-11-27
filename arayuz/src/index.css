@@ -3,8 +3,9 @@
 /*
  * Renk ve yazı token'ları: tek yer (raporlar/dashboard_plan.md §7). Tailwind'in hazır renkleri kapatılır;
  * bileşenler yalnızca bu token'ları kullanır. Vurgu rengi değişirse yalnızca --color-vurgu satırı değişir.
+ * "static": kullanılmayan token'lar da :root'a yazılır (grafik SVG'si renkleri var(--color-...) ile okur).
  */
-@theme {
+@theme static {
   --color-*: initial;
   --color-zemin: #0b0f14;
   --color-kart: #111820;
@@ -24,6 +25,9 @@
   --color-bist100: #e06a4e;
   --color-tl: #21a090;
   --color-plan-disi: #8a939c;
+  /* Dağılım çubuğunda strateji dışı kovalar: nötr gri tonları (strateji kendi ayak renkleriyle çizilir) */
+  --color-kova-acil: #a3acb5;
+  --color-kova-nakit: #5a6470;
   --color-transparent: transparent;
 
   --font-sans: "Inter Variable", system-ui, sans-serif;
@@ -38,12 +42,33 @@
     color: var(--color-metin);
     font-family: var(--font-sans);
     font-variant-numeric: tabular-nums;
+    /* En fazla iki kalınlık: 400 (gövde, etiket) ve 600 (rakam, başlık) */
+    font-weight: 400;
     -webkit-font-smoothing: antialiased;
   }
   :focus-visible {
     outline: 2px solid var(--color-vurgu);
     outline-offset: 2px;
   }
+}
+
+/* Açılır satır: 150 ms yükseklik geçişi (Radix ölçülen yüksekliği verir; ilk açılışta çalışmaz) */
+.acilir {
+  overflow: hidden;
+}
+.acilir[data-state="open"] {
+  animation: acil 150ms ease-out;
+}
+.acilir[data-state="closed"] {
+  animation: kapan 150ms ease-out;
+}
+@keyframes acil {
+  from { height: 0; }
+  to { height: var(--radix-collapsible-content-height); }
+}
+@keyframes kapan {
+  from { height: var(--radix-collapsible-content-height); }
+  to { height: 0; }
 }
 
 /* Hareketi azalt: bütün geçişler ve animasyonlar kapanır */

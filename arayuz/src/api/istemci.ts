@@ -8,6 +8,17 @@ export type GenelBakis = components["schemas"]["GenelBakis"];
 export type AylikSeri = components["schemas"]["AylikSeri"];
 export type Varliklar = components["schemas"]["Varliklar"];
 export type Kurallar = components["schemas"]["Kurallar"];
+type Sema = components["schemas"];
+export type Kova = Sema["Kova"];
+export type AyakAgirligi = Sema["AyakAgirligi"];
+export type AylikNokta = Sema["AylikNokta"];
+export type KovaGrubu = Sema["KovaGrubu"];
+export type AyakGrubu = Sema["AyakGrubu"];
+export type VarlikSatiri = Sema["VarlikSatiri"];
+export type HesapSatiri = Sema["HesapSatiri"];
+export type Maliyet = Sema["Maliyet"];
+export type DonemDegisimi = Sema["DonemDegisimi"];
+export type Logolar = Sema["Logolar"];
 
 export class ApiHatasi extends Error {
   constructor(public readonly durum: number, mesaj: string) {
@@ -31,3 +42,20 @@ async function getir<T>(yol: string): Promise<T> {
 }
 
 export const saglikGetir = () => getir<Saglik>("/api/saglik");
+
+export type Donem = "ay" | "ceyrek" | "yil";
+
+export const genelBakisGetir = (donem: Donem) =>
+  getir<GenelBakis>(`/api/genel-bakis?donem=${encodeURIComponent(donem)}`);
+export const aylikSeriGetir = () => getir<AylikSeri>("/api/aylik-seri");
+export const varliklarGetir = () => getir<Varliklar>("/api/varliklar");
+export const kurallarGetir = () => getir<Kurallar>("/api/kurallar");
+export const logolarGetir = () => getir<Logolar>("/api/logolar");
+
+/** Sorgu hatasını tek cümlelik Türkçe metne çevirir (API yanıt verdiyse kendi mesajı). */
+export function hataMetni(hata: unknown): string {
+  if (hata instanceof ApiHatasi) return hata.message;
+  // fetch bağlantı kurulamayınca TypeError verir; başka hata (ör. bozuk JSON) yanıtın okunamadığıdır
+  if (hata instanceof TypeError) return "API'ye ulaşılamadı. Dashboard'u 'python baslat.py' ile başlatın.";
+  return "API yanıtı okunamadı; sayfayı yenileyin.";
+}
