@@ -31,11 +31,54 @@
   --color-transparent: transparent;
 
   --font-sans: "Inter Variable", system-ui, sans-serif;
+  /*
+   * Başlık yazı tipi (tasarım turu 3, Fraunces): yalnızca ana mesaj, toplam varlık rakamı ve bölüm/sayfa
+   * başlıkları (.yazi-gosterim). Gövde, etiket, tablo ve bütün liste rakamları Inter kalır. Tek token;
+   * kalınlık aşağıdaki @font-face ile 400'e sabit. ₺ ve Türkçe harfler fontta (src/yazitipi.test.ts).
+   */
+  --font-display: "Fraunces Gosterim", "Inter Variable", Georgia, serif;
+}
+
+/*
+ * Başlık yazı tipi Fraunces (değişken, OFL-1.1; dosyalar @fontsource-variable/fraunces paketinden, derlemeye gömülür).
+ * Tek kalınlık: font-weight tek değer (400) olduğu için tarayıcı wght eksenini 400'e sabitler; 600 istenen
+ * başlıkta da 400 çizilir. Optik boyut (opsz) yazı boyutunu izler; SOFT ve WONK .yazi-gosterim'de.
+ * Yalnızca latin ve latin-ext (Türkçe harfler ve ₺); fontsource'un unicode-range değerleri aynen.
+ */
+@font-face {
+  font-family: "Fraunces Gosterim";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("../node_modules/@fontsource-variable/fraunces/files/fraunces-latin-ext-full-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF,
+    U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Fraunces Gosterim";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("../node_modules/@fontsource-variable/fraunces/files/fraunces-latin-full-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/*
+ * Başlık yazısı: tek kalınlık. font-synthesis kapalı: 600 istenen başlıkta sahte kalın üretilmez, sabit 400
+ * çizilir. Fraunces ayarı sakin: SOFT 50 (yumuşak serif uçları), WONK 0 (eğik "wonky" harfler kapalı).
+ */
+@utility yazi-gosterim {
+  font-family: var(--font-display);
+  font-synthesis: none;
+  font-variation-settings: "SOFT" 50, "WONK" 0;
 }
 
 @layer base {
+  /* Zemin html'de de: pencere ne kadar geniş ya da sayfa ne kadar kısa olursa olsun açık renkli şerit kalmaz */
   html {
     color-scheme: dark;
+    background-color: var(--color-zemin);
   }
   body {
     background-color: var(--color-zemin);
