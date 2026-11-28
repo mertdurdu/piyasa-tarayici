@@ -143,6 +143,10 @@
             ],
             "title": "Deger Tl"
           },
+          "sifir_bakiye": {
+            "title": "Sifir Bakiye",
+            "type": "boolean"
+          },
           "varliklar": {
             "items": {
               "$ref": "#/components/schemas/VarlikSatiri"
@@ -156,6 +160,7 @@
           "ad",
           "deger_tl",
           "agirlik_yuzde",
+          "sifir_bakiye",
           "varliklar"
         ],
         "title": "AyakGrubu",
@@ -606,6 +611,10 @@
             "title": "Miktar",
             "type": "string"
           },
+          "sifir_bakiye": {
+            "title": "Sifir Bakiye",
+            "type": "boolean"
+          },
           "tur": {
             "title": "Tur",
             "type": "string"
@@ -619,7 +628,8 @@
           "miktar",
           "deger_tl",
           "maliyet",
-          "agirlik_yuzde"
+          "agirlik_yuzde",
+          "sifir_bakiye"
         ],
         "title": "HesapSatiri",
         "type": "object"
@@ -748,6 +758,10 @@
           "kod": {
             "title": "Kod",
             "type": "string"
+          },
+          "sifir_bakiye": {
+            "title": "Sifir Bakiye",
+            "type": "boolean"
           }
         },
         "required": [
@@ -755,6 +769,7 @@
           "ad",
           "deger_tl",
           "agirlik_yuzde",
+          "sifir_bakiye",
           "ayaklar"
         ],
         "title": "KovaGrubu",
@@ -1389,6 +1404,10 @@
             "title": "Miktar",
             "type": "string"
           },
+          "sifir_bakiye": {
+            "title": "Sifir Bakiye",
+            "type": "boolean"
+          },
           "tur": {
             "title": "Tur",
             "type": "string"
@@ -1409,6 +1428,7 @@
           "fiyat",
           "maliyet",
           "agirlik_yuzde",
+          "sifir_bakiye",
           "hesaplar"
         ],
         "title": "VarlikSatiri",

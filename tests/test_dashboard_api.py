@@ -183,6 +183,56 @@ def test_varliklar(istemci):
     assert gecmis["tarih"] == "2026-06-30" and D(gecmis["toplam_tl"]) < D(v["toplam_tl"])
 
 
+def _hesap_satirlari(v):
+    """Varlıklar yanıtındaki her hesap: (kova, ayak, varlık, hesap)."""
+    return [(kova, ayak, varlik, h) for kova in v["kovalar"] for ayak in kova["ayaklar"]
+            for varlik in ayak["varliklar"] for h in varlik["hesaplar"]]
+
+
+def test_sifir_bakiyeli_hesap_isaretlenir(istemci):
+    v = istemci.get("/api/varliklar").json()
+    satirlar = _hesap_satirlari(v)
+    # Alan yalnızca bakiyeye bağlı: miktarı sıfır olan hesap işaretli, diğerleri değil
+    for _kova, _ayak, _varlik, h in satirlar:
+        assert h["sifir_bakiye"] is (D(h["miktar"]) == 0)
+    # Demo: kripto alımından sonra borsa_tl'de para kalmadı; aynı varlığın vadesiz hesabı dolu
+    kova, ayak, tl_varlik, borsa = next(s for s in satirlar if s[3]["kod"] == "borsa_tl")
+    assert borsa["sifir_bakiye"] is True and D(borsa["deger_tl"]) == 0 and borsa["agirlik_yuzde"] == "0.00"
+    assert kova["kod"] == "DAGITILMAMIS" and tl_varlik["varlik"] == "TL"
+    assert tl_varlik["sifir_bakiye"] is False and ayak["sifir_bakiye"] is False and kova["sifir_bakiye"] is False
+    # Gizleme sonrası varlığın tek hesabı kalır (arayüz tek çocuk kuralıyla tek satırda birleştirir)
+    assert [h["kod"] for h in tl_varlik["hesaplar"] if not h["sifir_bakiye"]] == ["vadesiz"]
+    # Sıfır bakiyeli satırların değeri sıfır: grup toplamları gizlenenler olmadan da aynı
+    for kova in v["kovalar"]:
+        gorunur = [D(h["deger_tl"]) for k, _a, _v, h in satirlar if k is kova and not h["sifir_bakiye"]]
+        assert sum(gorunur) == D(kova["deger_tl"])
+
+
+def test_sifir_bakiye_grup_duzeyinde(demo_yollari, tmp_path):
+    # Bütün hesapları sıfır olan kova, ayak ve varlık da işaretli; bakiyesi olan grup işaretsiz
+    yol = str(tmp_path / "sifir.db")
+    vt.kur(yol)
+    b = vt.baglan(yol)
+    try:
+        pk.kurum_ekle(b, "ornek", "Örnek (uydurma)")
+        pk.varlik_ekle(b, "BTC", "Bitcoin (uydurma)", "kripto", "adet")
+        pk.hesap_ekle(b, "vadesiz", "ornek", "TL", None, "vadesiz", "2026-11-01", bugun=DEMO_BUGUN)
+        pk.hesap_ekle(b, "kripto_btc", "ornek", "BTC", "PLAN_DISI", "kripto", "2026-11-01", bugun=DEMO_BUGUN)
+        pk.islem_kaydet(b, "2026-11-02", "YATIRMA", [Bacak("vadesiz", 1_000 * 100 * vt.KURUS_BASINA_MIKTAR)],
+                        karar_kaynagi="duzenli_birikim", bugun=DEMO_BUGUN)
+    finally:
+        b.close()
+    v = istemci_yap(demo_yollari, vt_yolu=yol).get("/api/varliklar").json()
+    kovalar = {k["kod"]: k for k in v["kovalar"]}
+    plan_disi = kovalar["PLAN_DISI"]
+    assert plan_disi["sifir_bakiye"] is True and D(plan_disi["deger_tl"]) == 0
+    ayak = plan_disi["ayaklar"][0]
+    btc = ayak["varliklar"][0]
+    assert ayak["sifir_bakiye"] is True and btc["sifir_bakiye"] is True and btc["hesaplar"][0]["sifir_bakiye"] is True
+    nakit = kovalar["DAGITILMAMIS"]
+    assert nakit["sifir_bakiye"] is False and nakit["deger_tl"] == "1000.00" == v["toplam_tl"]
+
+
 @pytest.mark.parametrize("tarih", ["2026-11-27", "2026-13-01", "26-11-2026", "bugün"])
 def test_varliklar_gecersiz_tarih(istemci, tarih):
     assert istemci.get(f"/api/varliklar?tarih={tarih}").status_code == 422

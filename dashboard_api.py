@@ -437,6 +437,8 @@ class HesapSatiri(BaseModel):
     deger_tl: str | None
     maliyet: Maliyet | None
     agirlik_yuzde: str | None
+    # Bakiye (miktar) sıfır: Varlıklar ekranında satır gösterilmez; değer ve toplamlar değişmez (sıfır)
+    sifir_bakiye: bool
 
 
 class VarlikSatiri(BaseModel):
@@ -451,6 +453,8 @@ class VarlikSatiri(BaseModel):
     fiyat: FiyatBilgisi | None
     maliyet: Maliyet | None
     agirlik_yuzde: str | None
+    # Bütün hesaplarının bakiyesi sıfır (satır gösterilmez)
+    sifir_bakiye: bool
     hesaplar: list[HesapSatiri]
 
 
@@ -459,6 +463,8 @@ class AyakGrubu(BaseModel):
     ad: str
     deger_tl: str | None
     agirlik_yuzde: str | None
+    # Bütün hesaplarının bakiyesi sıfır (satır gösterilmez)
+    sifir_bakiye: bool
     varliklar: list[VarlikSatiri]
 
 
@@ -467,6 +473,8 @@ class KovaGrubu(BaseModel):
     ad: str
     deger_tl: str | None
     agirlik_yuzde: str | None
+    # Bütün hesaplarının bakiyesi sıfır (satır gösterilmez)
+    sifir_bakiye: bool
     ayaklar: list[AyakGrubu]
 
 
@@ -968,6 +976,13 @@ def _toplam(degerler):
     return None if any(x is None for x in degerler) else sum(degerler)
 
 
+def _sifir_bakiye(hesaplar):
+    """Bütün hesapların bakiyesi (miktar) sıfır mı? Varlıklar ekranı bu satırları göstermez (kullanıcı kararı,
+    tasarım turu 3). Karar burada verilir; arayüz yalnızca bu alana bakar. Sıfır bakiyenin değeri sıfırdır,
+    bu yüzden gizlemek hiçbir toplamı değiştirmez."""
+    return all(h["miktar_e8"] == 0 for h in hesaplar)
+
+
 def varliklar_hesapla(baglanti, ayar, tarih=None):
     """Kova → ayak → varlık → hesap kırılımı. Ağırlık her düzeyde toplam varlık içindeki paydır."""
     gun = date.fromisoformat(tarih) if tarih else ayar.bugun()
@@ -1003,19 +1018,21 @@ def varliklar_hesapla(baglanti, ayar, tarih=None):
                     deger_tl=tl(v_degeri),
                     deger_notu=None if v_degeri is not None else DEGER_BILINMIYOR.format(tarih=f"{gun:%d.%m.%Y}"),
                     fiyat=fiyat_bilgisi(fiyatli["fiyat"], fiyatli["varlik_tur"], gun) if fiyatli else None,
-                    maliyet=v_maliyet, agirlik_yuzde=_pay(v_degeri, genel),
+                    maliyet=v_maliyet, agirlik_yuzde=_pay(v_degeri, genel), sifir_bakiye=_sifir_bakiye(vh),
                     hesaplar=[HesapSatiri(kod=h["kod"], tur=hesap_turleri[h["kod"]], kurum=h["kurum"],
                                           kurum_ad=kurum_adlari[h["kurum"]]["ad"],
                                           miktar=olcekli(h["miktar_e8"], vt.MIKTAR_ONDALIK) or "0",
                                           deger_tl=tl(h["deger_kurus"]), maliyet=_maliyet(h["maliyet"]),
-                                          agirlik_yuzde=_pay(h["deger_kurus"], genel)) for h in vh],
+                                          agirlik_yuzde=_pay(h["deger_kurus"], genel),
+                                          sifir_bakiye=_sifir_bakiye([h])) for h in vh],
                 ))
             a_degeri = _toplam(h["deger_kurus"] for h in ayak_hesaplari)
             ayaklar.append(AyakGrubu(ayak=ayak, ad=ayak_adlari[ayak]["ad"] if ayak else "Ayaksız",
                                      deger_tl=tl(a_degeri), agirlik_yuzde=_pay(a_degeri, genel),
-                                     varliklar=varliklar))
+                                     sifir_bakiye=_sifir_bakiye(ayak_hesaplari), varliklar=varliklar))
         kovalar.append(KovaGrubu(kod=kod, ad=durum.KOVA_ADLARI[kod], deger_tl=tl(kova_degeri),
-                                 agirlik_yuzde=_pay(kova_degeri, genel), ayaklar=ayaklar))
+                                 agirlik_yuzde=_pay(kova_degeri, genel), sifir_bakiye=_sifir_bakiye(hesaplar),
+                                 ayaklar=ayaklar))
     return Varliklar(tarih=gun.isoformat(), bos=islem_yok_mu(baglanti), etiket=DEGER_ETIKETI,
                      agirlik_aciklama="Ağırlık: her satırda toplam varlık içindeki pay.",
                      toplam_tl=tl(genel), kovalar=kovalar)

@@ -109,6 +109,7 @@ export const kurallar: Kurallar = {
 const hesap = (kod: string, miktar: string, deger: string | null, tur = "fon") => ({
   kod, tur, kurum: "ornek", kurum_ad: "Örnek Banka (uydurma)", miktar, deger_tl: deger,
   maliyet: { bilinen_tl: "150.00", bilinmeyen_miktar: null }, agirlik_yuzde: deger == null ? null : "0.50",
+  sifir_bakiye: false,
 });
 
 export const varliklar: Varliklar = {
@@ -117,48 +118,82 @@ export const varliklar: Varliklar = {
   toplam_tl: null,
   kovalar: [
     {
-      kod: "STRATEJI", ad: "Strateji portföyü", deger_tl: null, agirlik_yuzde: null,
+      kod: "STRATEJI", ad: "Strateji portföyü", deger_tl: null, agirlik_yuzde: null, sifir_bakiye: false,
       ayaklar: [
         // İki varlıklı ayak: ayak satırı ayrı; TMG'nin fiyatı yok, DZE'nin iki hesabı var
         {
-          ayak: "sp500", ad: "S&P 500", deger_tl: null, agirlik_yuzde: null,
+          ayak: "sp500", ad: "S&P 500", deger_tl: null, agirlik_yuzde: null, sifir_bakiye: false,
           varliklar: [
             { varlik: "TMG", ad: "Örnek Yabancı Hisse Fonu", tur: "fon", birim: "pay", miktar: "500",
               deger_tl: null, deger_notu: "Fiyat yok (27.11.2026 veya öncesi); değer bilinmiyor.", fiyat: null,
-              maliyet: { bilinen_tl: "0.00", bilinmeyen_miktar: "500" }, agirlik_yuzde: null,
+              maliyet: { bilinen_tl: "0.00", bilinmeyen_miktar: "500" }, agirlik_yuzde: null, sifir_bakiye: false,
               hesaplar: [{ ...hesap("fon_tmg", "500", null), maliyet: { bilinen_tl: "0.00", bilinmeyen_miktar: "500" } }] },
             { varlik: "DZE", ad: "Örnek Endeks Fonu", tur: "fon", birim: "pay", miktar: "100.12345678",
               deger_tl: "200.00", deger_notu: null,
               fiyat: { fiyat: "2.00339932", tarih: "2026-09-01", kaynak: "tefas_dosya", kaynak_etiketi: "TEFAS dosyası",
                 yas_gun: 87, eski: true },
-              maliyet: { bilinen_tl: "150.00", bilinmeyen_miktar: null }, agirlik_yuzde: "1.00",
+              maliyet: { bilinen_tl: "150.00", bilinmeyen_miktar: null }, agirlik_yuzde: "1.00", sifir_bakiye: false,
               hesaplar: [hesap("fon_dze", "60", "120.00"), hesap("fon_dze_2", "40.12345678", "80.00")] },
           ],
         },
         // Tek varlıklı, tek hesaplı ayak: tek satırda birleşir
         {
-          ayak: "gram_altin", ad: "Gram altın", deger_tl: "1000.00", agirlik_yuzde: "5.00",
+          ayak: "gram_altin", ad: "Gram altın", deger_tl: "1000.00", agirlik_yuzde: "5.00", sifir_bakiye: false,
           varliklar: [
             { varlik: "gram_altin", ad: "Gram altın", tur: "metal", birim: "gram", miktar: "27.13013454",
               deger_tl: "1000.00", deger_notu: null,
               fiyat: { fiyat: "5136.18395419", tarih: "2026-11-20", kaynak: "elle", kaynak_etiketi: "elle, banka alış",
                 yas_gun: 7, eski: false },
-              maliyet: { bilinen_tl: "900.00", bilinmeyen_miktar: null }, agirlik_yuzde: "5.00",
+              maliyet: { bilinen_tl: "900.00", bilinmeyen_miktar: null }, agirlik_yuzde: "5.00", sifir_bakiye: false,
               hesaplar: [hesap("kt_altin", "27.13013454", "1000.00", "altin_hesabi")] },
           ],
         },
       ],
     },
+    // Bütün hesapları sıfır olan kova: hiç gösterilmez
     {
-      kod: "PLAN_DISI", ad: "Plan dışı", deger_tl: "6026.90", agirlik_yuzde: "0.84",
+      kod: "ACIL", ad: "Acil durum", deger_tl: "0.00", agirlik_yuzde: "0.00", sifir_bakiye: true,
       ayaklar: [{
-        ayak: null, ad: "Ayaksız", deger_tl: "6026.90", agirlik_yuzde: "0.84",
+        ayak: null, ad: "Ayaksız", deger_tl: "0.00", agirlik_yuzde: "0.00", sifir_bakiye: true,
         varliklar: [
+          { varlik: "TL", ad: "Türk lirası", tur: "tl", birim: "TL", miktar: "0", deger_tl: "0.00", deger_notu: null,
+            fiyat: null, maliyet: null, agirlik_yuzde: "0.00", sifir_bakiye: true,
+            hesaplar: [{ ...hesap("katilma_acil", "0", "0.00", "katilma"), maliyet: null, agirlik_yuzde: "0.00",
+              sifir_bakiye: true }] },
+        ],
+      }],
+    },
+    // Dağıtılmamış nakit: TL'nin iki hesabından biri sıfır bakiyeli; gizlenince tek hesap kalır (tek satır)
+    {
+      kod: "DAGITILMAMIS", ad: "Dağıtılmamış nakit", deger_tl: "30000.00", agirlik_yuzde: "4.19", sifir_bakiye: false,
+      ayaklar: [{
+        ayak: null, ad: "Ayaksız", deger_tl: "30000.00", agirlik_yuzde: "4.19", sifir_bakiye: false,
+        varliklar: [
+          { varlik: "TL", ad: "Türk lirası", tur: "tl", birim: "TL", miktar: "30000", deger_tl: "30000.00",
+            deger_notu: null, fiyat: null, maliyet: null, agirlik_yuzde: "4.19", sifir_bakiye: false,
+            hesaplar: [
+              { ...hesap("vadesiz", "30000", "30000.00", "vadesiz"), maliyet: null, agirlik_yuzde: "4.19" },
+              { ...hesap("borsa_tl", "0", "0.00", "vadesiz"), maliyet: null, agirlik_yuzde: "0.00", kurum: "ornekborsa",
+                kurum_ad: "Örnek Kripto Borsası (demo)", sifir_bakiye: true },
+            ] },
+        ],
+      }],
+    },
+    {
+      kod: "PLAN_DISI", ad: "Plan dışı", deger_tl: "6026.90", agirlik_yuzde: "0.84", sifir_bakiye: false,
+      ayaklar: [{
+        ayak: null, ad: "Ayaksız", deger_tl: "6026.90", agirlik_yuzde: "0.84", sifir_bakiye: false,
+        varliklar: [
+          // Bütün hesapları sıfır: varlık satırı da gösterilmez
+          { varlik: "UYD", ad: "Örnek Coin (uydurma)", tur: "kripto", birim: "adet", miktar: "0", deger_tl: "0.00",
+            deger_notu: null, fiyat: null, maliyet: { bilinen_tl: "0.00", bilinmeyen_miktar: null },
+            agirlik_yuzde: "0.00", sifir_bakiye: true,
+            hesaplar: [{ ...hesap("kripto_uyd", "0", "0.00", "kripto"), agirlik_yuzde: "0.00", sifir_bakiye: true }] },
           { varlik: "BTC", ad: "Bitcoin (demo)", tur: "kripto", birim: "adet", miktar: "0.00201596",
             deger_tl: "6026.90", deger_notu: null,
             fiyat: { fiyat: "2989590.599712", tarih: "2026-11-20", kaynak: "elle", kaynak_etiketi: "elle",
               yas_gun: 7, eski: false },
-            maliyet: { bilinen_tl: "8000.00", bilinmeyen_miktar: null }, agirlik_yuzde: "0.84",
+            maliyet: { bilinen_tl: "8000.00", bilinmeyen_miktar: null }, agirlik_yuzde: "0.84", sifir_bakiye: false,
             hesaplar: [{ ...hesap("kripto_btc", "0.00201596", "6026.90", "kripto"), kurum: "ornekborsa",
               kurum_ad: "Örnek Kripto Borsası (demo)" }] },
         ],

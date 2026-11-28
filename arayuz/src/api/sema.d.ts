@@ -155,6 +155,8 @@ export interface components {
             ayak: string | null;
             /** Deger Tl */
             deger_tl: string | null;
+            /** Sifir Bakiye */
+            sifir_bakiye: boolean;
             /** Varliklar */
             varliklar: components["schemas"]["VarlikSatiri"][];
         };
@@ -286,6 +288,8 @@ export interface components {
             maliyet: components["schemas"]["Maliyet"] | null;
             /** Miktar */
             miktar: string;
+            /** Sifir Bakiye */
+            sifir_bakiye: boolean;
             /** Tur */
             tur: string;
         };
@@ -320,6 +324,8 @@ export interface components {
             deger_tl: string | null;
             /** Kod */
             kod: string;
+            /** Sifir Bakiye */
+            sifir_bakiye: boolean;
         };
         /** Kurallar */
         Kurallar: {
@@ -496,6 +502,8 @@ export interface components {
             maliyet: components["schemas"]["Maliyet"] | null;
             /** Miktar */
             miktar: string;
+            /** Sifir Bakiye */
+            sifir_bakiye: boolean;
             /** Tur */
             tur: string;
             /** Varlik */
