@@ -129,8 +129,10 @@ export function Uygulama() {
       </nav>
 
       <div className="flex min-w-0 flex-1 flex-col lg:pl-60">
-        <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-6 md:px-8 md:py-8">
-          <h1 className="sr-only">{SAYFA_ADLARI[sayfa]}</h1>
+        {/* İçerik en fazla 1600 px, menünün sağındaki alanda ortalı: geniş ekranda boşluk iki yana eşit dağılır,
+            tablo sütunları sonsuza uzamaz. Varlıklar sayfa başlığını kendisi gösterir. */}
+        <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-6 md:px-8 md:py-8">
+          {sayfa === "genel" ? <h1 className="sr-only">{SAYFA_ADLARI.genel}</h1> : null}
           <Tabs.Content value="genel"><GenelBakis /></Tabs.Content>
           <Tabs.Content value="varliklar"><Varliklar /></Tabs.Content>
         </main>
