@@ -85,7 +85,43 @@ describe("Varlıklar", () => {
     cizim(<Varliklar />);
     await screen.findByText("Strateji portföyü");
     expect(screen.getByRole("columnheader", { name: "Pay" })).toBeTruthy();
-    expect(screen.getByText("Ağırlık: her satırda toplam varlık içindeki pay.")).toBeTruthy();
+    expect(screen.getByTestId("tablo-notu").textContent)
+      .toBe("Ağırlık: her satırda toplam varlık içindeki pay. Bakiyesi sıfır hesaplar gösterilmez.");
+  });
+
+  it("bakiyesi sıfır hesap gösterilmez; kalan tek hesap varlıkla tek satırda birleşir", async () => {
+    api();
+    cizim(<Varliklar />);
+    await screen.findByText("Strateji portföyü");
+    // Dağıtılmamış nakit: borsa_tl (₺0) yok; TL'nin tek hesabı vadesiz, açılır satır değil
+    expect(screen.queryByTestId("satir-borsa_tl")).toBeNull();
+    expect(screen.queryByTestId("hesap-borsa_tl")).toBeNull();
+    const tl = screen.getByTestId("satir-TL");
+    expect(within(tl).getByTestId("hesap-vadesiz")).toBeTruthy();
+    expect(within(tl).queryByRole("button")).toBeNull();
+    // Grup toplamı API'den, değişmez
+    expect(within(screen.getByTestId("kova-DAGITILMAMIS")).getAllByText("₺30.000,00").length).toBeGreaterThan(0);
+  });
+
+  it("bütün hesapları sıfır olan varlık ve kova da gösterilmez", async () => {
+    api();
+    cizim(<Varliklar />);
+    await screen.findByText("Strateji portföyü");
+    expect(screen.queryByTestId("varlik-UYD")).toBeNull();
+    expect(screen.getByTestId("varlik-BTC")).toBeTruthy();
+    expect(screen.queryByTestId("kova-ACIL")).toBeNull();
+    expect(screen.queryByText("Acil durum")).toBeNull();
+  });
+
+  it("sayfa başlığı ve toplam varlık başlık yazısıyla (token)", async () => {
+    api({ ...varliklar, toplam_tl: "36026.90" });
+    cizim(<Varliklar />);
+    const toplam = await screen.findByTestId("varlik-toplam-deger");
+    const baslik = screen.getByRole("heading", { level: 1, name: "Varlıklar" });
+    expect(baslik.className).toContain("yazi-gosterim");
+    expect(toplam.className).toContain("yazi-gosterim");
+    expect(toplam.className).toContain("font-semibold");
+    expect(toplam.textContent).toContain("36.026,90");
   });
 
   it("Tab ile tetikler sırayla odaklanır", async () => {
@@ -127,5 +163,17 @@ describe("Varlıklar", () => {
     cizim(<Varliklar />);
     expect(await screen.findByText(/Veritabanında henüz işlem yok/)).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
+    // Sayfa başlığı boş, yükleniyor ve hata durumlarında da var
+    expect(screen.getByRole("heading", { level: 1, name: "Varlıklar" })).toBeTruthy();
+  });
+
+  it("yüklenirken ve hatada da sayfa başlığı (h1) var", async () => {
+    sahteFetch((yol) => (yol === "/api/varliklar" ? { durum: 503, govde: { detail: "Veritabanı kilitli." } }
+      : yol === "/api/logolar" ? { govde: { dosyalar: {} } } : undefined));
+    cizim(<Varliklar />);
+    expect(screen.getByRole("heading", { level: 1, name: "Varlıklar" })).toBeTruthy();
+    expect(screen.getByLabelText("Varlıklar yükleniyor")).toBeTruthy();
+    expect(await screen.findByText("Veritabanı kilitli.")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Varlıklar" })).toBeTruthy();
   });
 });

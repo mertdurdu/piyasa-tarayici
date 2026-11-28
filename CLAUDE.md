@@ -54,8 +54,8 @@ Tüm Python betikleri kök dizindedir (paket yapısı yok). Aşağıdakilerin he
    - Altyapı temizliği: yerel gitleaks 8.30.1 ve pre-commit kancası, `vade-ac` ileri tarihli başlangıç (en fazla 7 gün, `portfoy_kayit.VADE_EN_FAZLA_ILERI_GUN`; `kar-payi` listesi başlamamış vadeyi göstermez), `portfoy_backtest.py` varlık kodlarının sıralı işlenmesi, README'ye yedeğin makine dışı kopyası ve prova bölümü: bitti (PR #5, 21.11.2026). Plan: `raporlar/altyapi_plan.md`.
 4. Dashboard. Plan: `raporlar/dashboard_plan.md` (K1–K9 kararları ve D1–D4 düzeltmeleriyle).
    - Parça 1 (salt-okuma API, `tufe.py`, demo verisi, `baslat.py`, güvenlik testleri, arayüz iskeleti, CI ve Dependabot, Python kilit dosyası): bitti (PR #6).
-   - Parça 2a (Genel Bakış ve Varlıklar ekranları, demo veriyle; tasarım turu 2 kararları plan §12): PR açıldı (dal `dashboard-parca2a`). Bu parçada `tufe.py`'nin yayımlanmamış ay kuralı değişti; plan §4 B sütunu 5,68 / −27,67 / −32,14.
-   - Sıra: Parça 2a (Genel Bakış ve Varlıklar, demo veriyle Playwright MCP görüntüsü ve kullanıcı onayı) → Parça 0 (backtest'leri `tufe.py`'ye bağlama, önce/sonra; 2a'dan sonra, aynı anda tek dal) → Parça 2b (gerçek veri; kullanıcı açar) → Performans, Dengeleme, Analiz, İşlemler.
+   - Parça 2a (Genel Bakış ve Varlıklar ekranları, demo veriyle; tasarım turu 2 kararları plan §12): bitti (PR #11, merge 0da2a8d). Bu parçada `tufe.py`'nin yayımlanmamış ay kuralı değişti; plan §4 B sütunu 5,68 / −27,67 / −32,14.
+   - Sıra: tasarım turu 3 (başlık yazı tipi, imza dağılım çubuğu, geniş ekran, sıfır bakiyeli hesap gizleme) → Parça 0 (backtest'leri `tufe.py`'ye bağlama, önce/sonra; 2a'dan sonra, aynı anda tek dal) → Parça 2b (gerçek veri; kullanıcı açar) → Performans, Dengeleme, Analiz, İşlemler.
 
 Her yeni iş için önce plan yazılır ve kullanıcıya sunulur. Onay olmadan kod yazılmaz.
 

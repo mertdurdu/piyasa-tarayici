@@ -674,7 +674,7 @@ Arayüz üzerinde çalışırken: `python baslat.py --demo --gelistirme` ve ayr�
 - Veritabanına yalnızca okumak için bağlanır (`yedek_ortak.okuma_baglantisi`: `mode=rw` + `PRAGMA query_only=ON`). `mode=ro` kullanılmaz: WAL kipinde `-wal`/`-shm` yan dosyalarını geride bırakır ve `yedek_geri_yukle.py` veritabanını "açık" sanar. Bağlantı her istekte açılıp kapanır. Şema göçü yapılmaz; şema sürümü uymazsa durur.
 - API yalnızca GET kabul eder; başka her yöntem 405 alır. İşlem ve fiyat girişi komut satırında kalır (`islem_ekle.py`, `fiyat_yukle.py`).
 - Sunucu yalnızca `127.0.0.1`'e bağlanır (`config.DASHBOARD_HOST`; başka adres kodda reddedilir). Host başlığı yalnızca `127.0.0.1` ya da `localhost` olabilir (DNS rebinding'e karşı). CORS yalnızca `--gelistirme`'de Vite'in yerel adresine açılır.
-- Çalışma anında dış istek yoktur: CDN, Google Fonts, analitik yok; Inter yazı tipi ve ikonlar (lucide-react) npm paketlerinden derlemeye gömülür. FastAPI'nin `/docs`, `/redoc` ve `/openapi.json` sayfaları kapalıdır (Swagger dış sunucudan yüklenir).
+- Çalışma anında dış istek yoktur: CDN, Google Fonts, analitik yok; yazı tipleri (Inter ve başlık yazı tipi) ve ikonlar (lucide-react) npm paketlerinden derlemeye gömülür. FastAPI'nin `/docs`, `/redoc` ve `/openapi.json` sayfaları kapalıdır (Swagger dış sunucudan yüklenir).
 - CSP `default-src 'self'`; satır içi stile tek istisna, rakam geçişi kütüphanesi NumberFlow'un gölge DOM'a eklediği sabit stilin SHA-256 özetidir (`style-src 'self' 'sha256-…'`, `unsafe-inline` yok). Özet `arayuz/csp.json`'dadır. **Bakım:** NumberFlow güncellenip stili değişirse `arayuz/src/csp.test.tsx` düşer ve yeni özeti yazdırır; o özet `csp.json`'a yazılır (başka bir şey eklenmez).
 - Kurum ve varlık simgeleri (banka, borsa, fon kurucusu, coin logoları) repoya girmez: isterseniz git dışı `arayuz/public/yerel-logolar/` klasörüne `<kurum_kodu>.svg|png` ya da `<varlik_kodu>.svg|png` koyun; kod logo indirmez, demoda kullanılmaz, yoksa baş harfli rozet ve tür ikonu görünür.
 - Testler ve uçtan uca test yalnızca uydurma demo verisiyle çalışır. Gerçek veriyle alınan ekran görüntüsü yalnızca git dışı `raporlar/ekran/` klasörüne konur.
@@ -684,7 +684,7 @@ Arayüz üzerinde çalışırken: `python baslat.py --demo --gelistirme` ve ayr�
 - Değerler vergi ve masraf öncesidir: miktar × son fiyat ("Bugünkü fiyatla değer (vergi ve masraf öncesi)"). Vergi ve stopaj ekrana konmaz.
 - Reel değerler `tufe.py`'deki tek kuralla hesaplanır: tarihin ayının TÜFE'si, ancak hesap tarihinde yayımlanmışsa (ay sonu + `TUFE_YAYIN_GUNU` gün). TÜFE'si yayımlanmamış ay için reel değer **yoktur** ("geçici" = TÜFE'si bekleniyor); son yayımlanan TÜFE ile bölmek o ayın enflasyonunu sıfır saymak olurdu. Bu yüzden içinde bulunulan ayın değişiminde reel rakam yerine "reel: Kasım TÜFE'si 05.12'de" yazar; Reel seçilince değişim, TÜFE'si yayımlanmış son ay sonuna kadar hesaplanır ve etiketlenir ("Ekim 2026"). Aylık grafikte yayımlanmamış nokta reel modda çizilmez. Backtest betikleri şimdilik eski kurallarıyla çalışır; onları `tufe.py`'ye bağlamak ayrı bir adımdır.
 - Aylık grafikte toplam varlığın yanında "Yatırılan para (birikimli net dış akış)" çizgisi vardır; iki çizgi arasındaki fark birikimin ne kadarının fiyat değişiminden geldiğini gösterir (ayrıca hesaplanıp yazılmaz). Reel modda her akış kendi ayının TÜFE'siyle çevrilir.
-- Kovalar ekranda para planı sırasıyla gelir: Strateji portföyü, Acil durum, Dağıtılmamış nakit, Plan dışı. Varlıklar tablosunda ağırlık her satırda toplam varlık içindeki paydır; ayak düzeyi yalnızca strateji kovasındadır ve tek çocuklu düzeyler tek satırda birleşir.
+- Kovalar ekranda para planı sırasıyla gelir: Strateji portföyü, Acil durum, Dağıtılmamış nakit, Plan dışı. Varlıklar tablosunda ağırlık her satırda toplam varlık içindeki paydır; ayak düzeyi yalnızca strateji kovasındadır ve tek çocuklu düzeyler tek satırda birleşir. Bakiyesi sıfır hesap gösterilmez (bütün hesapları sıfır olan varlık, ayak ve kova da); kararı API verir (`sifir_bakiye` alanı), sıfır değer olduğu için hiçbir toplam değişmez.
 - Her fiyatın yanında tarihi ve kaynağı yazar (elle, TEFAS dosyası, Binance, EVDS). Metallerde (altın, gümüş) etiket "elle, banka alış"tır: 11.11 kararıyla metal değerlemesi bankanın alış fiyatıyla yapılır. "Eski" etiketi yalnızca elle ve TEFAS dosyası kaynaklı fiyat `DASHBOARD_FIYAT_ESKI_GUN` (35) takvim gününden eskiyse çıkar. `portfoy_durum.py`'nin 5 iş günü uyarısı değişmedi.
 - Dengeleme günü (`DENGELEME_AY_GUN`, 31.12) ve reel düşüş gözden geçirme eşiği (`GOZDEN_GECIRME_REEL_DUSUS_YUZDE`, %35) `config.py`'dedir; ekranda kural metni olarak görünür, alarm değildir.
 - Dönem değişimi yaklaşıktır: dönemdeki dış nakit akışları (YATIRMA, CEKME, ACILIS) dönem sonunda sayılır. Kesin getiri (XIRR) sonraki bir adımdadır.
@@ -696,11 +696,17 @@ Arayüz üzerinde çalışırken: `python baslat.py --demo --gelistirme` ve ayr�
 | `/api/saglik` | Veritabanı durumu, salt okuma doğrulaması (`PRAGMA query_only`), şema sürümü, yayımlanmış son TÜFE ayı, demo mu |
 | `/api/genel-bakis?donem=ay` (`ceyrek`, `yil`) | Ana mesaj, toplam değer, bugüne kadarki dönem değişimi ve TÜFE'si yayımlanmış son ay sonuna kadarki reel dönem (nominal ve reel), kovalar (hedefe kalan dahil), strateji ayaklarının hedef ve gerçek ağırlığı, dengelemeye kalan gün, fiyat tazeliği (en eski fiyat tarihi), tampon, uyarılar, son yedek, boş veritabanı bayrağı |
 | `/api/aylik-seri` | Ay sonu değerleri (toplam ve kovalar), birikimli yatırılan para, reel değerler ve geçici (TÜFE'si bekleniyor) bayrağı, bugünkü nokta |
-| `/api/varliklar?tarih=` | Kova, ayak, varlık ve hesap kırılımı: miktar, fiyat (tarih ve kaynakla), değer (yoksa kısa neden), FIFO maliyet, toplam içindeki pay, hesap türü ve kurum adı |
+| `/api/varliklar?tarih=` | Kova, ayak, varlık ve hesap kırılımı: miktar, fiyat (tarih ve kaynakla), değer (yoksa kısa neden), FIFO maliyet, toplam içindeki pay, hesap türü ve kurum adı, sıfır bakiye işareti (`sifir_bakiye`) |
 | `/api/kurallar` | Kural metinleri, sabitler ve değişimin hesaplanma yöntemi |
 | `/api/logolar` | Yerel simge klasöründeki kod → adres eşlemesi (demoda ve klasör yoksa boş) |
 
 Tutarlar ve yüzdeler ondalık noktalı metin olarak döner (`"1234.56"`); arayüz yalnızca Türkçe biçime çevirir, hesap yapmaz.
+
+### Görünüm
+
+- Yazı: gövde, etiket, tablo ve bütün liste rakamları Inter (tabular rakam, 400 ve 600). Başlık yazı tipi Fraunces yalnızca ana mesajda, toplam varlık rakamında ve bölüm başlıklarındadır; tek kalınlıktır (400) ve `arayuz/src/index.css`'teki tek token'dan (`--font-display`) gelir. `arayuz/src/yazitipi.test.ts` font dosyalarının cmap tablosundan ₺ ve Türkçe harflerin (ğ Ğ ş Ş ı İ ç Ç ö Ö ü Ü) varlığını denetler.
+- Dağılım çubuğu: strateji ayakları sabit varlık renkleriyle, diğer kovalar nötr grilerle; genişlikler API'nin toplam içindeki paylarıdır. Dilimin altında pay ve ad yazar (sığmayan dar dilimde ve 640 px altında yazmaz). Fareyle ya da klavyeyle (çubuk tek Tab durağı; ok tuşları, Home, End) dilim üzerinde ad, tutar ve pay görünür.
+- Geniş ekran: içerik en fazla 1600 px, menünün sağındaki alanda ortalı; zemin `html` ve `body`'de koyu.
 
 ## Bağımlılıklar
 
@@ -724,6 +730,7 @@ Dashboard için eklenen paketler:
 | @number-flow/react | 0.6.2 | MIT | Yalnızca kullanıcı dönem ya da nominal/reel seçimini değiştirince rakam geçişi |
 | lucide-react | 1.72.0 | ISC | Tek ikon seti (ince çizgi, pakette gömülü; varlık türü, uyarı, açılır ok) |
 | @fontsource-variable/inter | 5.3.0 | OFL-1.1 | Yerel, tabular rakamlı yazı tipi (CDN yok) |
+| @fontsource-variable/fraunces | 5.3.0 (19.07.2026) | OFL-1.1 | Başlık yazı tipi (yalnızca ana mesaj, toplam varlık, bölüm başlıkları). Değişken; kalınlık 400'e sabit, optik boyut ekseni, SOFT 50, WONK 0. ₺ ve Türkçe harfler fontta (adaylardan Instrument Serif'te ₺ yoktu) |
 | vite, @vitejs/plugin-react (geliştirme) | 8.3.8, 6.3.0 | MIT | Derleme ve geliştirme sunucusu |
 | typescript (geliştirme) | 5.9.3 | Apache-2.0 | Strict tip denetimi; openapi-typescript `^5` istediği için 5.x |
 | tailwindcss, @tailwindcss/vite (geliştirme) | 4.3.5 | MIT | Token tabanlı stil |
