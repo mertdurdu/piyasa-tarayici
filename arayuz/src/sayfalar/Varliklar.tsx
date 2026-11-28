@@ -6,6 +6,9 @@
  * - Sayı hassasiyeti varlık türüne göre (bicim.ts); tam değer title'da.
  * - İkonlar: varlık satırında tür ikonu (varlığın rengi), hesap satırında kurum simgesi (yerel logo ya da
  *   baş harfli rozet). Dar ekranda miktar, fiyat ve maliyet sütunları gizlenir.
+ * - Bakiyesi sıfır hesap gösterilmez (tasarım turu 3). Kararı API verir (sifir_bakiye; gruplarda "bütün
+ *   hesapları sıfır"); burada yalnızca o alana bakılır. Gizlemeden sonra tek çocuk kalırsa düzey birleşir.
+ *   Gizlenen satırın değeri sıfır olduğu için hiçbir toplam değişmez.
  */
 import * as Collapsible from "@radix-ui/react-collapsible";
 import { useQuery } from "@tanstack/react-query";
@@ -23,8 +26,14 @@ import {
 import { miktar, tarih, tazelikEtiketi, tl, varlikFiyati, varlikMiktari, yuzde } from "../bicim";
 import { BOS_VERITABANI, DurumKarti, Iskelet } from "../bilesenler/Durumlar";
 import { KurumSimgesi, OkIkonu, useLogolar, VarlikSimgesi } from "../bilesenler/Ikonlar";
+import { Rakam } from "../bilesenler/Rakam";
 import { ayakZemini } from "../bilesenler/renkler";
-import { BUYUK_RAKAM, ETIKET, KART } from "../bilesenler/stil";
+import { BUYUK_RAKAM, ETIKET, KART, SAYFA_BASLIGI } from "../bilesenler/stil";
+
+/** Ekranda gösterilen alt satırlar: bakiyesi sıfır olanlar (API alanı) çıkar. */
+function gorunurler<T extends { sifir_bakiye: boolean }>(satirlar: readonly T[]): T[] {
+  return satirlar.filter((s) => !s.sifir_bakiye);
+}
 
 // Geniş: ad | miktar | fiyat | değer | maliyet | pay. Dar: ad | değer | pay.
 const SUTUNLAR =
@@ -143,7 +152,8 @@ interface VarlikDugumuOzellikleri {
 }
 
 function VarlikDugumu({ varlik, seviye, ayak, ayakKodu, logolar }: VarlikDugumuOzellikleri) {
-  const tekHesap = varlik.hesaplar.length === 1 ? varlik.hesaplar[0] : undefined;
+  const hesaplar = gorunurler(varlik.hesaplar);
+  const tekHesap = hesaplar.length === 1 ? hesaplar[0] : undefined;
   const ad = ayak ? ayak.ad : varlik.ad;
   // Kod yalnızca fon ve kriptoda anlamlı (TMG, BTC); altın ve TL'nin iç kodu yazılmaz
   const kodGoster = varlik.tur === "fon" || varlik.tur === "kripto";
@@ -161,7 +171,7 @@ function VarlikDugumu({ varlik, seviye, ayak, ayakKodu, logolar }: VarlikDugumuO
   );
   const satir = (
     <Satir seviye={seviye} acilir={!tekHesap} grup={false} ad={ad} alt={alt} testId={`satir-${varlik.varlik}`}
-           simge={<VarlikSimgesi varlik={varlik} ayak={ayakKodu} hesapTurleri={varlik.hesaplar.map((h) => h.tur)}
+           simge={<VarlikSimgesi varlik={varlik} ayak={ayakKodu} hesapTurleri={hesaplar.map((h) => h.tur)}
                                  logolar={logolar} />}
            miktarHucresi={<MiktarHucresi metin={varlik.miktar} varlik={varlik} />}
            fiyatHucresi={<FiyatHucresi varlik={varlik} />}
@@ -174,7 +184,7 @@ function VarlikDugumu({ varlik, seviye, ayak, ayakKodu, logolar }: VarlikDugumuO
     <Collapsible.Root data-testid={`varlik-${varlik.varlik}`}>
       {satir}
       <Collapsible.Content className="acilir">
-        {varlik.hesaplar.map((h) => (
+        {hesaplar.map((h) => (
           <Satir key={h.kod} seviye={(seviye + 1) as Seviye} acilir={false} grup={false} testId={`satir-${h.kod}`}
                  simge={<KurumSimgesi kod={h.kurum} ad={h.kurum_ad} logolar={logolar} />}
                  ad={<span className="text-ikincil">{h.kod}</span>} alt={h.kurum_ad}
@@ -188,7 +198,8 @@ function VarlikDugumu({ varlik, seviye, ayak, ayakKodu, logolar }: VarlikDugumuO
 }
 
 function AyakDugumu({ ayak, logolar }: { ayak: AyakGrubu; logolar: Record<string, string> }) {
-  const tek = ayak.varliklar.length === 1 ? ayak.varliklar[0] : undefined;
+  const varliklar = gorunurler(ayak.varliklar);
+  const tek = varliklar.length === 1 ? varliklar[0] : undefined;
   if (tek) return <VarlikDugumu varlik={tek} seviye={1} ayak={ayak} ayakKodu={ayak.ayak} logolar={logolar} />;
   return (
     <Collapsible.Root defaultOpen data-testid={`ayak-${ayak.ayak ?? "yok"}`}>
@@ -197,7 +208,7 @@ function AyakDugumu({ ayak, logolar }: { ayak: AyakGrubu; logolar: Record<string
              deger={ayak.deger_tl} agirlik={ayak.agirlik_yuzde}
              degerNotu={ayak.deger_tl == null ? "İçinde değeri bilinmeyen varlık var." : null} />
       <Collapsible.Content className="acilir">
-        {ayak.varliklar.map((v) => (
+        {varliklar.map((v) => (
           <VarlikDugumu key={v.varlik} varlik={v} seviye={2} ayakKodu={ayak.ayak} logolar={logolar} />
         ))}
       </Collapsible.Content>
@@ -214,8 +225,8 @@ function KovaDugumu({ kova, logolar }: { kova: KovaGrubu; logolar: Record<string
              degerNotu={kova.deger_tl == null ? "İçinde değeri bilinmeyen varlık var." : null} />
       <Collapsible.Content className="acilir">
         {ayakli
-          ? kova.ayaklar.map((a) => <AyakDugumu key={a.ayak ?? "ayaksiz"} ayak={a} logolar={logolar} />)
-          : kova.ayaklar.flatMap((a) => a.varliklar.map((v) => (
+          ? gorunurler(kova.ayaklar).map((a) => <AyakDugumu key={a.ayak ?? "ayaksiz"} ayak={a} logolar={logolar} />)
+          : gorunurler(kova.ayaklar).flatMap((a) => gorunurler(a.varliklar).map((v) => (
             <VarlikDugumu key={`${a.ayak ?? "-"}:${v.varlik}`} varlik={v} seviye={1} ayakKodu={null}
                           logolar={logolar} />
           )))}
@@ -227,23 +238,31 @@ function KovaDugumu({ kova, logolar }: { kova: KovaGrubu; logolar: Record<string
 export function Varliklar() {
   const sorgu = useQuery({ queryKey: ["varliklar"], queryFn: varliklarGetir });
   const logolar = useLogolar();
+  // Sayfa başlığı (h1) her durumda: yüklenirken, hatada ve boş veritabanında da
+  const baslik = <h1 className={SAYFA_BASLIGI}>Varlıklar</h1>;
   if (sorgu.isPending) {
     return (
-      <section className={KART} aria-busy="true" aria-label="Varlıklar yükleniyor">
-        <Iskelet satir={8} />
-      </section>
+      <div className="space-y-6">
+        {baslik}
+        <section className={KART} aria-busy="true" aria-label="Varlıklar yükleniyor">
+          <Iskelet satir={8} />
+        </section>
+      </div>
     );
   }
-  if (sorgu.isError) return <DurumKarti hata metin={hataMetni(sorgu.error)} />;
+  if (sorgu.isError) return <div className="space-y-6">{baslik}<DurumKarti hata metin={hataMetni(sorgu.error)} /></div>;
   const veri = sorgu.data;
   // Genel Bakış ile aynı tanım (API'nin bos bayrağı): etkin işlem yok
-  if (veri.bos) return <DurumKarti metin={BOS_VERITABANI} />;
+  if (veri.bos) return <div className="space-y-6">{baslik}<DurumKarti metin={BOS_VERITABANI} /></div>;
   return (
     <div className="space-y-6">
+      {baslik}
       <section aria-labelledby="varlik-toplam" className="flex flex-wrap items-end justify-between gap-x-8 gap-y-2">
         <div>
           <h2 id="varlik-toplam" className={ETIKET}>Toplam varlık</h2>
-          <p className={`mt-2 ${BUYUK_RAKAM}`}>{tl(veri.toplam_tl)}</p>
+          <p className={`mt-2 ${BUYUK_RAKAM}`} data-testid="varlik-toplam-deger">
+            <Rakam deger={veri.toplam_tl} bicim="tl" hareket={false} />
+          </p>
         </div>
         <p className="text-xs text-ikincil">{veri.etiket} · {tarih(veri.tarih)} itibarıyla</p>
       </section>
@@ -257,10 +276,12 @@ export function Varliklar() {
             <div role="columnheader" className={`${GENIS} text-right`}>Maliyet (FIFO)</div>
             <div role="columnheader" className="text-right">Pay</div>
           </div>
-          {veri.kovalar.map((k) => <KovaDugumu key={k.kod} kova={k} logolar={logolar} />)}
+          {gorunurler(veri.kovalar).map((k) => <KovaDugumu key={k.kod} kova={k} logolar={logolar} />)}
         </div>
       </section>
-      <p className="text-xs text-ikincil">{veri.agirlik_aciklama}</p>
+      <p className="text-xs text-ikincil" data-testid="tablo-notu">
+        {veri.agirlik_aciklama} Bakiyesi sıfır hesaplar gösterilmez.
+      </p>
     </div>
   );
 }
