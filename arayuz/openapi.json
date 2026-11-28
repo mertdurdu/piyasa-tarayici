@@ -254,6 +254,21 @@
       },
       "AylikSeri": {
         "properties": {
+          "ay_sonu_sayisi": {
+            "title": "Ay Sonu Sayisi",
+            "type": "integer"
+          },
+          "grafik_notu": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grafik Notu"
+          },
           "noktalar": {
             "items": {
               "$ref": "#/components/schemas/AylikNokta"
@@ -276,15 +291,41 @@
             ],
             "title": "Reel Bekleyen Notu"
           },
+          "reel_grafik_notu": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reel Grafik Notu"
+          },
           "tarih": {
             "title": "Tarih",
             "type": "string"
+          },
+          "yatirilan_notu": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yatirilan Notu"
           }
         },
         "required": [
           "tarih",
           "reel_aciklama",
           "reel_bekleyen_notu",
+          "ay_sonu_sayisi",
+          "yatirilan_notu",
+          "grafik_notu",
+          "reel_grafik_notu",
           "noktalar"
         ],
         "title": "AylikSeri",
@@ -310,6 +351,21 @@
       },
       "DonemDegisimi": {
         "properties": {
+          "acilis_tl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acilis Tl"
+          },
+          "acilistan": {
+            "title": "Acilistan",
+            "type": "boolean"
+          },
           "baslangic_tarihi": {
             "title": "Baslangic Tarihi",
             "type": "string"
@@ -345,6 +401,17 @@
           "donem_adi": {
             "title": "Donem Adi",
             "type": "string"
+          },
+          "kapsam_notu": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kapsam Notu"
           },
           "net_dis_akis_tl": {
             "anyOf": [
@@ -415,6 +482,17 @@
             ],
             "title": "Son Deger Tl"
           },
+          "yeni_para_tl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yeni Para Tl"
+          },
           "yontem": {
             "title": "Yontem",
             "type": "string"
@@ -434,9 +512,13 @@
           "son_deger_tl",
           "degisim_tl",
           "net_dis_akis_tl",
+          "yeni_para_tl",
+          "acilis_tl",
           "piyasa_etkisi_tl",
           "nominal_yuzde",
           "nominal_notu",
+          "acilistan",
+          "kapsam_notu",
           "reel",
           "yontem",
           "yontem_kisa"
@@ -618,6 +700,13 @@
           "tur": {
             "title": "Tur",
             "type": "string"
+          },
+          "vadeler": {
+            "items": {
+              "$ref": "#/components/schemas/VadeBilgisi"
+            },
+            "title": "Vadeler",
+            "type": "array"
           }
         },
         "required": [
@@ -629,7 +718,8 @@
           "deger_tl",
           "maliyet",
           "agirlik_yuzde",
-          "sifir_bakiye"
+          "sifir_bakiye",
+          "vadeler"
         ],
         "title": "HesapSatiri",
         "type": "object"
@@ -1266,6 +1356,17 @@
             ],
             "title": "Bilgi"
           },
+          "guncel_degil_notu": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guncel Degil Notu"
+          },
           "kural": {
             "title": "Kural",
             "type": "string"
@@ -1285,9 +1386,50 @@
         "required": [
           "son_ay",
           "kural",
-          "bilgi"
+          "bilgi",
+          "guncel_degil_notu"
         ],
         "title": "TufeDurumu",
+        "type": "object"
+      },
+      "VadeBilgisi": {
+        "properties": {
+          "anapara_tl": {
+            "title": "Anapara Tl",
+            "type": "string"
+          },
+          "baslangic": {
+            "title": "Baslangic",
+            "type": "string"
+          },
+          "beklenen_kar_payi_tl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Beklenen Kar Payi Tl"
+          },
+          "bitis": {
+            "title": "Bitis",
+            "type": "string"
+          },
+          "kalan_gun": {
+            "title": "Kalan Gun",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "baslangic",
+          "bitis",
+          "kalan_gun",
+          "anapara_tl",
+          "beklenen_kar_payi_tl"
+        ],
+        "title": "VadeBilgisi",
         "type": "object"
       },
       "ValidationError": {
@@ -1469,6 +1611,10 @@
               }
             ],
             "title": "Toplam Tl"
+          },
+          "vade_aciklama": {
+            "title": "Vade Aciklama",
+            "type": "string"
           }
         },
         "required": [
@@ -1476,6 +1622,7 @@
           "bos",
           "etiket",
           "agirlik_aciklama",
+          "vade_aciklama",
           "toplam_tl",
           "kovalar"
         ],

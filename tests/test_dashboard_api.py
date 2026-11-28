@@ -98,11 +98,13 @@ def test_donem_degisimi_ve_gecici_reel(istemci, demo_yollari):
     assert donem["nominal_yuzde"] is not None
     assert donem["yontem_kisa"] == "Yeni para hariç, yaklaşık."
     yil = istemci.get("/api/genel-bakis?donem=yil").json()["toplam"]["donem"]
-    assert yil["baslangic_tarihi"] == "2025-12-31" and yil["nominal_yuzde"] is None  # yıl başında değer yok
-    # Nominalin nedeni TÜFE notuyla ezilmez (denetçi, tur 2): ayrı alanda
-    assert yil["nominal_notu"] == "Dönem başında değer yok; yüzde hesaplanmaz."
+    # Yıl başında (31.12.2025) değer yoktu; ilk kayıt 02.01.2026: değişim açılıştan bu yana (Parça 2b)
+    assert (yil["baslangic_tarihi"], yil["acilistan"]) == ("2026-01-02", True)
+    assert yil["baslik"] == "Açılıştan bu yana (02.01.2026 sonrası)"
+    assert yil["kapsam_notu"] == "Dönem başında (31.12.2025) değer yoktu."
+    assert yil["nominal_yuzde"] is not None and yil["nominal_notu"] is None
     assert yil["reel"] == {"yuzde": None, "gecici": True, "notu": "Kasım TÜFE'si 05.12'de"}
-    assert donem["nominal_notu"] is None
+    assert donem["nominal_notu"] is None and donem["acilistan"] is False and donem["kapsam_notu"] is None
     assert istemci.get("/api/genel-bakis?donem=hafta").status_code == 422
 
 
@@ -587,7 +589,9 @@ def test_reel_donem_tufe_yayimlanmis_son_aya_baglanir(istemci):
     ceyrek = istemci.get("/api/genel-bakis?donem=ceyrek").json()["toplam"]["reel_donem"]
     assert ceyrek["baslik"] == "2026 4. çeyrek, Ekim sonuna kadar" and ceyrek["baslangic_tarihi"] == "2026-09-30"
     yil = istemci.get("/api/genel-bakis?donem=yil").json()["toplam"]["reel_donem"]
-    assert (yil["baslik"], yil["baslangic_tarihi"]) == ("2026, Ekim sonuna kadar", "2025-12-31")
+    assert (yil["baslik"], yil["baslangic_tarihi"]) == ("2026, Ekim sonuna kadar, açılıştan (02.01.2026) sonra",
+                                                       "2026-01-02")
+    assert yil["acilistan"] and yil["reel"]["yuzde"] is not None
 
 
 @pytest.mark.parametrize("donem, bitis, beklenen", [

@@ -219,7 +219,9 @@ test("hareket azaltılmışken seçim değişse de animasyon yok", async ({ page
   await expect(page.getByTestId("toplam-deger")).toBeVisible();
   await page.getByRole("button", { name: "Yıl" }).click();
   await page.waitForLoadState("networkidle");
-  await expect(page.getByTestId("degisim-basligi")).toContainText("Bu yıl");
+  // Mart'tan itibaren demo bu yılın ilk iş gününde başlar: yıl başında değer yok, değişim açılıştan bu yana
+  // (Parça 2b). Ocak ve Şubat'ta demo geçen yıl başlar ve başlık "Bu yıl" olur.
+  await expect(page.getByTestId("degisim-basligi")).toContainText(/Bu yıl|Açılıştan bu yana/);
   await page.getByRole("button", { name: "Reel" }).click();
   expect(await animasyonSayisi(page)).toBe(0);
 });

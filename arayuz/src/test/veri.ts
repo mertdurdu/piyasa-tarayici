@@ -2,7 +2,7 @@
  * Bileşen testleri için uydurma API yanıtları (demo verisine benzer; gerçek veriyle ilgisi yok). Tipler
  * OpenAPI şemasından gelir: şema değişirse bu dosya derlenmez.
  */
-import type { AylikSeri, DonemDegisimi, GenelBakis, Kurallar, Saglik, Varliklar } from "../api/istemci";
+import type { AylikSeri, DonemDegisimi, GenelBakis, Kurallar, Saglik, VadeBilgisi, Varliklar } from "../api/istemci";
 
 export const saglik: Saglik = {
   uygulama: "Piyasa Tarayıcı dashboard", surum: "0.1.0", demo: true, veritabani: "hazir", salt_okuma: true,
@@ -16,8 +16,9 @@ function donemVerisi(donem: "ay" | "ceyrek" | "yil"): DonemDegisimi {
     baslik: ceyrek ? "Bu çeyrek (30.09.2026 sonrası)" : "Bu ay (31.10.2026 sonrası)",
     baslangic_tarihi: ceyrek ? "2026-09-30" : "2026-10-31", bitis_tarihi: "2026-11-27",
     onceki_deger_tl: "643262.60", son_deger_tl: "716816.27", degisim_tl: ceyrek ? "120000.00" : "73553.67",
-    net_dis_akis_tl: ceyrek ? "94500.00" : "31500.00", piyasa_etkisi_tl: ceyrek ? "25500.00" : "42053.67",
-    nominal_yuzde: ceyrek ? "4.10" : "6.54", nominal_notu: null,
+    net_dis_akis_tl: ceyrek ? "94500.00" : "31500.00", yeni_para_tl: ceyrek ? "94500.00" : "31500.00",
+    acilis_tl: "0.00", piyasa_etkisi_tl: ceyrek ? "25500.00" : "42053.67",
+    nominal_yuzde: ceyrek ? "4.10" : "6.54", nominal_notu: null, acilistan: false, kapsam_notu: null,
     // İçinde bulunulan ayın TÜFE'si yayımlanmadı: reel rakam yok
     reel: { yuzde: null, gecici: true, notu: "Kasım TÜFE'si 05.12'de" },
     yontem: "Yeni para hariç, yaklaşık: uzun açıklama.", yontem_kisa: "Yeni para hariç, yaklaşık.",
@@ -31,8 +32,8 @@ function reelDonemVerisi(donem: "ay" | "ceyrek" | "yil"): DonemDegisimi {
     baslik: ceyrek ? "2026 4. çeyrek, Ekim sonuna kadar" : "Ekim 2026",
     baslangic_tarihi: "2026-09-30", bitis_tarihi: "2026-10-31",
     onceki_deger_tl: "597914.20", son_deger_tl: "643262.60", degisim_tl: "45348.40",
-    net_dis_akis_tl: "35500.00", piyasa_etkisi_tl: "9848.40", nominal_yuzde: ceyrek ? "1.66" : "1.65",
-    nominal_notu: null,
+    net_dis_akis_tl: "35500.00", yeni_para_tl: "35500.00", acilis_tl: "0.00", piyasa_etkisi_tl: "9848.40",
+    nominal_yuzde: ceyrek ? "1.66" : "1.65", nominal_notu: null, acilistan: false, kapsam_notu: null,
     reel: { yuzde: ceyrek ? "-1.20" : "-1.21", gecici: false, notu: null },
     yontem: "Yeni para hariç, yaklaşık: uzun açıklama.", yontem_kisa: "Yeni para hariç, yaklaşık.",
   };
@@ -80,7 +81,7 @@ export function genelBakis(donem: "ay" | "ceyrek" | "yil" = "ay"): GenelBakis {
       bilgi: "Tampon tanımlı değil (config_yerel.py'de NAKIT_TAMPONU_TL); fazla nakit hesaplanmıyor." },
     uyarilar: [],
     son_yedek: { metin: "Demo: yedek denetimi yapılmıyor.", uyari: false },
-    tufe: { son_ay: "2026-10", kural: "Reel değer kuralı.", bilgi: null },
+    tufe: { son_ay: "2026-10", kural: "Reel değer kuralı.", bilgi: null, guncel_degil_notu: null },
   };
 }
 
@@ -88,6 +89,7 @@ export const aylikSeri: AylikSeri = {
   tarih: "2026-11-27",
   reel_aciklama: "Reel değerler Ekim 2026 TL'siyle (yayımlanmış son TÜFE ayı).",
   reel_bekleyen_notu: "Kasım TÜFE'si 05.12'de",
+  ay_sonu_sayisi: 2, yatirilan_notu: null, grafik_notu: null, reel_grafik_notu: null,
   noktalar: [
     { tarih: "2026-09-30", ay_ici: false, toplam_tl: "597914.20", kovalar: {}, yatirilan_tl: "525500.00",
       reel_tl: "615187.98", yatirilan_reel_tl: "596749.18", reel_gecici: false },
@@ -109,12 +111,13 @@ export const kurallar: Kurallar = {
 const hesap = (kod: string, miktar: string, deger: string | null, tur = "fon") => ({
   kod, tur, kurum: "ornek", kurum_ad: "Örnek Banka (uydurma)", miktar, deger_tl: deger,
   maliyet: { bilinen_tl: "150.00", bilinmeyen_miktar: null }, agirlik_yuzde: deger == null ? null : "0.50",
-  sifir_bakiye: false,
+  sifir_bakiye: false, vadeler: [] as VadeBilgisi[],
 });
 
 export const varliklar: Varliklar = {
   tarih: "2026-11-27", bos: false, etiket: "Bugünkü fiyatla değer (vergi ve masraf öncesi)",
   agirlik_aciklama: "Ağırlık: her satırda toplam varlık içindeki pay.",
+  vade_aciklama: "Beklenen kâr payı yalnızca bilgidir; değere ve toplamlara katılmaz.",
   toplam_tl: null,
   kovalar: [
     {

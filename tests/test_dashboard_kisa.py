@@ -9,6 +9,7 @@ import os
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
@@ -19,6 +20,7 @@ import portfoy_durum as durum
 import portfoy_kayit as pk
 import veritabani as vt
 from conftest import DEMO_BUGUN
+from portfoy_kayit import Bacak
 
 TEMEL = "http://127.0.0.1:8765"
 # Ay sonu noktası yok (açılış 14.11, ilk ay sonu 30.11 henüz gelmedi)
@@ -143,3 +145,329 @@ def test_kisa_senaryo_durumu(kisa):
     assert {a["ayak"] for a in d["strateji"]["ayaklar"]} == {"gram_altin", "sp500", "bist100", "tl_mevduat"}
     # Fiyatı eksik varlık: değer bilinmiyor, kalan toplam yine kuruşu kuruşuna hesaplanıyor
     assert d["genel_eksik"] == ["coin_c"]
+
+
+@pytest.mark.parametrize("bugun, beklenen", [(KISA_BUGUN, 0), (KISA_BUGUN_2, 1), (date(2026, 11, 26), 0)])
+def test_ay_sonu_noktasi_en_fazla_bir(tmp_path, bugun, beklenen):
+    s = istemci_yap(kisa_olustur(tmp_path / "k", bugun=bugun), bugun=bugun).get("/api/aylik-seri").json()
+    assert s["ay_sonu_sayisi"] == beklenen
+    assert len(s["noktalar"]) == beklenen + 1 and s["noktalar"][-1]["ay_ici"] is True
+
+
+# ---------------------------------------------------------------------------
+# Toplam = portfoy_durum.durum_hesapla (kuruşu kuruşuna)
+# ---------------------------------------------------------------------------
+
+
+def _toplam_ayni_mi(yollar, bugun):
+    d = _durum(yollar, bugun)
+    istemci = istemci_yap(yollar, bugun=bugun)
+    g = istemci.get("/api/genel-bakis").json()
+    v = istemci.get("/api/varliklar").json()
+    seri_son = istemci.get("/api/aylik-seri").json()["noktalar"][-1]
+    beklenen = None if d["genel_eksik"] else api.tl(d["genel_toplam_kurus"])
+    assert g["toplam"]["deger_tl"] == v["toplam_tl"] == seri_son["toplam_tl"] == beklenen
+    assert g["toplam"]["eksik"] == d["genel_eksik"]
+    for k in g["kovalar"]:
+        kova = d["kovalar"][k["kod"]]
+        assert k["deger_tl"] == (None if kova["eksik"] else api.tl(kova["deger_kurus"]))
+    return beklenen
+
+
+def test_toplam_durum_hesapla_ile_ayni_demo(demo_yollari):
+    assert _toplam_ayni_mi(demo_yollari, DEMO_BUGUN) is not None
+
+
+def test_toplam_durum_hesapla_ile_ayni_kisa(kisa, kisa_fiyatli):
+    # Fiyatı eksik varlık varken iki taraf da toplam vermez ve aynı eksik listesini döndürür
+    assert _toplam_ayni_mi(kisa, KISA_BUGUN) is None
+    assert _toplam_ayni_mi(kisa_fiyatli, KISA_BUGUN) is not None
+
+
+# ---------------------------------------------------------------------------
+# Kısa geçmişte Genel Bakış
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("donem", ["ay", "ceyrek", "yil"])
+def test_donem_basinda_deger_yoksa_acilistan(kisa_fiyatli, donem):
+    t = istemci_yap(kisa_fiyatli).get(f"/api/genel-bakis?donem={donem}").json()["toplam"]
+    d = t["donem"]
+    ilk = KISA_BUGUN - timedelta(days=demo_veri.KISA_ACILIS_GUN_ONCE)
+    bas = api.donem_baslangici(KISA_BUGUN, donem)
+    assert d["acilistan"] is True and d["baslangic_tarihi"] == ilk.isoformat()
+    assert d["baslik"] == f"Açılıştan bu yana ({ilk:%d.%m.%Y} sonrası)"
+    assert d["kapsam_notu"] == f"Dönem başında ({bas:%d.%m.%Y}) değer yoktu."
+    # Açılış bakiyesi açılış gününün değerinde kalır: ne yeni para ne getiri. Sonraki tek dış akış YATIRMA.
+    assert (d["yeni_para_tl"], d["acilis_tl"], d["net_dis_akis_tl"]) == ("38500.00", "0.00", "38500.00")
+    assert D(d["degisim_tl"]) == D(d["net_dis_akis_tl"]) + D(d["piyasa_etkisi_tl"])
+    assert d["nominal_yuzde"] == api.yuzde(D(d["piyasa_etkisi_tl"]) / D(d["onceki_deger_tl"]))
+    # Kasım TÜFE'si yayımlanmadı: reel rakam yok, nedeni yazılı
+    assert d["reel"] == {"yuzde": None, "gecici": True, "notu": "Kasım TÜFE'si 05.12'de"}
+    # TÜFE'si yayımlanmış son ay (Ekim) açılıştan önce: reel dönem yok, nedeni yazılı
+    assert t["reel_donem"] is None
+    assert t["reel_donem_notu"] == ("Reel değişim henüz yok: TÜFE'si yayımlanmış son ay Ekim 2026, ilk kayıt "
+                                    f"{ilk:%d.%m.%Y}. Kasım TÜFE'si 05.12'de.")
+
+
+def test_reel_donem_acilistan_ay_sonu_sonrasi(tmp_path):
+    """07.12'de Kasım TÜFE'si yayımlanmış: reel dönem Kasım, ama Kasım başında değer yoktu (açılış 22.11)."""
+    ilk = KISA_BUGUN_2 - timedelta(days=demo_veri.KISA_ACILIS_GUN_ONCE)
+    y = kisa_olustur(tmp_path / "k", bugun=KISA_BUGUN_2, coinc_fiyat_gunu=ilk)
+    t = istemci_yap(y, bugun=KISA_BUGUN_2).get("/api/genel-bakis?donem=ay").json()["toplam"]
+    assert t["donem"]["acilistan"] is False and t["donem"]["baslangic_tarihi"] == "2026-11-30"
+    rd = t["reel_donem"]
+    assert rd["acilistan"] is True and (rd["baslangic_tarihi"], rd["bitis_tarihi"]) == (ilk.isoformat(), "2026-11-30")
+    assert rd["baslik"] == f"Kasım 2026, açılıştan ({ilk:%d.%m.%Y}) sonra"
+    # Aynı ayın TÜFE'si iki uçta: reel değişim nominalle aynı (dönem eşleme kuralı); ekranda bunu söyleyen not
+    assert rd["reel"]["yuzde"] == rd["nominal_yuzde"] is not None
+    assert rd["kapsam_notu"] == "Dönem başında (31.10.2026) değer yoktu." + api.AYNI_AY_REEL_NOTU
+    # Çeyrek: dönem başı 30.09; açılış yine Kasım içinde, dönem sonu Kasım: aynı not
+    rc = istemci_yap(y, bugun=KISA_BUGUN_2).get("/api/genel-bakis?donem=ceyrek").json()["toplam"]["reel_donem"]
+    assert rc["kapsam_notu"].endswith(api.AYNI_AY_REEL_NOTU)
+
+
+@pytest.mark.parametrize("uretim_gunu, bugun, ilk", [
+    # Yeni ayın 2'sinde açılış, ayın 3'ünde bakılıyor: Ekim yayımlanmış, Kasım değil; gereken Aralık TÜFE'si
+    (date(2026, 12, 17), date(2026, 12, 3), date(2026, 12, 2)),
+    # Ay sonunda açılış (30.11), Kasım TÜFE'si yayımlanmış: gereken yine Aralık TÜFE'si
+    (date(2026, 12, 15), date(2026, 12, 7), date(2026, 11, 30)),
+])
+def test_reel_donem_notu_gereken_ayi_soyler(tmp_path, uretim_gunu, bugun, ilk):
+    y = kisa_olustur(tmp_path / "k", bugun=uretim_gunu)
+    assert uretim_gunu - timedelta(days=demo_veri.KISA_ACILIS_GUN_ONCE) == ilk
+    t = istemci_yap(y, bugun=bugun).get("/api/genel-bakis").json()["toplam"]
+    assert t["reel_donem"] is None
+    assert t["reel_donem_notu"].endswith(f"ilk kayıt {ilk:%d.%m.%Y}. Aralık TÜFE'si 05.01'de.")
+
+
+def test_ilk_kayit_bugunse_yuzde_yok(tmp_path):
+    y = kisa_olustur(tmp_path / "k")
+    ilk = KISA_BUGUN - timedelta(days=demo_veri.KISA_ACILIS_GUN_ONCE)
+    d = istemci_yap(y, bugun=ilk).get("/api/genel-bakis?donem=ay").json()["toplam"]["donem"]
+    assert d["acilistan"] is False and d["nominal_yuzde"] is None
+    # COINC'in fiyatı yok; önce o yazılır. Fiyatlı kopyada "ilk kayıt bugün" notu çıkar.
+    y2 = kisa_olustur(tmp_path / "k2", coinc_fiyat_gunu=ilk)
+    d2 = istemci_yap(y2, bugun=ilk).get("/api/genel-bakis?donem=ay").json()["toplam"]["donem"]
+    assert d2["nominal_yuzde"] is None and d2["nominal_notu"] == api.ILK_KAYIT_BUGUN
+    assert d2["reel"]["notu"] == api.ILK_KAYIT_BUGUN
+
+
+def test_acilis_yeni_para_sayilmaz(demo_yollari, tmp_path):
+    """Dönem içinde açılan hesabın ACILIS'i: dış akıştır (değişimden düşülür) ama yeni para değildir."""
+    yol = str(tmp_path / "acilis.db")
+    vt.kur(yol)
+    b = vt.baglan(yol)
+    try:
+        pk.kurum_ekle(b, "ornek", "Örnek (uydurma)")
+        pk.hesap_ekle(b, "vadesiz", "ornek", "TL", None, "vadesiz", "2026-10-01", bugun=DEMO_BUGUN)
+        pk.hesap_ekle(b, "altin", "ornek", "gram_altin", "STRATEJI", "altin_hesabi", "2026-11-05", bugun=DEMO_BUGUN)
+        pk.islem_kaydet(b, "2026-10-01", "YATIRMA", [Bacak("vadesiz", 10_000 * 100 * vt.KURUS_BASINA_MIKTAR)],
+                        karar_kaynagi="duzenli_birikim", bugun=DEMO_BUGUN)
+        pk.fiyat_ekle(b, "gram_altin", "2026-11-05", 4000 * 10**8, bugun=DEMO_BUGUN)
+        pk.fiyat_ekle(b, "gram_altin", "2026-11-20", 4100 * 10**8, bugun=DEMO_BUGUN)
+        pk.islem_kaydet(b, "2026-11-05", "ACILIS", [Bacak("altin", 10 * 10**8, None)], bugun=DEMO_BUGUN)
+        pk.islem_kaydet(b, "2026-11-10", "YATIRMA", [Bacak("vadesiz", 2_500 * 100 * vt.KURUS_BASINA_MIKTAR)],
+                        karar_kaynagi="duzenli_birikim", bugun=DEMO_BUGUN)
+    finally:
+        b.close()
+    istemci = TestClient(api.uygulama_olustur(api.Ayar(vt_yolu=yol, tufe_yolu=demo_yollari.tufe_yolu, demo=True,
+                                                       arayuz_klasoru=None, bugun=lambda: DEMO_BUGUN)),
+                         base_url=TEMEL)
+    d = istemci.get("/api/genel-bakis?donem=ay").json()["toplam"]["donem"]
+    assert d["acilistan"] is False
+    assert d["yeni_para_tl"] == "2500.00"  # yalnızca YATIRMA
+    assert d["acilis_tl"] == "40000.00"  # 10 gram × açılış günündeki 4.000 TL
+    assert d["net_dis_akis_tl"] == "42500.00"
+    # Değişim: 10.000 → 12.500 + 41.000; fiyat değişiminden yalnızca altının 100 TL'lik artışı (10 × 100)
+    assert (d["degisim_tl"], d["piyasa_etkisi_tl"]) == ("43500.00", "1000.00")
+    # Yatırılan para çizgisi açılış bakiyesiyle başlar (başlangıç sermayesi), sonra yeni parayla artar
+    son = istemci.get("/api/aylik-seri").json()["noktalar"][-1]
+    assert son["yatirilan_tl"] == "52500.00"
+
+
+def test_acilis_fiyati_yoksa_notlar_varligi_soyler(tmp_path):
+    """COINC'in fiyatı yalnızca bugün girilmiş: bugünkü toplam biliniyor, açılış günündeki değeri bilinmiyor."""
+    y = kisa_olustur(tmp_path / "k", coinc_fiyat_gunu=KISA_BUGUN)
+    ilk = KISA_BUGUN - timedelta(days=demo_veri.KISA_ACILIS_GUN_ONCE)
+    istemci = istemci_yap(y)
+    g = istemci.get("/api/genel-bakis").json()
+    assert g["toplam"]["deger_tl"] is not None
+    d = g["toplam"]["donem"]
+    assert d["nominal_yuzde"] is None
+    assert d["nominal_notu"] == (f"{ilk:%d.%m.%Y} tarihinde değeri bilinmeyen hesap var (coin_c; o gün ya da öncesine "
+                                 "ait fiyat yok); değişim hesaplanamadı.")
+    s = istemci.get("/api/aylik-seri").json()
+    assert s["yatirilan_notu"] == ("Yatırılan para hesaplanamadı: açılış kaydının o gün ya da öncesine ait fiyatı "
+                                   f"yok (COINC ({ilk:%d.%m.%Y})).")
+    assert all(n["yatirilan_tl"] is None for n in s["noktalar"])
+
+
+def test_yatirilan_notu_fiyatlar_tamsa_yok(kisa_fiyatli, demo_yollari):
+    assert istemci_yap(kisa_fiyatli).get("/api/aylik-seri").json()["yatirilan_notu"] is None
+    from test_dashboard_api import istemci_yap as demo_istemci
+
+    assert demo_istemci(demo_yollari).get("/api/aylik-seri").json()["yatirilan_notu"] is None
+
+
+# ---------------------------------------------------------------------------
+# Aylık grafik notları
+# ---------------------------------------------------------------------------
+
+
+def test_grafik_notu_ay_sonu_yokken(kisa, kisa_fiyatli):
+    for y in (kisa, kisa_fiyatli):
+        s = istemci_yap(y).get("/api/aylik-seri").json()
+        assert s["grafik_notu"] == s["reel_grafik_notu"] == "Aylık grafik ilk ay sonundan sonra oluşur (30.11)."
+    # Bugünkü değer noktada (grafik yerine gösterilir); fiyatlı kopyada biliniyor
+    son = istemci_yap(kisa_fiyatli).get("/api/aylik-seri").json()["noktalar"][-1]
+    assert son["ay_ici"] and son["toplam_tl"] is not None
+
+
+def test_grafik_notu_bir_ay_sonu(tmp_path):
+    ilk = KISA_BUGUN_2 - timedelta(days=demo_veri.KISA_ACILIS_GUN_ONCE)
+    y = kisa_olustur(tmp_path / "f", bugun=KISA_BUGUN_2, coinc_fiyat_gunu=ilk)
+    s = istemci_yap(y, bugun=KISA_BUGUN_2).get("/api/aylik-seri").json()
+    # Nominal: ay sonu + bugün = iki nokta, çizilir. Reel: yalnızca 30.11'in reel değeri var, çizilmez.
+    assert s["grafik_notu"] is None
+    assert s["reel_grafik_notu"] == ("Reel grafik, TÜFE'si yayımlanmış en az iki nokta olunca çizilir. "
+                                     "Aralık TÜFE'si 05.01'de.")
+    # Fiyatı eksik varlık varken iki nokta da değersiz: grafik yerine neden
+    y2 = kisa_olustur(tmp_path / "e", bugun=KISA_BUGUN_2)
+    s2 = istemci_yap(y2, bugun=KISA_BUGUN_2).get("/api/aylik-seri").json()
+    assert s2["grafik_notu"] == "Aylık grafik çizilemiyor: değeri bilinmeyen hesap var (fiyat yok)."
+
+
+def test_grafik_notu_uzun_gecmiste_yok(demo_yollari):
+    from test_dashboard_api import istemci_yap as demo_istemci
+
+    s = demo_istemci(demo_yollari).get("/api/aylik-seri").json()
+    assert s["ay_sonu_sayisi"] == 10 and s["grafik_notu"] is None and s["reel_grafik_notu"] is None
+
+
+def test_grafik_notu_islem_yok(demo_yollari, tmp_path):
+    yol = str(tmp_path / "bos.db")
+    vt.kur(yol)
+    s = istemci_yap(demo_yollari, vt_yolu=yol).get("/api/aylik-seri").json()
+    assert s["noktalar"] == [] and s["ay_sonu_sayisi"] == 0
+    assert s["grafik_notu"].startswith("Henüz işlem yok")
+
+
+@pytest.mark.parametrize("sorun, beklenen", [("tufe_yok", api.TUFE_YOK)])
+def test_reel_grafik_notu_tufe_yoksa(tmp_path, sorun, beklenen):
+    ilk = KISA_BUGUN_2 - timedelta(days=demo_veri.KISA_ACILIS_GUN_ONCE)
+    y = kisa_olustur(tmp_path / "f", bugun=KISA_BUGUN_2, coinc_fiyat_gunu=ilk)
+    s = istemci_yap(y, bugun=KISA_BUGUN_2, tufe_yolu=str(tmp_path / "yok.csv")).get("/api/aylik-seri").json()
+    assert s["grafik_notu"] is None and s["reel_grafik_notu"] == beklenen
+
+
+# ---------------------------------------------------------------------------
+# Varlıklar: vadeli katılma, gümüş, eksik ve eski fiyat, boş hesaplar
+# ---------------------------------------------------------------------------
+
+
+def _varliklar(yollar):
+    v = istemci_yap(yollar).get("/api/varliklar").json()
+    satirlar = {}
+    for k in v["kovalar"]:
+        for a in k["ayaklar"]:
+            for s in a["varliklar"]:
+                satirlar[(k["kod"], s["varlik"])] = s
+    return v, satirlar
+
+
+def test_vadeli_katilma_bilgisi_toplama_katilmaz(kisa):
+    v, satirlar = _varliklar(kisa)
+    tl_acil = satirlar[("ACIL", "TL")]
+    hesaplar = {h["kod"]: h for h in tl_acil["hesaplar"]}
+    vade = hesaplar["acil_vadeli"]["vadeler"]
+    bitis = KISA_BUGUN + timedelta(days=demo_veri.KISA_VADE_KALAN_GUN)
+    assert len(vade) == 1 and vade[0]["bitis"] == bitis.isoformat() and vade[0]["kalan_gun"] == 22
+    assert vade[0]["anapara_tl"] == "60000.00"
+    # Beklenen kâr payı: 60.000 × %43,50 × 37 / 365 (bilgi)
+    gun = (bitis - (KISA_BUGUN - timedelta(days=demo_veri.KISA_ACILIS_GUN_ONCE))).days
+    assert vade[0]["beklenen_kar_payi_tl"] == api.tl(vt.bol_yuvarla(6_000_000 * 4350 * gun, 10000 * 365))
+    assert v["vade_aciklama"] == api.VADE_ACIKLAMASI
+    # Toplamlara katılmaz: acil kovasının değeri yalnızca bakiye (anapara), hesap değeri bakiye
+    assert hesaplar["acil_vadeli"]["deger_tl"] == "60000.00"
+    acil = next(k for k in v["kovalar"] if k["kod"] == "ACIL")
+    assert acil["deger_tl"] == "60000.00"
+    # Vadesi olmayan hesaplarda liste boş
+    assert hesaplar["acil_bos_a"]["vadeler"] == []
+
+
+def test_bos_acil_hesaplari_gizlenir(kisa):
+    _, satirlar = _varliklar(kisa)
+    hesaplar = {h["kod"]: h for h in satirlar[("ACIL", "TL")]["hesaplar"]}
+    assert hesaplar["acil_bos_a"]["sifir_bakiye"] and hesaplar["acil_bos_b"]["sifir_bakiye"]
+    assert not hesaplar["acil_vadeli"]["sifir_bakiye"]
+    assert satirlar[("ACIL", "TL")]["sifir_bakiye"] is False
+
+
+def test_gumus_plan_disi_elle_banka_alis_ve_eski(kisa):
+    _, satirlar = _varliklar(kisa)
+    gumus = satirlar[("PLAN_DISI", "gram_gumus")]
+    assert (gumus["tur"], gumus["birim"]) == ("metal", "gram")
+    assert gumus["fiyat"]["kaynak_etiketi"] == "elle, banka alış"
+    assert gumus["fiyat"]["eski"] is True and gumus["fiyat"]["yas_gun"] == demo_veri.KISA_ESKI_FIYAT_GUN
+    assert gumus["hesaplar"][0]["tur"] == "altin_hesabi"
+
+
+def test_eksik_ve_eski_fiyat_gorunur(kisa):
+    _, satirlar = _varliklar(kisa)
+    coinc = satirlar[("PLAN_DISI", "COINC")]
+    assert coinc["deger_tl"] is None and coinc["fiyat"] is None
+    assert coinc["deger_notu"] == f"Fiyat yok ({KISA_BUGUN:%d.%m.%Y} veya öncesi); değer bilinmiyor."
+    g = istemci_yap(kisa).get("/api/genel-bakis").json()
+    assert g["tazelik"]["fiyatsiz"] == ["COINC"] and g["tazelik"]["eski_sayisi"] == 1
+    assert g["ana_mesaj"]["tur"] == "hata" and "coin_c" in g["ana_mesaj"]["metin"]
+    assert any("35 günden eski" in m for m in g["ana_mesaj"]["digerleri"])
+    # Coin'lerin maliyeti boş: maliyet bilinen 0, miktarın tamamı bilinmiyor
+    assert satirlar[("PLAN_DISI", "COINA")]["maliyet"]["bilinen_tl"] == "0.00"
+    assert satirlar[("PLAN_DISI", "COINA")]["maliyet"]["bilinmeyen_miktar"] is not None
+
+
+def test_tampon_tanimli_ve_tanimsiz(tmp_path, kisa):
+    tanimli = istemci_yap(kisa).get("/api/genel-bakis").json()["tampon"]
+    assert tanimli["tanimli"] and tanimli["tampon_tl"] == "20000.00" and tanimli["fazla_nakit_tl"] is not None
+    y = kisa_olustur(tmp_path / "t", tampon=False)
+    tanimsiz = istemci_yap(y).get("/api/genel-bakis").json()
+    assert tanimsiz["tampon"]["tanimli"] is False and "Tampon tanımlı değil" in tanimsiz["tampon"]["bilgi"]
+    assert not any("Fazla nakit" in m for m in [tanimsiz["ana_mesaj"]["metin"], *tanimsiz["ana_mesaj"]["digerleri"]])
+
+
+# ---------------------------------------------------------------------------
+# TÜFE tazeliği
+# ---------------------------------------------------------------------------
+
+
+def _seri(son_ay):
+    donemler = pd.period_range("2025-01", son_ay, freq="M")
+    return pd.Series(range(100, 100 + len(donemler)), dtype=float,
+                     index=donemler.to_timestamp(how="end").normalize())
+
+
+@pytest.mark.parametrize("bugun, son_ay, not_var", [
+    (date(2026, 11, 29), "2026-10", False),
+    (date(2026, 11, 29), "2026-09", False),
+    (date(2026, 11, 3), "2026-09", False),  # Ekim TÜFE'si 05.11'de: normal
+    (date(2026, 11, 29), "2026-08", True),
+    (date(2027, 1, 10), "2026-10", True),
+    (date(2027, 1, 10), "2026-11", False),
+])
+def test_tufe_guncel_degil_notu(bugun, son_ay, not_var):
+    metin = api.tufe_guncel_degil_notu(_seri(son_ay), bugun)
+    assert (metin is not None) == not_var
+    if not_var:
+        assert metin.endswith(": python evds_cek.py tufe") and "son ay" in metin
+
+
+def test_tufe_guncel_degil_notu_api(kisa, tmp_path):
+    g = istemci_yap(kisa).get("/api/genel-bakis").json()
+    assert g["tufe"]["guncel_degil_notu"] is None
+    # Aynı TÜFE dosyası, üç ay sonra açılırsa (son ay Ekim, bugün Şubat)
+    g2 = istemci_yap(kisa, bugun=date(2027, 2, 1)).get("/api/genel-bakis").json()
+    assert g2["tufe"]["guncel_degil_notu"] == "TÜFE dosyası güncel değil (son ay Ekim 2026): python evds_cek.py tufe"
+    # TÜFE dosyası yoksa bu not çıkmaz; bilgi alanı nedeni söyler
+    g3 = istemci_yap(kisa, tufe_yolu=str(tmp_path / "yok.csv")).get("/api/genel-bakis").json()
+    assert g3["tufe"]["guncel_degil_notu"] is None and g3["tufe"]["bilgi"] == api.TUFE_YOK
