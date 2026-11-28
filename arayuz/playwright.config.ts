@@ -10,6 +10,8 @@ const kanal = process.env.PW_KANAL;
 
 export default defineConfig({
   testDir: "e2e",
+  // Kısa senaryo ayrı sunucuyla çalışır (playwright.kisa.config.ts)
+  testIgnore: "kisa.spec.ts",
   workers: 1,
   retries: 0,
   reporter: "list",

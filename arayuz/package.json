@@ -13,7 +13,8 @@
     "tip": "openapi-typescript openapi.json -o src/api/sema.d.ts",
     "tipkontrol": "tsc --noEmit",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "e2e:kisa": "playwright test -c playwright.kisa.config.ts"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "5.3.0",

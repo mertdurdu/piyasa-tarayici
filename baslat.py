@@ -3,8 +3,11 @@
 Kullanım:
     python baslat.py               gerçek veritabanı (config.VERITABANI_YOLU), salt okuma
     python baslat.py --demo        uydurma demo verisi (geçici klasörde üretilir, çıkışta silinir)
+    python baslat.py --demo --senaryo kisa   ilk gerçek açılışın durumunu taklit eden kısa geçmişli demo
+    python baslat.py --demo --tamponsuz      demoda gider tamponu tanımlı değil
     python baslat.py --tarayicisiz tarayıcıyı açmadan
     python baslat.py --gelistirme  Vite geliştirme sunucusuna (127.0.0.1:5173) CORS izni verir
+    python baslat.py --logo-listesi          yerel logo klasörü için beklenen dosya adları (sunucu açmaz)
 
 Sunucu yalnızca 127.0.0.1'e bağlanır; başka bir adres kodda reddedilir. Port doluysa açık bir mesajla durur,
 başka porta geçmez. Kapatmak için Ctrl+C.
@@ -19,12 +22,14 @@ import tempfile
 import threading
 import time
 import webbrowser
+from pathlib import Path
 
 import uvicorn
 
 import config
 import dashboard_api as api
 import demo_veri
+import yedek_ortak as yo
 from config import DASHBOARD_HOST, DASHBOARD_PORT
 
 YEREL_ADRES = "127.0.0.1"
@@ -77,6 +82,49 @@ def sunucu_ayari(app, host=DASHBOARD_HOST, port=DASHBOARD_PORT):
     )
 
 
+def logo_listesi(vt_yolu, klasor=None):
+    """Yerel logo klasörü için beklenen dosya adlarını ve hangilerinin zaten bulunduğunu satır satır döndürür.
+
+    Veritabanını salt okuma açar (yedek_ortak.okuma_baglantisi); hesabı olan kurum ve varlık kodlarını okur.
+    Dosya yazmaz, ağa çıkmaz. Kodlar ve adlar kullanıcının kendi ekranına yazılır (log ya da dosya yok).
+    """
+    try:
+        baglanti = yo.okuma_baglantisi(vt_yolu)
+    except yo.YedekHatasi:
+        raise ValueError("Veritabanı bulunamadı. Önce 'python islem_ekle.py kur' ile oluşturun.") from None
+    try:
+        kurumlar = baglanti.execute(
+            "SELECT DISTINCT k.kod, k.ad FROM kurumlar k JOIN hesaplar h ON h.kurum_id = k.id ORDER BY k.kod"
+        ).fetchall()
+        varliklar = baglanti.execute(
+            "SELECT DISTINCT v.kod, v.ad FROM varliklar v JOIN hesaplar h ON h.varlik_id = v.id "
+            "WHERE v.tur <> 'tl' ORDER BY v.kod"
+        ).fetchall()
+    finally:
+        baglanti.close()
+    # Varsayılan klasör çağrı anında okunur (testler api.LOGO_KLASORU'nu geçici klasöre yönlendirir)
+    mevcut = api.logo_yollari(Path(klasor if klasor is not None else api.LOGO_KLASORU))
+    satirlar = [
+        "Yerel logolar (isteğe bağlı; commit edilmez): arayuz/public/yerel-logolar/<kod>.svg ya da <kod>.png",
+        "Aynı kodun ikisi de varsa .svg kullanılır. Logo yoksa baş harfli rozet ve tür ikonu görünür.",
+    ]
+    for baslik, kayitlar in (("Kurumlar", kurumlar), ("Varlıklar", varliklar)):
+        satirlar.append("")
+        satirlar.append(f"{baslik}:")
+        if not kayitlar:
+            satirlar.append("  (yok)")
+        genislik = max((len(k[0]) for k in kayitlar), default=0)
+        for kod, ad in kayitlar:
+            if not api.LOGO_ADI.match(f"{kod}.svg"):
+                durum = "bu kod dosya adına uygun değil; logo kullanılamaz"
+            elif kod in mevcut:
+                durum = f"var: {mevcut[kod].name}"
+            else:
+                durum = f"yok: {kod}.svg ya da {kod}.png"
+            satirlar.append(f"  {kod.ljust(genislik)}  {durum}  ({ad})")
+    return satirlar
+
+
 def _tarayiciyi_ac(sunucu, adres):
     """Sunucu hazır olunca varsayılan tarayıcıda adresi açar (en çok 15 saniye bekler)."""
     for _ in range(150):
@@ -91,7 +139,26 @@ def main(argv=None):
     parser.add_argument("--demo", action="store_true", help="uydurma demo verisiyle çalıştır")
     parser.add_argument("--tarayicisiz", action="store_true", help="tarayıcıyı açma")
     parser.add_argument("--gelistirme", action="store_true", help="Vite geliştirme sunucusuna CORS izni ver")
+    parser.add_argument("--senaryo", choices=demo_veri.SENARYOLAR, default=None,
+                        help="demo senaryosu (yalnızca --demo ile; varsayılan: varsayilan)")
+    parser.add_argument("--tamponsuz", action="store_true", help="demoda gider tamponu tanımlı olmasın")
+    parser.add_argument("--logo-listesi", action="store_true",
+                        help="yerel logo klasörü için beklenen dosya adlarını yaz, sunucu açma")
     args = parser.parse_args(argv)
+
+    if (args.senaryo or args.tamponsuz) and not args.demo:
+        parser.error("--senaryo ve --tamponsuz yalnızca --demo ile kullanılır.")
+    if args.logo_listesi:
+        # Sunucu açılmaz, port denetlenmez; demo verisi değil, gerçek veritabanı salt okuma okunur
+        if args.demo:
+            parser.error("--logo-listesi gerçek veritabanını okur; --demo ile kullanılmaz.")
+        try:
+            for satir in logo_listesi(config.VERITABANI_YOLU):
+                print(satir)
+        except ValueError as hata:
+            print(hata, file=sys.stderr)
+            return 1
+        return 0
 
     if not port_bos_mu(DASHBOARD_HOST, DASHBOARD_PORT):
         print(f"Port {DASHBOARD_PORT} dolu: {DASHBOARD_HOST}:{DASHBOARD_PORT} başka bir program tarafından "
@@ -103,7 +170,8 @@ def main(argv=None):
         if args.demo:
             eski_demolari_temizle()
             demo_klasoru = tempfile.mkdtemp(prefix=DEMO_ONEKI)
-            yollar = demo_veri.demo_olustur(demo_klasoru)
+            yollar = demo_veri.demo_olustur(demo_klasoru, senaryo=args.senaryo or "varsayilan",
+                                            tampon=not args.tamponsuz)
             ayar = api.Ayar(vt_yolu=yollar.vt_yolu, tufe_yolu=yollar.tufe_yolu, tampon_kurus=yollar.tampon_kurus,
                             demo=True, gelistirme=args.gelistirme)
         else:
@@ -117,7 +185,10 @@ def main(argv=None):
                             logo_klasoru=str(api.LOGO_KLASORU))
         sunucu = uvicorn.Server(sunucu_ayari(api.uygulama_olustur(ayar)))
         adres = f"http://{DASHBOARD_HOST}:{DASHBOARD_PORT}/"
-        print(f"Dashboard: {adres} ({'DEMO, uydurma veri' if args.demo else 'salt okuma'}). Kapatmak için Ctrl+C.")
+        kip = "salt okuma"
+        if args.demo:
+            kip = "DEMO, uydurma veri" + (f", senaryo {args.senaryo}" if args.senaryo else "")
+        print(f"Dashboard: {adres} ({kip}). Kapatmak için Ctrl+C.")
         if not args.tarayicisiz:
             threading.Thread(target=_tarayiciyi_ac, args=(sunucu, adres), daemon=True).start()
         sunucu.run()

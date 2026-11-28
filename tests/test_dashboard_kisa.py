@@ -13,6 +13,7 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
+import baslat
 import config
 import dashboard_api as api
 import demo_veri
@@ -471,3 +472,92 @@ def test_tufe_guncel_degil_notu_api(kisa, tmp_path):
     # TÜFE dosyası yoksa bu not çıkmaz; bilgi alanı nedeni söyler
     g3 = istemci_yap(kisa, tufe_yolu=str(tmp_path / "yok.csv")).get("/api/genel-bakis").json()
     assert g3["tufe"]["guncel_degil_notu"] is None and g3["tufe"]["bilgi"] == api.TUFE_YOK
+
+
+# ---------------------------------------------------------------------------
+# baslat.py: --senaryo, --tamponsuz, --logo-listesi
+# ---------------------------------------------------------------------------
+
+
+class SahteSunucu:
+    son = None
+
+    def __init__(self, ayar):
+        self.ayar, self.started = ayar, False
+        SahteSunucu.son = self
+
+    def run(self):
+        self.started = True
+
+
+def test_logo_listesi_demo_db(kisa, tmp_path):
+    klasor = tmp_path / "logolar"
+    klasor.mkdir()
+    (klasor / "ornekbanka_a.png").write_bytes(b"x")
+    (klasor / "COINA.svg").write_text("<svg/>", encoding="utf-8")
+    satirlar = baslat.logo_listesi(kisa.vt_yolu, klasor)
+    metin = "\n".join(satirlar)
+    assert "  ornekbanka_a  var: ornekbanka_a.png" in metin
+    assert "yok: ornekbanka_b.svg ya da ornekbanka_b.png" in metin
+    assert "var: COINA.svg" in metin and "yok: COINC.svg ya da COINC.png" in metin
+    assert "gram_gumus" in metin and "\n  TL " not in metin  # TL için logo beklenmez
+    # Hesabı olmayan varlık (ör. kurulumdaki başka varlıklar) listelenmez; yalnızca hesabı olanlar
+    kodlar = [s.split()[0] for s in satirlar if s.startswith("  ")]
+    assert sorted(kodlar) == sorted(["ornekbanka_a", "ornekbanka_b", "ornekborsa", "COINA", "COINB", "COINC",
+                                     "DZE", "TMG", "gram_altin", "gram_gumus"])
+
+
+def test_logo_listesi_salt_okuma_ve_sunucu_acmaz(kisa, monkeypatch, capsys, tmp_path):
+    once = os.stat(kisa.vt_yolu).st_size
+    monkeypatch.setattr(config, "VERITABANI_YOLU", kisa.vt_yolu)
+    # Gerçek (kişisel) logo klasörüne bakılmaz: varsayılan klasör geçici, boş bir klasöre yönlendirilir
+    monkeypatch.setattr(api, "LOGO_KLASORU", tmp_path / "logolar")
+
+    def yasak(*_a, **_k):
+        raise AssertionError("--logo-listesi sunucu açmamalı ve port denetlememeli")
+
+    monkeypatch.setattr(baslat.uvicorn, "Server", yasak)
+    monkeypatch.setattr(baslat, "port_bos_mu", yasak)
+    monkeypatch.setattr(baslat.demo_veri, "demo_olustur", yasak)
+    assert baslat.main(["--logo-listesi"]) == 0
+    cikti = capsys.readouterr().out
+    assert "Kurumlar:" in cikti and "ornekborsa" in cikti
+    assert os.stat(kisa.vt_yolu).st_size == once
+
+
+def test_logo_listesi_veritabani_yoksa(monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr(config, "VERITABANI_YOLU", str(tmp_path / "yok.db"))
+    monkeypatch.setattr(baslat.uvicorn, "Server", SahteSunucu)
+    assert baslat.main(["--logo-listesi"]) == 1
+    assert "Veritabanı bulunamadı" in capsys.readouterr().err
+    assert not (tmp_path / "yok.db").exists()
+
+
+@pytest.mark.parametrize("argv", [["--senaryo", "kisa"], ["--tamponsuz"], ["--demo", "--logo-listesi"],
+                                  ["--demo", "--senaryo", "uzun"]])
+def test_gecersiz_arguman_birlesimleri(argv, monkeypatch):
+    monkeypatch.setattr(baslat.uvicorn, "Server", SahteSunucu)
+    with pytest.raises(SystemExit) as hata:
+        baslat.main(argv)
+    assert hata.value.code == 2
+
+
+def test_demo_kisa_tamponsuz_baslatma(monkeypatch, tmp_path):
+    klasor = tmp_path / "demo"
+    klasor.mkdir()
+    olusturulan = {}
+    gercek = demo_veri.demo_olustur
+
+    def kaydet(k, **ek):
+        olusturulan.update(ek)
+        return gercek(k, bugun=KISA_BUGUN, **ek)
+
+    monkeypatch.setattr(baslat.tempfile, "mkdtemp", lambda prefix: str(klasor))
+    monkeypatch.setattr(baslat, "eski_demolari_temizle", lambda: 0)
+    monkeypatch.setattr(baslat.demo_veri, "demo_olustur", kaydet)
+    monkeypatch.setattr(baslat.uvicorn, "Server", SahteSunucu)
+    monkeypatch.setattr(baslat, "port_bos_mu", lambda host, port: True)
+    assert baslat.main(["--demo", "--senaryo", "kisa", "--tamponsuz", "--tarayicisiz"]) == 0
+    assert olusturulan == {"senaryo": "kisa", "tampon": False}
+    assert SahteSunucu.son.ayar.host == "127.0.0.1"
+    assert not klasor.exists()
