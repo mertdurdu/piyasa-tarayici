@@ -474,6 +474,14 @@ def test_tufe_guncel_degil_notu_api(kisa, tmp_path):
     assert g3["tufe"]["guncel_degil_notu"] is None and g3["tufe"]["bilgi"] == api.TUFE_YOK
 
 
+def test_guncelleme_komutu_readme_ile_ayni():
+    """Notta yazan komut gerçekten var: evds_cek.py seri adı 'tufe' ve README aynı biçimi anlatır."""
+    assert api.TUFE_GUNCELLE_KOMUTU == "python evds_cek.py tufe"
+    assert "tufe" in {s["ad"] for s in config.EVDS_SERILERI}
+    with open(os.path.join(os.path.dirname(os.path.dirname(__file__)), "README.md"), encoding="utf-8") as f:
+        assert api.TUFE_GUNCELLE_KOMUTU in f.read()
+
+
 # ---------------------------------------------------------------------------
 # baslat.py: --senaryo, --tamponsuz, --logo-listesi
 # ---------------------------------------------------------------------------
