@@ -65,6 +65,10 @@ def port_bos_mu(host, port):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
             # Windows: başka bir sürecin aynı portu paylaşmasına izin verme
             soket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            # Unix: kapanmış eski bağlantılar (TIME_WAIT) portu dolu göstermesin; uvicorn da SO_REUSEADDR ile
+            # bağlanır. Portu dinleyen başka bir süreç varsa bağlama yine reddedilir (dolu sayılır).
+            soket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             soket.bind((host, port))
         except OSError:
