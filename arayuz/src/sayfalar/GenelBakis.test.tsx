@@ -187,10 +187,12 @@ describe("Genel Bakış", () => {
     expect(sutunlar).toEqual(["kova-STRATEJI", "kova-ACIL", "kova-DAGITILMAMIS", "kova-PLAN_DISI"]);
     const cubuk = screen.getByTestId("dagilim-cubugu");
     expect(cubuk.getAttribute("aria-label")).toBe(
-      "Dağılım: Strateji portföyü %73,14, Acil durum %16,74, Dağıtılmamış nakit %4,19, Plan dışı %0,84");
-    // Strateji dilimi ayak renklerinden oluşur
-    const dilimler = Array.from(screen.getByTestId("dagilim-STRATEJI").children);
-    expect(dilimler.map((d) => d.className.match(/bg-\S+/)?.[0])).toEqual(["bg-altin", "bg-tl"]);
+      "Dağılım: Gram altın %19,44, TL mevduat %16,47, Acil durum %16,74, Dağıtılmamış nakit %4,19, Plan dışı %0,84. "
+      + "Ok tuşlarıyla dilimler arasında gezinilir.");
+    // Strateji ayak renkleriyle, diğer kovalar nötr grilerle; dilimler API sırasında
+    const dilimler = within(cubuk).getAllByRole("img");
+    expect(dilimler.map((d) => d.className.match(/bg-\S+/)?.[0]))
+      .toEqual(["bg-altin", "bg-tl", "bg-kova-acil", "bg-kova-nakit", "bg-plan-disi"]);
     expect(screen.getByTestId("kova-ACIL").textContent).toContain("%80,00, ₺30.000,00 kaldı (hedef ₺150.000,00)");
     // Hedef çubuğu: yüzey rengi iz + açık gri dolu kısım (amber değil), genişlik doluluk kadar
     const acilCubuk = screen.getByTestId("acil-cubuk");

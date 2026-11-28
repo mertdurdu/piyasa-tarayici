@@ -21,13 +21,14 @@ import {
 } from "../api/istemci";
 import { ay, isaretliTl, puan, tarih, tazelikEtiketi, tl, yuzde } from "../bicim";
 import { AylikGrafik, type Olcu } from "../bilesenler/AylikGrafik";
+import { DagilimCubugu } from "../bilesenler/DagilimCubugu";
 import { BOS_VERITABANI, DurumKarti, DurumMesaji, Iskelet, YukleniyorKarti } from "../bilesenler/Durumlar";
 import { HAREKET_SURESI_MS } from "../bilesenler/hareket";
 import { OkIkonu, UyariIkonu } from "../bilesenler/Ikonlar";
 import { Rakam } from "../bilesenler/Rakam";
 import { ayakZemini, kovaZemini } from "../bilesenler/renkler";
 import { SecimGrubu } from "../bilesenler/SecimGrubu";
-import { BOLUM_BASLIGI, BUYUK_RAKAM, ETIKET, KART, KART_RAKAMI, KUCUK_RAKAM } from "../bilesenler/stil";
+import { ANA_MESAJ, BOLUM_BASLIGI, BUYUK_RAKAM, ETIKET, KART, KART_RAKAMI, KUCUK_RAKAM } from "../bilesenler/stil";
 
 const DONEMLER = [
   { deger: "ay", ad: "Ay" },
@@ -47,13 +48,13 @@ const OLCULER = [
 function AnaMesaj({ veri, dengeleme }: { veri: GenelBakisVerisi["ana_mesaj"]; dengeleme: string }) {
   return (
     <section aria-label="Ana mesaj" data-testid="ana-mesaj">
-      <p className={`flex items-start gap-3 text-xl leading-8 text-balance ${veri.tur === "hata" ? "text-hata" : "text-metin"}`}>
+      <p className={`flex items-start gap-3 text-balance ${ANA_MESAJ} ${veri.tur === "hata" ? "text-hata" : "text-metin"}`}>
         {veri.tur !== "bilgi" ? (
-          <UyariIkonu className={`mt-2 ${veri.tur === "hata" ? "text-hata" : "text-ikincil"}`} />
+          <UyariIkonu className={`mt-3 shrink-0 ${veri.tur === "hata" ? "text-hata" : "text-ikincil"}`} />
         ) : null}
         <span>{veri.metin}</span>
       </p>
-      <p className="mt-1 text-xs text-ikincil" data-testid="dengeleme-tarihi">
+      <p className="mt-2 text-xs text-ikincil" data-testid="dengeleme-tarihi">
         Yıllık dengeleme: {tarih(dengeleme)}
       </p>
       {veri.aciklama ? <p className="mt-1 text-xs text-ikincil">{veri.aciklama}</p> : null}
@@ -84,7 +85,8 @@ function Degisim({ toplam, olcu, donem, donemDegistir, hareket, nasilHesaplanir 
   const d: DonemDegisimi | null = olcu === "nominal" ? toplam.donem : toplam.reel_donem;
   const reelSecili = olcu === "reel";
   return (
-    <div data-testid="degisim">
+    // Geniş ekranda etiketle rakam arası açılmasın: blok en fazla 30rem (1440 px'te sütun zaten daha dar)
+    <div data-testid="degisim" className="max-w-[30rem]">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <h3 className={ETIKET}>Değişim</h3>
         <SecimGrubu etiket="Dönem" secenekler={DONEMLER} secili={donem} degistir={donemDegistir} />
@@ -224,38 +226,6 @@ function GrafikAlani({ olcu }: { olcu: Olcu }) {
 // Dağılım: kompozisyon çubuğu + dört sütun
 // ---------------------------------------------------------------------------------------------------------------
 
-function DagilimCubugu({ kovalar, ayaklar }: { kovalar: readonly Kova[]; ayaklar: readonly AyakAgirligi[] }) {
-  if (kovalar.some((k) => k.toplam_icindeki_yuzde == null)) {
-    return <p className="text-sm text-ikincil">Değeri bilinmeyen hesap olduğu için dağılım çizilmedi.</p>;
-  }
-  const ozet = kovalar.map((k) => `${k.ad} ${yuzde(k.toplam_icindeki_yuzde)}`).join(", ");
-  return (
-    <div role="img" aria-label={`Dağılım: ${ozet}`} data-testid="dagilim-cubugu"
-         className="flex h-2 w-full gap-[3px] overflow-hidden rounded-[2px]">
-      {kovalar.map((k) => {
-        const pay = Number(k.toplam_icindeki_yuzde);
-        if (pay <= 0) return null;
-        // Strateji: ayak renklerinin birleşik dilimi (genişlikler API'nin toplam içindeki paylarından)
-        if (k.kod === "STRATEJI" && ayaklar.length > 0 && ayaklar.every((a) => a.toplam_icindeki_yuzde != null)) {
-          return (
-            <div key={k.kod} className="flex min-w-[2px] basis-0 gap-px" style={{ flexGrow: pay }}
-                 data-testid="dagilim-STRATEJI">
-              {ayaklar.map((a) => (
-                <div key={a.ayak} className={`min-w-[2px] basis-0 ${ayakZemini(a.ayak)}`}
-                     style={{ flexGrow: Number(a.toplam_icindeki_yuzde) }} />
-              ))}
-            </div>
-          );
-        }
-        return (
-          <div key={k.kod} className={`min-w-[2px] basis-0 ${kovaZemini(k.kod)}`} style={{ flexGrow: pay }}
-               data-testid={`dagilim-${k.kod}`} />
-        );
-      })}
-    </div>
-  );
-}
-
 function KovaSutunu({ kova, veri }: { kova: Kova; veri: GenelBakisVerisi }) {
   const strateji = kova.kod === "STRATEJI";
   return (
@@ -317,8 +287,8 @@ function Dagilim({ veri }: { veri: GenelBakisVerisi }) {
   return (
     <section className={KART} aria-labelledby="dagilim-baslik">
       <h2 id="dagilim-baslik" className={BOLUM_BASLIGI}>Dağılım</h2>
-      <div className="mt-4"><DagilimCubugu kovalar={veri.kovalar} ayaklar={veri.strateji.ayaklar} /></div>
-      <div className="mt-6 grid grid-cols-1 gap-x-8 gap-y-6 sm:grid-cols-2 xl:grid-cols-[1.4fr_1fr_1fr_1fr]">
+      <div className="mt-6"><DagilimCubugu kovalar={veri.kovalar} ayaklar={veri.strateji.ayaklar} /></div>
+      <div className="mt-8 grid grid-cols-1 gap-x-8 gap-y-6 sm:grid-cols-2 xl:grid-cols-[1.4fr_1fr_1fr_1fr]">
         {veri.kovalar.map((k) => <KovaSutunu key={k.kod} kova={k} veri={veri} />)}
       </div>
     </section>
