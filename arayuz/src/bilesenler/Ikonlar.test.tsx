@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
-import { Banknote, ChartCandlestick, Coins, Globe, Hexagon, Landmark } from "lucide-react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+import { Banknote, ChartCandlestick, Coins, Cuboid, Globe, Hexagon, Landmark } from "lucide-react";
 import { describe, expect, it } from "vitest";
 
 import { aylikSeri } from "../test/veri";
@@ -48,5 +51,25 @@ describe("grafik noktaları", () => {
     expect(n.map((x) => x.deger)).toEqual([615187.98, 643262.6, null]);
     expect(n.map((x) => x.yatirilan)).toEqual([596749.18, 632249.18, null]);
     expect(n[2]?.ozel).toBe(true);
+  });
+});
+
+describe("gümüş (Parça 2b)", () => {
+  const css = readFileSync(resolve(import.meta.dirname, "../index.css"), "utf8");
+  const renk = (ad: string) => css.match(new RegExp(`--color-${ad}:\\s*(#[0-9a-f]{6})`))?.[1];
+
+  it("kendi sabit renk token'ı var; altın, plan dışı ve acil gri tonlarından ayrı", () => {
+    const gumus = renk("gumus");
+    expect(gumus).toMatch(/^#[0-9a-f]{6}$/);
+    for (const diger of ["altin", "plan-disi", "kova-acil", "kova-nakit", "metin"]) {
+      expect(renk(diger)).toBeDefined();
+      expect(gumus).not.toBe(renk(diger));
+    }
+  });
+
+  it("gümüş ikonu külçe (altının sikkesinden ayrı biçim) ve gümüş renginde; plan dışı gri değil", () => {
+    const gumus = turGorunumu({ varlik: "gram_gumus", tur: "metal" }, null);
+    expect(gumus).toMatchObject({ Ikon: Cuboid, renk: "text-gumus", ad: "gümüş" });
+    expect(gumus.Ikon).not.toBe(turGorunumu({ varlik: "gram_altin", tur: "metal" }, null).Ikon);
   });
 });

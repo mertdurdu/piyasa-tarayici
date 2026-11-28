@@ -275,3 +275,98 @@ describe("Genel Bakış", () => {
     expect((await screen.findByTestId("degisim-yontemi")).textContent).toBe(kurallar.degisim_yontemi);
   });
 });
+
+describe("Genel Bakış: kısa geçmiş (Parça 2b)", () => {
+  const bugunNoktasi = aylikSeri.noktalar[2]!;
+
+  it("ay sonu noktası yokken grafik çizilmez; API'nin cümlesi ve bugünkü değer", async () => {
+    const notu = "Aylık grafik ilk ay sonundan sonra oluşur (30.11).";
+    api({ "/api/aylik-seri": { govde: { ...aylikSeri, ay_sonu_sayisi: 0, grafik_notu: notu, reel_grafik_notu: notu,
+      noktalar: [bugunNoktasi] } } });
+    cizim(<GenelBakis />);
+    const yerine = await screen.findByTestId("grafik-yerine");
+    expect(yerine.textContent).toContain(notu);
+    expect(screen.getByTestId("grafik-yerine-bugun").textContent).toBe("Bugünkü değer · 27.11.2026 ₺716.816,27");
+    expect(screen.queryByTestId("aylik-grafik")).toBeNull();
+    expect(screen.queryByTestId("grafik-aciklamasi")).toBeNull();
+  });
+
+  it("hiç nokta yoksa da boş eksen çizilmez", async () => {
+    api({ "/api/aylik-seri": { govde: { ...aylikSeri, ay_sonu_sayisi: 0, grafik_notu: "Henüz işlem yok.",
+      reel_grafik_notu: "Henüz işlem yok.", noktalar: [] } } });
+    cizim(<GenelBakis />);
+    expect((await screen.findByTestId("grafik-yerine")).textContent).toContain("Henüz işlem yok.");
+    expect(screen.queryByTestId("grafik-yerine-bugun")).toBeNull();
+    expect(screen.queryByTestId("aylik-grafik")).toBeNull();
+  });
+
+  it("nominal çizilir, reelde tek nokta kalırsa reel grafik yerine cümle (bugünkü değer nominal diye etiketli)", async () => {
+    const reelNotu = "Reel grafik, TÜFE'si yayımlanmış en az iki nokta olunca çizilir. Aralık TÜFE'si 05.01'de.";
+    api({ "/api/aylik-seri": { govde: { ...aylikSeri, ay_sonu_sayisi: 1, reel_grafik_notu: reelNotu,
+      noktalar: aylikSeri.noktalar.slice(1) } } });
+    const kullanici = userEvent.setup();
+    cizim(<GenelBakis />);
+    expect(await screen.findByTestId("aylik-grafik")).toBeTruthy();
+    await kullanici.click(screen.getByRole("button", { name: "Reel" }));
+    expect((await screen.findByTestId("grafik-yerine")).textContent).toContain(reelNotu);
+    expect(screen.getByTestId("grafik-yerine-bugun").textContent).toContain("Bugünkü değer (nominal)");
+    expect(screen.queryByTestId("aylik-grafik")).toBeNull();
+  });
+
+  it("yatırılan para çizgisi yoksa açıklamada yer almaz, nedeni API notuyla yazılır", async () => {
+    const notu = "Yatırılan para hesaplanamadı: açılış kaydının o gün ya da öncesine ait fiyatı yok (UYD (14.11.2026)).";
+    api({ "/api/aylik-seri": { govde: { ...aylikSeri, yatirilan_notu: notu,
+      noktalar: aylikSeri.noktalar.map((n) => ({ ...n, yatirilan_tl: null, yatirilan_reel_tl: null })) } } });
+    cizim(<GenelBakis />);
+    expect((await screen.findByTestId("yatirilan-notu")).textContent).toBe(notu);
+    expect(screen.getByTestId("grafik-aciklamasi").textContent).not.toContain("Yatırılan para");
+  });
+
+  it("açılıştan bu yana: kapsam notu görünür; açılış bakiyesi yeni para satırına girmez, ayrı satırda", async () => {
+    const veri = genelBakis("ay");
+    veri.toplam.donem = { ...veri.toplam.donem, baslik: "Açılıştan bu yana (14.11.2026 sonrası)", acilistan: true,
+      kapsam_notu: "Dönem başında (31.10.2026) değer yoktu.", yeni_para_tl: "38500.00", acilis_tl: "0.00",
+      net_dis_akis_tl: "38500.00" };
+    api({ "/api/genel-bakis?donem=ay": { govde: veri } });
+    cizim(<GenelBakis />);
+    expect((await screen.findByTestId("kapsam-notu")).textContent).toBe("Dönem başında (31.10.2026) değer yoktu.");
+    expect(screen.getByTestId("degisim-basligi").textContent).toContain("Açılıştan bu yana");
+    expect(screen.getByTestId("degisim").textContent).toContain("Yeni eklenen para₺38.500,00");
+    expect(screen.queryByTestId("acilis-satiri")).toBeNull();
+  });
+
+  it("dönem içinde açılış varsa 'Açılış bakiyesi (yeni para değil)' ayrı satır", async () => {
+    const veri = genelBakis("ay");
+    veri.toplam.donem = { ...veri.toplam.donem, yeni_para_tl: "2500.00", acilis_tl: "40000.00",
+      net_dis_akis_tl: "42500.00" };
+    api({ "/api/genel-bakis?donem=ay": { govde: veri } });
+    cizim(<GenelBakis />);
+    expect((await screen.findByTestId("acilis-satiri")).textContent).toBe("Açılış bakiyesi (yeni para değil)");
+    const metin = screen.getByTestId("degisim").textContent ?? "";
+    expect(metin).toContain("Yeni eklenen para₺2.500,00");
+    expect(metin).toContain("Açılış bakiyesi (yeni para değil)₺40.000,00");
+  });
+
+  it("iki ölçünün rakamı aynı nedenle yoksa neden bir kez yazılır", async () => {
+    const neden = "Değeri bilinmeyen hesap var; değişim hesaplanamadı.";
+    const veri = genelBakis("ay");
+    veri.toplam.donem = { ...veri.toplam.donem, nominal_yuzde: null, nominal_notu: neden,
+      reel: { yuzde: null, gecici: false, notu: neden } };
+    api({ "/api/genel-bakis?donem=ay": { govde: veri } });
+    cizim(<GenelBakis />);
+    expect((await screen.findByTestId("birincil-notu")).textContent).toBe(neden);
+    expect(screen.getByTestId("degisim-ikincil").textContent).toBe("reel —");
+    expect(screen.getByTestId("degisim").textContent?.split(neden).length).toBe(2);
+  });
+
+  it("TÜFE dosyası güncel değilse Veri durumu'nda sakin not (uyarı ikonu yok)", async () => {
+    const veri = genelBakis("ay");
+    veri.tufe = { ...veri.tufe, guncel_degil_notu: "TÜFE dosyası güncel değil (son ay Ekim 2026): python evds_cek.py tufe" };
+    api({ "/api/genel-bakis?donem=ay": { govde: veri } });
+    cizim(<GenelBakis />);
+    const not = await screen.findByTestId("tufe-guncel-degil");
+    expect(not.textContent).toBe("TÜFE dosyası güncel değil (son ay Ekim 2026): python evds_cek.py tufe");
+    expect(not.className).toContain("text-ikincil");
+    expect(not.querySelector("svg")).toBeNull();
+  });
+});

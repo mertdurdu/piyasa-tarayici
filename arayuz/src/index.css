@@ -25,6 +25,9 @@
   --color-bist100: #e06a4e;
   --color-tl: #21a090;
   --color-plan-disi: #8a939c;
+  /* Gümüş (Parça 2b): soğuk, nötr gümüş; altının sıcak tonundan (41°) ayrı (210°), plan dışı griden açık.
+     Kontrast: zemin 10,83, kart 10,07, yüzey 9,56. Strateji ayağı değil; yalnızca varlık ikonu. */
+  --color-gumus: #b7c4d1;
   /* Dağılım çubuğunda strateji dışı kovalar: nötr gri tonları (strateji kendi ayak renkleriyle çizilir) */
   --color-kova-acil: #a3acb5;
   --color-kova-nakit: #5a6470;

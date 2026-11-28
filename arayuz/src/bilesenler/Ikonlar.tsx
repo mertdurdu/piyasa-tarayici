@@ -60,7 +60,7 @@ export function turGorunumu(varlik: { varlik: string; tur: string }, ayak: strin
     case "metal": {
       const gumus = varlik.varlik.toLowerCase().includes("gumus");
       return gumus
-        ? { Ikon: Cuboid, renk: ayakRengi ?? "text-plan-disi", ad: "gümüş" }
+        ? { Ikon: Cuboid, renk: ayakRengi ?? "text-gumus", ad: "gümüş" }
         : { Ikon: Coins, renk: ayakRengi ?? "text-altin", ad: "altın" };
     }
     case "fon":

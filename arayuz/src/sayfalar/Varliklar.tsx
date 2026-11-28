@@ -20,6 +20,7 @@ import {
   hataMetni,
   type KovaGrubu,
   type Maliyet,
+  type VadeBilgisi,
   type VarlikSatiri,
   varliklarGetir,
 } from "../api/istemci";
@@ -127,18 +128,51 @@ function FiyatHucresi({ varlik }: { varlik: VarlikSatiri }) {
   );
 }
 
-/** Hesap bilgisi alt satırı: kurum simgesi, hesap kodu ve kurum adı. */
+/** Vade tarihi kısa: bir yıl içindeyse gün.ay ("21.12"), değilse tam tarih. */
+export function vadeTarihi(vade: VadeBilgisi): string {
+  const tam = tarih(vade.bitis);
+  return vade.kalan_gun >= -31 && vade.kalan_gun < 365 ? tam.slice(0, 5) : tam;
+}
+
+/**
+ * Açık vadeler (katılma hesabı): "vade 21.12" ve varsa beklenen kâr payı "bilgi" olarak. Beklenen kâr payı değere
+ * ve toplamlara katılmaz (API değeri yalnızca bakiyedir); açıklaması tablonun altında.
+ */
+export function VadeNotu({ vadeler }: { vadeler: readonly VadeBilgisi[] }) {
+  if (vadeler.length === 0) return null;
+  return (
+    <>
+      {vadeler.map((v) => (
+        <span key={`${v.baslangic}-${v.bitis}`} className="block text-xs text-ikincil" data-testid="vade-notu">
+          vade {vadeTarihi(v)}{v.kalan_gun < 0 ? " (doldu)" : ""}
+          {v.beklenen_kar_payi_tl != null ? <> · beklenen kâr payı {tl(v.beklenen_kar_payi_tl)} (bilgi)</> : null}
+        </span>
+      ))}
+    </>
+  );
+}
+
+/** Hesap bilgisi alt satırı: kurum simgesi, hesap kodu ve kurum adı; vadeli hesapta vade alt satırı. */
 function HesapBilgisi({ hesap, logolar }: { hesap: HesapSatiri; logolar: Record<string, string> }) {
   return (
-    <span className="mt-1 flex items-center gap-1.5" data-testid={`hesap-${hesap.kod}`}
-          title={`${hesap.kod} · ${hesap.kurum_ad}`}>
-      <KurumSimgesi kod={hesap.kurum} ad={hesap.kurum_ad} logolar={logolar} />
-      {/* Dar ekranda kurum adı yerine yalnızca simge (tam ad title'da) */}
-      <span className="min-w-0 truncate md:whitespace-normal">
-        {hesap.kod}<span className="sr-only md:not-sr-only"> · {hesap.kurum_ad}</span>
+    <>
+      <span className="mt-1 flex items-center gap-1.5" data-testid={`hesap-${hesap.kod}`}
+            title={`${hesap.kod} · ${hesap.kurum_ad}`}>
+        <KurumSimgesi kod={hesap.kurum} ad={hesap.kurum_ad} logolar={logolar} />
+        {/* Dar ekranda kurum adı yerine yalnızca simge (tam ad title'da) */}
+        <span className="min-w-0 truncate md:whitespace-normal">
+          {hesap.kod}<span className="sr-only md:not-sr-only"> · {hesap.kurum_ad}</span>
+        </span>
       </span>
-    </span>
+      <VadeNotu vadeler={hesap.vadeler} />
+    </>
   );
+}
+
+/** Ekranda görünen (sıfır bakiyeli olmayan) hesaplardan birinde açık vade var mı? */
+function vadeliHesapVar(kovalar: readonly KovaGrubu[]): boolean {
+  return gorunurler(kovalar).some((k) => gorunurler(k.ayaklar).some((a) => gorunurler(a.varliklar).some(
+    (v) => gorunurler(v.hesaplar).some((h) => h.vadeler.length > 0))));
 }
 
 interface VarlikDugumuOzellikleri {
@@ -187,7 +221,8 @@ function VarlikDugumu({ varlik, seviye, ayak, ayakKodu, logolar }: VarlikDugumuO
         {hesaplar.map((h) => (
           <Satir key={h.kod} seviye={(seviye + 1) as Seviye} acilir={false} grup={false} testId={`satir-${h.kod}`}
                  simge={<KurumSimgesi kod={h.kurum} ad={h.kurum_ad} logolar={logolar} />}
-                 ad={<span className="text-ikincil">{h.kod}</span>} alt={h.kurum_ad}
+                 ad={<span className="text-ikincil">{h.kod}</span>}
+                 alt={<>{h.kurum_ad}<VadeNotu vadeler={h.vadeler} /></>}
                  miktarHucresi={<MiktarHucresi metin={h.miktar} varlik={varlik} />}
                  deger={h.deger_tl} maliyetHucresi={<MaliyetHucresi maliyet={h.maliyet} varlik={varlik} />}
                  agirlik={h.agirlik_yuzde} />
@@ -281,6 +316,7 @@ export function Varliklar() {
       </section>
       <p className="text-xs text-ikincil" data-testid="tablo-notu">
         {veri.agirlik_aciklama} Bakiyesi sıfır hesaplar gösterilmez.
+        {vadeliHesapVar(veri.kovalar) ? ` ${veri.vade_aciklama}` : ""}
       </p>
     </div>
   );
