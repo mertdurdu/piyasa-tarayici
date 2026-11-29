@@ -13,6 +13,7 @@ Kurallar (raporlar/dashboard_plan.md §2):
 """
 
 import json
+import os
 import re
 import sqlite3
 from contextlib import contextmanager
@@ -20,7 +21,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
-from typing import Callable, Literal
+from typing import Callable, Literal, NamedTuple
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -91,8 +92,16 @@ YONTEM_KISA = "Yeni para hariç, yaklaşık."
 # Kişisel kurum/varlık simgeleri (git dışı). Dosya adı kod + .svg/.png; başka ad yok sayılır.
 LOGO_KLASORU = KOK / "arayuz" / "public" / "yerel-logolar"
 LOGO_ADI = re.compile(r"^([A-Za-z0-9_-]{1,64})\.(svg|png)$")
-YONTEM_NOTU = ("Yeni para hariç, yaklaşık: dönemdeki dış nakit akışları (yatırma, çekme, açılış) dönem sonunda "
-               "sayılır. Kesin getiri (XIRR) Performans bölümünde olacak.")
+YONTEM_NOTU = ("Yeni para hariç, yaklaşık: dönemdeki dış nakit akışları dönem sonunda sayılır. Dış akış: yeni para "
+               "(yatırma − çekme) ve açılış bakiyesi (açılış günündeki fiyatla değeri; o gün ya da öncesinde fiyat "
+               f"yoksa sonraki {config.ACILIS_YAKLASIK_FIYAT_GUN} gün içindeki ilk fiyatla, \"yaklaşık\" etiketiyle). "
+               "Açılış bakiyesi yeni para değildir, getiri de sayılmaz. Dönem başında değer yoksa değişim açılıştan "
+               "bu yana hesaplanır. Kesin getiri (XIRR) Performans bölümünde olacak.")
+# TÜFE dosyasının son ayı bugünün ayından bu kadar aydan fazla gerideyse Veri durumu'nda not çıkar. Yayın gecikmesi
+# yüzünden son ay normalde 1 (ayın 5'inden önce 2) ay geridedir; 3 ay geride olmak her zaman güncellenmemek demektir.
+TUFE_ESKI_AY = 2
+TUFE_GUNCELLE_KOMUTU = "python evds_cek.py tufe"
+VADE_ACIKLAMASI = "Beklenen kâr payı yalnızca bilgidir; değere ve toplamlara katılmaz."
 DENGELEME_GUNU_METNI = f"{config.DENGELEME_AY_GUN[1]:02d}.{config.DENGELEME_AY_GUN[0]:02d}"
 KURAL_METINLERI = [
     f"Sapma bandı yok; dengeleme yılda bir, {DENGELEME_GUNU_METNI}'de yapılır.",
@@ -148,7 +157,6 @@ class Ayar:
     # None: logo yok, her zaman rozet ve tür ikonu (demo ve testler)
     logo_klasoru: str | None = None
     bugun: Callable[[], date] = field(default=date.today)
-    simdi: Callable[[], datetime] = field(default=datetime.now)
 
 
 def tampon_kurus_coz(deger):
@@ -292,11 +300,20 @@ class DonemDegisimi(BaseModel):
     onceki_deger_tl: str | None
     son_deger_tl: str | None
     degisim_tl: str | None
+    # Dış akış = yeni para + açılış bakiyesi. Açılış bakiyesi yeni para sayılmaz; değeri bilinmiyorsa None.
     net_dis_akis_tl: str | None
+    yeni_para_tl: str | None
+    acilis_tl: str | None
     piyasa_etkisi_tl: str | None
     nominal_yuzde: str | None
     # nominal_yuzde yoksa nedeni (ör. dönem başında değer yok); reel notundan ayrı
     nominal_notu: str | None
+    # True: dönem başında değer yoktu; değişim açılış gününden (ilk kayıt) bu yana. Nedeni kapsam_notu'nda.
+    acilistan: bool
+    kapsam_notu: str | None
+    # Açılış değeri açılıştan sonraki bir günün fiyatıyla bulunduysa etiket (config.ACILIS_YAKLASIK_FIYAT_GUN),
+    # ör. "yaklaşık: Gram altın açılış değeri 21.11 fiyatıyla"; yoksa None
+    yaklasik_notu: str | None
     reel: ReelDegisim
     yontem: str
     yontem_kisa: str
@@ -376,14 +393,22 @@ class Tampon(BaseModel):
 
 
 class SonYedek(BaseModel):
+    # Veri durumu satırı: "Son yedek 29.11.2026 14:05, sonrasında değişiklik yok." Dosya adı ve yol yazılmaz.
     metin: str
+    # True: hiç yedek yok ya da son yedekten sonra veritabanı değişti
     uyari: bool
+    # Son yedeğin zamanı (yerel, "2026-11-29T14:05:00"); yedek yoksa ya da demoda None
+    zaman: str | None
+    # Son yedekten sonra veritabanı dosyası değişti mi; bilinmiyorsa (yedek yok, demo) None
+    degisiklik_var: bool | None
 
 
 class TufeDurumu(BaseModel):
     son_ay: str | None
     kural: str
     bilgi: str | None
+    # TÜFE dosyası güncel değilse sakin not ve güncelleme komutu; güncelse None
+    guncel_degil_notu: str | None
 
 
 class GenelBakis(BaseModel):
@@ -420,12 +445,32 @@ class AylikSeri(BaseModel):
     reel_aciklama: str
     # Reel değeri olmayan (TÜFE'si beklenen) noktaların notu, ör. "Ekim TÜFE'si 05.11'de; Kasım TÜFE'si 05.12'de"
     reel_bekleyen_notu: str | None
+    ay_sonu_sayisi: int
+    # Yatırılan para çizgisinde değeri olmayan nokta varsa nedeni (açılış kaydının o güne ait fiyatı yok)
+    yatirilan_notu: str | None
+    # Yatırılan para çizgisindeki açılış değeri yaklaşıksa etiket (DonemDegisimi.yaklasik_notu ile aynı biçim)
+    yaklasik_notu: str | None
+    # Grafik çizilemiyorsa (değeri olan iki nokta yok) yerine gösterilecek tek cümle; çizilebiliyorsa None
+    grafik_notu: str | None
+    reel_grafik_notu: str | None
     noktalar: list[AylikNokta]
 
 
 class Maliyet(BaseModel):
-    bilinen_tl: str
+    # "bilinen": bütün miktarın maliyeti biliniyor; "kismen": bir kısmı bilinmiyor (bilinmeyen_miktar dolu);
+    # "bilinmiyor": hiçbir kısmının maliyeti bilinmiyor (bilinen_tl None; ekranda "₺0,00" yazılmaz)
+    durum: Literal["bilinen", "kismen", "bilinmiyor"]
+    bilinen_tl: str | None
     bilinmeyen_miktar: str | None
+
+
+class VadeBilgisi(BaseModel):
+    baslangic: str
+    bitis: str
+    kalan_gun: int
+    anapara_tl: str
+    # Yalnızca bilgi (oran girildiyse anapara × oran × gün / 365); değere ve toplamlara katılmaz
+    beklenen_kar_payi_tl: str | None
 
 
 class HesapSatiri(BaseModel):
@@ -439,6 +484,8 @@ class HesapSatiri(BaseModel):
     agirlik_yuzde: str | None
     # Bakiye (miktar) sıfır: Varlıklar ekranında satır gösterilmez; değer ve toplamlar değişmez (sıfır)
     sifir_bakiye: bool
+    # Bu hesapta değerleme gününde açık vadeler (katılma hesabı); yoksa boş
+    vadeler: list[VadeBilgisi]
 
 
 class VarlikSatiri(BaseModel):
@@ -484,6 +531,7 @@ class Varliklar(BaseModel):
     bos: bool
     etiket: str
     agirlik_aciklama: str
+    vade_aciklama: str
     toplam_tl: str | None
     kovalar: list[KovaGrubu]
 
@@ -543,25 +591,137 @@ def fiyat_bilgisi(fiyat, varlik_tur, bugun):
     )
 
 
+@dataclass(frozen=True)
+class DisAkis:
+    """(baslangic, bitis] aralığındaki dış akış, kuruş. Bilinmeyen kısım varsa ilgili alan None.
+
+    yeni_para: YATIRMA (+) ve CEKME (−). acilis: ACILIS bacaklarının açılış değeri (+; açılış_fiyati kuralı).
+    Açılış bakiyesi yeni para değildir ama getiri de değildir; değişimden ikisi birlikte düşülür (plan §4b'deki
+    XIRR tanımıyla aynı: ACILIS açılış tarihindeki piyasa değeriyle katkı).
+    """
+
+    yeni_para: int
+    acilis: int | None
+    # Değeri bilinmeyen açılış bacakları: [(varlık kodu, açılış tarihi)]
+    fiyatsiz: tuple = ()
+    # Açılış değeri sonraki günün fiyatıyla (yaklaşık) bulunan bacaklar: [(varlık adı, fiyat tarihi)]
+    yaklasik: tuple = ()
+
+    @property
+    def toplam(self):
+        return None if self.acilis is None else self.yeni_para + self.acilis
+
+
+class Akis(NamedTuple):
+    """Bir dış akış bacağı. kurus None: açılış değeri bilinmiyor. yaklasik_tarih: açılış değeri bu tarihli
+    (açılıştan sonraki) fiyatla bulundu; yoksa None."""
+
+    tarih: str
+    kurus: int | None
+    tur: str
+    varlik: str
+    varlik_ad: str
+    yaklasik_tarih: str | None
+
+
+def dis_akis_ayrintisi(baglanti, baslangic, bitis):
+    """(baslangic, bitis] aralığındaki dış akış, yeni para ve açılış bakiyesi ayrı (DisAkis).
+
+    Hesaplar arası AKTARIM, ALIS, SATIS, KAR_PAYI ve MASRAF dış akış değildir. İptal edilen işlemler dışarıda kalır.
+    """
+    akislar = dis_akislar(baglanti, baslangic, bitis)
+    acilis = [a.kurus for a in akislar if a.tur == "ACILIS"]
+    return DisAkis(yeni_para=sum(a.kurus for a in akislar if a.tur != "ACILIS"),
+                   acilis=None if any(k is None for k in acilis) else sum(acilis),
+                   fiyatsiz=fiyatsiz_acilislar(akislar), yaklasik=yaklasik_acilislar(akislar))
+
+
+def fiyatsiz_acilislar(akislar):
+    """Açılış değeri bilinmeyen açılış bacakları: ((varlık, tarih), ...), tekrarsız."""
+    return tuple(dict.fromkeys((a.varlik, a.tarih) for a in akislar if a.kurus is None))
+
+
+def yaklasik_acilislar(akislar):
+    """Açılış değeri sonraki günün fiyatıyla bulunan bacaklar: ((varlık adı, fiyat tarihi), ...), tekrarsız."""
+    return tuple(dict.fromkeys((a.varlik_ad, a.yaklasik_tarih) for a in akislar if a.yaklasik_tarih is not None))
+
+
+def fiyatsiz_metni(fiyatsiz):
+    """"COINC (14.11.2026), gram_gumus (14.11.2026)" biçiminde kısa liste."""
+    return ", ".join(f"{v} ({date.fromisoformat(t):%d.%m.%Y})" for v, t in fiyatsiz)
+
+
+def yaklasik_notu(yaklasik):
+    """"yaklaşık: Gram altın açılış değeri 21.11 fiyatıyla" (birden çoksa "; " ile); yoksa None."""
+    if not yaklasik:
+        return None
+    parcalar = [f"{ad} açılış değeri {date.fromisoformat(t):%d.%m} fiyatıyla" for ad, t in dict.fromkeys(yaklasik)]
+    return "yaklaşık: " + "; ".join(parcalar)
+
+
+def acilis_fiyatsiz_nedeni(tarihler, sinir, hesap_tarihi):
+    """Açılış değeri bulunamayan açılış günleri (ISO metin ya da date) için kısa neden metni.
+
+    Yaklaşık pencere (açılış + config.ACILIS_YAKLASIK_FIYAT_GUN) hâlâ açıksa fiyat girilince hesaplanacağını
+    söyler; dönem sonu (sinir) pencereden önceyse dönem sonuna kadar fiyat olmadığını; değilse pencerede de fiyat
+    olmadığını. Birden çok gün için metinler tekrarsız birleşir.
+    """
+    gun_sayisi = config.ACILIS_YAKLASIK_FIYAT_GUN
+    metinler = []
+    for t in tarihler:
+        tarih = date.fromisoformat(t) if isinstance(t, str) else t
+        son = tarih + timedelta(days=gun_sayisi)
+        if son > hesap_tarihi and sinir >= hesap_tarihi:
+            metin = (f"açılış günü ya da öncesinde fiyat yok; açılıştan sonraki {gun_sayisi} gün içinde (en geç "
+                     f"{son:%d.%m.%Y}) fiyat girilirse yaklaşık hesaplanır")
+        elif sinir < son:
+            metin = f"açılış günü ya da öncesinde fiyat yok, dönem sonuna ({sinir:%d.%m.%Y}) kadar da yok"
+        else:
+            metin = f"açılış günü ya da öncesinde fiyat yok, sonraki {gun_sayisi} gün içinde de yok"
+        metinler.append(metin)
+    return "; ".join(dict.fromkeys(metinler))
+
+
+def acilis_fiyati(baglanti, varlik_id, tarih, sinir=None):
+    """Açılış değeri için fiyat: (fiyat satırı, yaklaşık mı) ya da None.
+
+    Açılış günü ya da öncesindeki en yeni fiyat (günlük değerlemeyle aynı). O yoksa açılıştan sonraki en fazla
+    config.ACILIS_YAKLASIK_FIYAT_GUN takvim günü içindeki ilk fiyat (yaklaşık; ekranda etiketlenir). sinir (ISO
+    metin) verilirse yaklaşık fiyat o günden sonra aranmaz: bir dönemin hesabı dönem sonundan sonraki fiyatı
+    kullanmaz. Aynı günde kaynak önceliği fiyat_sec'teki gibi. Bu kural yalnızca açılış değeri içindir; günlük
+    değerleme geleceğe bakmaz.
+    """
+    fiyat = durum.fiyat_sec(baglanti, varlik_id, tarih)
+    if fiyat is not None:
+        return fiyat, False
+    son = (date.fromisoformat(tarih) + timedelta(days=config.ACILIS_YAKLASIK_FIYAT_GUN)).isoformat()
+    if sinir is not None:
+        son = min(son, sinir)
+    fiyat = baglanti.execute(
+        "SELECT fiyat_e8, tarih, kaynak FROM fiyatlar WHERE varlik_id = ? AND tarih > ? AND tarih <= ? "
+        "ORDER BY tarih, " + vt.FIYAT_ONCELIGI_SQL + " LIMIT 1",
+        (varlik_id, tarih, son),
+    ).fetchone()
+    return (fiyat, True) if fiyat is not None else None
+
+
 def dis_akis_kurus(baglanti, baslangic, bitis):
     """(baslangic, bitis] aralığındaki dış nakit akışlarının toplamı (kuruş); bilinmiyorsa None.
 
-    Dış akış: YATIRMA (+), CEKME (−), ACILIS (açılış günündeki piyasa değeriyle +). Hesaplar arası AKTARIM,
-    ALIS, SATIS, KAR_PAYI ve MASRAF dış akış değildir. İptal edilen işlemler dışarıda kalır.
+    Dış akış: YATIRMA (+), CEKME (−), ACILIS (açılış değeriyle +; acilis_fiyati).
     """
-    akislar = dis_akislar(baglanti, baslangic, bitis)
-    if any(k is None for _, k in akislar):
-        return None
-    return sum(k for _, k in akislar)
+    return dis_akis_ayrintisi(baglanti, baslangic, bitis).toplam
 
 
 def dis_akislar(baglanti, baslangic, bitis):
-    """(baslangic, bitis] aralığındaki dış akış bacakları: [(tarih, kuruş ya da None)], tarih sırasıyla.
+    """(baslangic, bitis] aralığındaki dış akış bacakları (Akis), tarih sırasıyla. Türler DIS_AKIS_TURLERI.
 
-    None: açılış kaydının o güne ait fiyatı yok (değer bilinmiyor). Türler DIS_AKIS_TURLERI.
+    ACILIS bacağının değeri acilis_fiyati kuralıyla (gerekirse yaklaşık, en geç bitis tarihli fiyatla); bulunamazsa
+    kurus None.
     """
     satirlar = baglanti.execute(
-        "SELECT i.tarih, b.miktar_e8, v.id AS varlik_id, v.tur AS varlik_tur "
+        "SELECT i.tarih, i.tur, b.miktar_e8, v.id AS varlik_id, v.kod AS varlik, v.ad AS varlik_ad, "
+        "v.tur AS varlik_tur "
         "FROM islem_bacaklari b JOIN islemler i ON i.id = b.islem_id JOIN hesaplar h ON h.id = b.hesap_id "
         "JOIN varliklar v ON v.id = h.varlik_id "
         "WHERE i.tur IN ('YATIRMA', 'CEKME', 'ACILIS') AND i.tarih > ? AND i.tarih <= ? AND " + ETKIN_ISLEM_KOSULU
@@ -570,27 +730,83 @@ def dis_akislar(baglanti, baslangic, bitis):
     ).fetchall()
     akislar = []
     for s in satirlar:
+        ortak = dict(tarih=s["tarih"], tur=s["tur"], varlik=s["varlik"], varlik_ad=s["varlik_ad"])
         if s["varlik_tur"] == "tl":
-            akislar.append((s["tarih"], vt.tl_miktar_kurus(s["miktar_e8"])))
+            akislar.append(Akis(kurus=vt.tl_miktar_kurus(s["miktar_e8"]), yaklasik_tarih=None, **ortak))
             continue
-        fiyat = durum.fiyat_sec(baglanti, s["varlik_id"], s["tarih"])
-        akislar.append((s["tarih"], None if fiyat is None else vt.deger_kurus(s["miktar_e8"], fiyat["fiyat_e8"])))
+        if s["tur"] == "ACILIS":
+            bulunan = acilis_fiyati(baglanti, s["varlik_id"], s["tarih"], sinir=bitis)
+            fiyat, yaklasik = bulunan if bulunan is not None else (None, False)
+        else:
+            fiyat, yaklasik = durum.fiyat_sec(baglanti, s["varlik_id"], s["tarih"]), False
+        deger = None if fiyat is None else vt.deger_kurus(s["miktar_e8"], fiyat["fiyat_e8"])
+        akislar.append(Akis(kurus=deger, yaklasik_tarih=fiyat["tarih"] if yaklasik else None, **ortak))
     return akislar
+
+
+@dataclass(frozen=True)
+class AcilisGunuDegeri:
+    """Açılış gününün sonundaki toplam değer ("Açılıştan bu yana"nın başlangıcı). deger None: bilinmiyor."""
+
+    deger: int | None
+    # Değeri bulunamayan hesap kodları
+    eksik: list
+    # [(varlık adı, fiyat tarihi)]: açılış değeri sonraki günün fiyatıyla
+    yaklasik: list
+
+
+def acilis_gunu_degeri(baglanti, gun, sinir):
+    """Açılış gününün (ilk kaydın) sonundaki toplam değer.
+
+    O günün fiyatıyla bilinmeyen hesap, o gün ACILIS bacağı varsa açılış değeri kuralıyla (acilis_fiyati,
+    gerekirse yaklaşık) değerlenir; böylece başlangıç değeri, dış akışta kullanılan açılış değeriyle aynıdır.
+    Açılış bacağı olmayan hesapta kural uygulanmaz (eksik kalır). sinir: dönem sonu (date); yaklaşık fiyat ondan
+    sonra aranmaz.
+    """
+    d = durum.durum_hesapla(baglanti, gun.isoformat())
+    if not d["genel_eksik"]:
+        return AcilisGunuDegeri(deger=d["genel_toplam_kurus"], eksik=[], yaklasik=[])
+    acilis_hesaplari = {
+        r["kod"]: r for r in baglanti.execute(
+            "SELECT DISTINCT h.kod, v.id AS varlik_id, v.ad AS varlik_ad FROM islem_bacaklari b "
+            "JOIN islemler i ON i.id = b.islem_id JOIN hesaplar h ON h.id = b.hesap_id "
+            "JOIN varliklar v ON v.id = h.varlik_id WHERE i.tur = 'ACILIS' AND i.tarih = ? AND " + ETKIN_ISLEM_KOSULU,
+            (gun.isoformat(),),
+        )
+    }
+    toplam, eksik, yaklasik = d["genel_toplam_kurus"], [], []
+    for h in d["hesaplar"]:
+        if h["deger_kurus"] is not None:
+            continue
+        hesap = acilis_hesaplari.get(h["kod"])
+        bulunan = None if hesap is None else acilis_fiyati(baglanti, hesap["varlik_id"], gun.isoformat(),
+                                                           sinir=sinir.isoformat())
+        if bulunan is None:
+            eksik.append(h["kod"])
+            continue
+        fiyat, _ = bulunan
+        toplam += vt.deger_kurus(h["miktar_e8"], fiyat["fiyat_e8"])
+        yaklasik.append((hesap["varlik_ad"], fiyat["tarih"]))
+    return AcilisGunuDegeri(deger=None if eksik else toplam, eksik=eksik, yaklasik=list(dict.fromkeys(yaklasik)))
 
 
 @dataclass
 class MesajGirdisi:
-    """Ana mesajın dayandığı durum. ana_mesaj_uret saf fonksiyondur; test edilir."""
+    """Ana mesajın dayandığı durum. ana_mesaj_uret saf fonksiyondur; test edilir.
+
+    Hesap ve varlık adları okunur addır (okunur_hesap_adlari, varlık adı); ham kod mesaja girmez.
+    """
 
     bugun: date
-    eksik_hesaplar: list
-    eski_fiyatlar: list  # [(varlık kodu, fiyat tarihi)]
-    vadeler: list  # [(hesap, bitiş, kalan gün)]
+    eksik_hesaplar: list  # okunur hesap adları
+    eski_fiyatlar: list  # [(varlık adı, fiyat tarihi)]
+    vadeler: list  # [(okunur hesap adı, bitiş, kalan gün)]
     dagitilmamis_kurus: int | None  # değeri bilinmiyorsa None: nakit kuralı çalışmaz
     tampon_kurus: int | None
     acil_deger_kurus: int | None  # değeri bilinmiyorsa None: acil adımı hesaplanmaz
     acil_hedef_kurus: int | None
     en_eksik_ayak: str | None
+    # Yalnızca hiç yedek yoksa ya da son yedekten sonra veritabanı değiştiyse dolu (yedek_bilgisi)
     yedek_uyarisi: str | None
 
 
@@ -598,24 +814,26 @@ def ana_mesaj_uret(g):
     """Öncelik sırasıyla ana mesajı ve diğer mesajları üretir.
 
     Sıra: (1) değeri bilinmeyen hesap, (2) eski fiyat, (3) dolmuş ya da yaklaşan vade, (4) tamponu aşan
-    dağıtılmamış nakit (para sırası: tampon → acil durum hedefi → strateji, en eksik ayak), (5) eski ya da
-    olmayan yedek, (6) Aralık ise dengeleme ayı. Hiçbiri yoksa "Bu ay yapacak bir şey yok".
+    dağıtılmamış nakit (para sırası: tampon → acil durum hedefi → strateji, en eksik ayak), (5) yedek: hiç yedek
+    yok ya da son yedekten sonra değişiklik var, (6) Aralık ise dengeleme ayı. Hiçbiri yoksa "Bu ay yapacak bir
+    şey yok". Yedek mesajı yalnızca ana mesaj olabilir (1–4 yoksa); diğer mesajlar listesine girmez, çünkü yedek
+    durumu Veri durumu'nda her zaman yazar (tekrar olmasın).
     """
     dengeleme = dengeleme_tarihi(g.bugun)
     kalan = (dengeleme - g.bugun).days
-    mesajlar = []  # (tür, metin, açıklama)
+    mesajlar = []  # (tür, metin, açıklama, yalnızca ana mesaj olabilir mi)
     if g.eksik_hesaplar:
         mesajlar.append(("hata", "Değeri bilinmeyen hesap var (fiyat yok): " + ", ".join(g.eksik_hesaplar) + ".",
-                         None))
+                         None, False))
     if g.eski_fiyatlar:
         ayrinti = ", ".join(f"{v} ({date.fromisoformat(t):%d.%m.%Y})" for v, t in g.eski_fiyatlar)
-        mesajlar.append(("uyari", f"{config.DASHBOARD_FIYAT_ESKI_GUN} günden eski fiyat: {ayrinti}.", None))
+        mesajlar.append(("uyari", f"{config.DASHBOARD_FIYAT_ESKI_GUN} günden eski fiyat: {ayrinti}.", None, False))
     for hesap, bitis, kalan_gun in g.vadeler:
         bitis_metni = f"{date.fromisoformat(bitis):%d.%m.%Y}"
         if kalan_gun < 0:
-            mesajlar.append(("uyari", f"{hesap}: vade {bitis_metni} tarihinde doldu ama kapatılmamış.", None))
+            mesajlar.append(("uyari", f"{hesap}: vade {bitis_metni} tarihinde doldu ama kapatılmamış.", None, False))
         elif kalan_gun <= durum.YAKLASAN_VADE_GUN:
-            mesajlar.append(("uyari", f"{hesap}: vade {kalan_gun} gün sonra ({bitis_metni}) doluyor.", None))
+            mesajlar.append(("uyari", f"{hesap}: vade {kalan_gun} gün sonra ({bitis_metni}) doluyor.", None, False))
     if g.tampon_kurus is not None and g.dagitilmamis_kurus is not None and g.dagitilmamis_kurus > g.tampon_kurus:
         fazla = g.dagitilmamis_kurus - g.tampon_kurus
         bas = f"Fazla nakit {tl_metin(fazla)} (tampon üstü)"
@@ -632,16 +850,107 @@ def ana_mesaj_uret(g):
                          f"{tl_metin(fazla - acil_kalan)} için strateji portföyünde en eksik ayak: {ayak}.")
         else:
             metin = f"{bas}: acil durum hedefi dolu; strateji portföyünde en eksik ayak: {ayak}."
-        mesajlar.append(("uyari", metin, durum.TAVSIYE_DEGIL))
+        mesajlar.append(("uyari", metin, durum.TAVSIYE_DEGIL, False))
     if g.yedek_uyarisi:
-        mesajlar.append(("uyari", g.yedek_uyarisi, None))
+        mesajlar.append(("uyari", g.yedek_uyarisi, None, True))
     if g.bugun.month == config.DENGELEME_AY_GUN[0]:
         mesajlar.append(("bilgi", f"Dengeleme ayı: yıllık dengeleme {dengeleme:%d.%m.%Y}'de, {kalan} gün kaldı.",
-                         None))
+                         None, False))
     if not mesajlar:
-        mesajlar.append(("bilgi", f"Bu ay yapacak bir şey yok, dengelemeye {kalan} gün kaldı.", None))
-    tur, metin, aciklama = mesajlar[0]
-    return AnaMesaj(tur=tur, metin=metin, aciklama=aciklama, digerleri=[m[1] for m in mesajlar[1:]])
+        mesajlar.append(("bilgi", f"Bu ay yapacak bir şey yok, dengelemeye {kalan} gün kaldı.", None, False))
+    tur, metin, aciklama, _ = mesajlar[0]
+    return AnaMesaj(tur=tur, metin=metin, aciklama=aciklama,
+                    digerleri=[m[1] for m in mesajlar[1:] if not m[3]])
+
+
+# Hesap türlerinin ana mesajdaki adı (kurum adından sonra): "Örnek Banka katılma hesabı"
+HESAP_TURU_ADLARI = {"vadesiz": "vadesiz hesap", "katilma": "katılma hesabı", "altin_hesabi": "altın hesabı",
+                     "fon": "fon hesabı", "kripto": "kripto hesabı", "diger": "hesap"}
+
+
+def hesap_turu_adi(tur, varlik_ad):
+    """Hesap türünün Türkçe adı. Metal hesabında varlığa göre: "Gram gümüş" -> "gümüş hesabı"."""
+    if tur == "altin_hesabi" and varlik_ad.startswith("Gram "):
+        return f"{varlik_ad.removeprefix('Gram ')} hesabı"
+    return HESAP_TURU_ADLARI.get(tur, "hesap")
+
+
+def okunur_hesap_adlari(hesaplar, kurum_adlari, varlik_adlari, hesap_turleri):
+    """Hesap kodu -> okunur ad: kurum adı + hesap türünün Türkçe adı ("Örnek Banka katılma hesabı").
+
+    Aynı adı taşıyan başka bir bakiyeli hesap varsa ayraç eklenir: TL dışı varlıkta varlık adı, TL hesabında kova
+    adı ("... katılma hesabı (Acil durum)"); yine ayırt edilemiyorsa son çare hesap kodu. Bakiyesi sıfır hesaplar
+    başka adı uzatmaz. hesaplar: durum_hesapla'nın hesap satırları.
+    """
+    def taban(h):
+        varlik_ad = varlik_adlari[h["varlik"]]["ad"]
+        return f"{kurum_adlari[h['kurum']]['ad']} {hesap_turu_adi(hesap_turleri[h['kod']], varlik_ad)}"
+
+    def ek(h):
+        return varlik_adlari[h["varlik"]]["ad"] if h["varlik_tur"] != "tl" else durum.KOVA_ADLARI[h["kova"]]
+
+    dolu = [h for h in hesaplar if h["miktar_e8"] != 0]
+    adlar = {}
+    for h in hesaplar:
+        rakipler = [r for r in dolu if r["kod"] != h["kod"] and taban(r) == taban(h)]
+        if not rakipler:
+            adlar[h["kod"]] = taban(h)
+        elif all(ek(r) != ek(h) for r in rakipler):
+            adlar[h["kod"]] = f"{taban(h)} ({ek(h)})"
+        else:
+            adlar[h["kod"]] = f"{taban(h)} ({ek(h)}, {h['kod']})"
+    return adlar
+
+
+# Son yedeğin dosya adındaki zaman saniyeye kesilir ve yedek alınırken okuma bağlantısı kapanınca SQLite WAL'daki
+# sayfaları ana dosyaya aktarabilir (değişme zamanı birkaç milisaniye ilerler). Bu pay kadar sonraki değişme
+# yedeğin kendisine sayılır; yedekten sonra bu kadar kısa sürede kayıt yapılması pratikte olmaz.
+YEDEK_SONRASI_PAY_SN = 2
+YEDEK_AL_KOMUTU = "python yedek_al.py"
+
+
+def veritabani_degisme_zamani(vt_yolu):
+    """Veritabanının son değişme zamanı (yerel datetime): ana dosya ve boş olmayan -wal yan dosyasının en yenisi.
+
+    Yalnızca os.stat; içerik okunmaz. Boş -wal (0 bayt) sayılmaz: okuma bağlantısı açıkken SQLite onu boş olarak
+    oluşturur, bu bir değişiklik değildir. -shm okumada da değiştiği için sayılmaz. Dosya okunamazsa None.
+    """
+    try:
+        zamanlar = [os.stat(vt_yolu).st_mtime]
+    except OSError:
+        return None
+    try:
+        wal = os.stat(f"{vt_yolu}-wal")
+        if wal.st_size > 0:
+            zamanlar.append(wal.st_mtime)
+    except OSError:
+        pass
+    return datetime.fromtimestamp(max(zamanlar))
+
+
+def yedek_bilgisi(vt_yolu, klasorler):
+    """Veri durumu'ndaki yedek satırı (SonYedek) ve ana mesaja girebilecek kısa uyarı (ya da None).
+
+    Uyarı yalnızca hiç yedek yoksa ya da son yedekten sonra veritabanı değiştiyse. Gün eşiği yoktur: ayda bir
+    yedek alan aylık rutinde 7 günlük eşik her zaman uyarı üretirdi. portfoy_durum.py'nin 7 gün uyarısı
+    (komut satırı) değişmez.
+    """
+    son = yo.son_yedek(list(klasorler))
+    if son is None:
+        return (SonYedek(metin=f"Hiç şifreli yedek bulunamadı; '{YEDEK_AL_KOMUTU}' ile yedek alın.", uyari=True,
+                         zaman=None, degisiklik_var=None),
+                f"Hiç şifreli yedek yok; '{YEDEK_AL_KOMUTU}' ile yedek alın.")
+    _, zaman = son
+    bas = f"Son yedek {zaman:%d.%m.%Y %H:%M}"
+    degisme = veritabani_degisme_zamani(vt_yolu)
+    if degisme is None:
+        return SonYedek(metin=f"{bas}.", uyari=False, zaman=zaman.isoformat(), degisiklik_var=None), None
+    if degisme > zaman + timedelta(seconds=YEDEK_SONRASI_PAY_SN):
+        return (SonYedek(metin=f"{bas}; sonrasında veritabanında değişiklik var. '{YEDEK_AL_KOMUTU}' ile yedek alın.",
+                         uyari=True, zaman=zaman.isoformat(), degisiklik_var=True),
+                f"Son yedekten sonra veritabanında değişiklik var; '{YEDEK_AL_KOMUTU}' ile yedek alın.")
+    return (SonYedek(metin=f"{bas}, sonrasında değişiklik yok.", uyari=False, zaman=zaman.isoformat(),
+                     degisiklik_var=False), None)
 
 
 def _adlar(baglanti, tablo):
@@ -716,31 +1025,58 @@ def reel_donem_basligi(donem, bitis):
     return str(bitis.year) if bitis.month == 12 else f"{bitis.year}, {ay} sonuna kadar"
 
 
-def _degisim(baglanti, donem, bas, bit, d_bit, baslik, tufe_serisi, tufe_sorunu, hesap_tarihi):
+def _degisim(baglanti, donem, bas, bit, d_bit, baslik, tufe_serisi, tufe_sorunu, hesap_tarihi, acilistan=False,
+             kapsam_notu=None, ozel_notu=None):
     """bas sonundan bit'e değişim: nominal (dış akış hariç) ve reel. Reel yalnızca iki ucun TÜFE'si de hesap
-    tarihinde yayımlanmışsa; değilse reel rakam yok, gecici=True ve not ne zaman geleceğini söyler."""
-    onceki = durum.durum_hesapla(baglanti, bas.isoformat())
+    tarihinde yayımlanmışsa; değilse reel rakam yok, gecici=True ve not ne zaman geleceğini söyler.
+
+    acilistan: bas, dönem başı değil ilk kaydın günüdür (dönem başında değer yoktu); başlangıç değeri açılış
+    değeri kuralıyla bulunur (acilis_gunu_degeri, gerekirse yaklaşık). ozel_notu verilirse (ilk kayıt bugün)
+    yüzde hesaplanmaz ve iki not da bu metindir.
+    """
+    if acilistan:
+        acilis = acilis_gunu_degeri(baglanti, bas, bit)
+        onceki_deger, onceki_eksik, yaklasik = acilis.deger, acilis.eksik, list(acilis.yaklasik)
+        eksik_nedeni = acilis_fiyatsiz_nedeni([bas], bit, hesap_tarihi)
+    else:
+        onceki = durum.durum_hesapla(baglanti, bas.isoformat())
+        onceki_deger = None if onceki["genel_eksik"] else onceki["genel_toplam_kurus"]
+        onceki_eksik, yaklasik = onceki["genel_eksik"], []
+        eksik_nedeni = "o gün ya da öncesine ait fiyat yok"
     son_deger = None if d_bit["genel_eksik"] else d_bit["genel_toplam_kurus"]
-    onceki_deger = None if onceki["genel_eksik"] else onceki["genel_toplam_kurus"]
-    akis = dis_akis_kurus(baglanti, bas.isoformat(), bit.isoformat())
+    akis_ayrinti = dis_akis_ayrintisi(baglanti, bas.isoformat(), bit.isoformat())
+    akis = akis_ayrinti.toplam
+    yaklasik.extend(akis_ayrinti.yaklasik)
     degisim = piyasa = nominal = reel_yuzde = nominal_notu = None
     reel_gecici, reel_notu = False, None
     if son_deger is not None and onceki_deger is not None:
         degisim = son_deger - onceki_deger
         if akis is not None:
             piyasa = degisim - akis
-            if onceki_deger > 0:
+            if onceki_deger > 0 and ozel_notu is None:
                 nominal = yuzde(Decimal(piyasa) / Decimal(onceki_deger))
-    if son_deger is None or onceki_deger is None:
-        nominal_notu = "Değeri bilinmeyen hesap var; değişim hesaplanamadı."
+    if son_deger is None:
+        eksik_notu = "Değeri bilinmeyen hesap var; değişim hesaplanamadı."
+    elif onceki_deger is None:
+        # Bugünkü değer biliniyor; başlangıç gününe ait fiyatı olmayan hesap var (fiyat sonradan girilmiş olabilir)
+        eksik_notu = (f"{bas:%d.%m.%Y} tarihinde değeri bilinmeyen hesap var ({', '.join(onceki_eksik)}; "
+                      f"{eksik_nedeni}); değişim hesaplanamadı.")
     elif akis is None:
-        nominal_notu = "Dönemdeki bir açılış kaydının o güne ait fiyatı yok; değişim hesaplanamadı."
+        nedeni = acilis_fiyatsiz_nedeni([t for _, t in akis_ayrinti.fiyatsiz], bit, hesap_tarihi)
+        eksik_notu = (f"Açılış değeri bilinmiyor ({nedeni}): "
+                      f"{fiyatsiz_metni(akis_ayrinti.fiyatsiz)}; değişim hesaplanamadı.")
+    else:
+        eksik_notu = None
+    if eksik_notu is not None:
+        nominal_notu = eksik_notu
+    elif ozel_notu is not None:
+        nominal_notu = ozel_notu
     elif not onceki_deger:
         nominal_notu = "Dönem başında değer yok; yüzde hesaplanmaz."
-    if son_deger is None or onceki_deger is None:
-        reel_notu = "Değeri bilinmeyen hesap var; değişim hesaplanamadı."
-    elif akis is None:
-        reel_notu = "Dönemdeki bir açılış kaydının o güne ait fiyatı yok; değişim hesaplanamadı."
+    if eksik_notu is not None:
+        reel_notu = eksik_notu
+    elif ozel_notu is not None:
+        reel_notu = ozel_notu
     elif tufe_serisi is None:
         reel_notu = tufe_sorunu
     else:
@@ -763,15 +1099,45 @@ def _degisim(baglanti, donem, bas, bit, d_bit, baslik, tufe_serisi, tufe_sorunu,
     return DonemDegisimi(
         donem=donem, donem_adi=DONEM_ADLARI[donem], baslik=baslik, baslangic_tarihi=bas.isoformat(),
         bitis_tarihi=bit.isoformat(), onceki_deger_tl=tl(onceki_deger), son_deger_tl=tl(son_deger),
-        degisim_tl=tl(degisim), net_dis_akis_tl=tl(akis), piyasa_etkisi_tl=tl(piyasa), nominal_yuzde=nominal,
-        nominal_notu=nominal_notu, reel=ReelDegisim(yuzde=reel_yuzde, gecici=reel_gecici, notu=reel_notu), yontem=YONTEM_NOTU,
+        degisim_tl=tl(degisim), net_dis_akis_tl=tl(akis), yeni_para_tl=tl(akis_ayrinti.yeni_para),
+        acilis_tl=tl(akis_ayrinti.acilis), piyasa_etkisi_tl=tl(piyasa), nominal_yuzde=nominal,
+        nominal_notu=nominal_notu, acilistan=acilistan, kapsam_notu=kapsam_notu,
+        yaklasik_notu=yaklasik_notu(yaklasik) if degisim is not None else None,
+        reel=ReelDegisim(yuzde=reel_yuzde, gecici=reel_gecici, notu=reel_notu), yontem=YONTEM_NOTU,
         yontem_kisa=YONTEM_KISA,
     )
 
 
+ILK_KAYIT_BUGUN = "İlk kayıt bugün; değişim yarından itibaren hesaplanır."
+AYNI_AY_REEL_NOTU = (" Açılış ve dönem sonu aynı ayda: iki uç da o ayın TÜFE'siyle çevrilir, ay içindeki enflasyon "
+                     "sayılmaz; reel değişim nominalle aynı çıkar.")
+
+
+def ilk_islem_tarihi(baglanti):
+    """Etkin (iptal edilmemiş) ilk işlemin günü (date); işlem yoksa None."""
+    ilk = baglanti.execute("SELECT MIN(i.tarih) FROM islemler i WHERE " + ETKIN_ISLEM_KOSULU).fetchone()[0]
+    return None if ilk is None else date.fromisoformat(ilk)
+
+
+def _kapsam_notu(bas):
+    return f"Dönem başında ({bas:%d.%m.%Y}) değer yoktu."
+
+
 def _donem_degisimi(baglanti, d, bugun, donem, tufe_serisi, tufe_sorunu):
-    """Bugüne kadarki değişim (içinde bulunulan ayın TÜFE'si yayımlanmadığından reel rakamı yok)."""
+    """Bugüne kadarki değişim (içinde bulunulan ayın TÜFE'si yayımlanmadığından reel rakamı yok).
+
+    İlk kayıt dönem başından sonraysa dönem başında değer yoktur: değişim açılış gününün sonundan bu yana
+    hesaplanır ("Açılıştan bu yana"). Açılış bakiyesi o günün değerinde kaldığı için yeni para ya da getiri
+    sayılmaz; sonraki dış akışlar yine düşülür. İlk kayıt bugünse yüzde yoktur.
+    """
     bas = donem_baslangici(bugun, donem)
+    ilk = ilk_islem_tarihi(baglanti)
+    if ilk is not None and ilk > bas:
+        if ilk < bugun:
+            return _degisim(baglanti, donem, ilk, bugun, d, f"Açılıştan bu yana ({ilk:%d.%m.%Y} sonrası)",
+                            tufe_serisi, tufe_sorunu, bugun, acilistan=True, kapsam_notu=_kapsam_notu(bas))
+        return _degisim(baglanti, donem, bas, bugun, d, f"{DONEM_BASLIKLARI[donem]} ({bas:%d.%m.%Y} sonrası)",
+                        tufe_serisi, tufe_sorunu, bugun, ozel_notu=ILK_KAYIT_BUGUN)
     baslik = f"{DONEM_BASLIKLARI[donem]} ({bas:%d.%m.%Y} sonrası)"
     return _degisim(baglanti, donem, bas, bugun, d, baslik, tufe_serisi, tufe_sorunu, bugun)
 
@@ -781,6 +1147,7 @@ def _reel_donem(baglanti, bugun, donem, tufe_serisi, tufe_sorunu):
 
     Dönem başı, o ay sonuna göre bulunur: ay için önceki ay sonu, çeyrek ve yıl için o çeyreğin ya da yılın
     başı. Örnek (27.11.2026, Ekim TÜFE'si yayımlanmış): ay = 30.09–31.10, yıl = 31.12.2025–31.10.2026.
+    İlk kayıt o ay sonundan önce değilse reel dönem yoktur (TÜFE bekleniyor); dönem içindeyse değişim açılıştan.
     """
     if tufe_serisi is None:
         return None, tufe_sorunu
@@ -788,7 +1155,22 @@ def _reel_donem(baglanti, bugun, donem, tufe_serisi, tufe_sorunu):
     if bit is None:
         return None, TUFE_YAYIMLANMAMIS
     bas = donem_baslangici(bit, donem)
+    ilk = ilk_islem_tarihi(baglanti)
+    if ilk is not None and ilk >= bit:
+        # Reel dönem için ilk kayıttan sonraki ilk ay sonunun TÜFE'si gerekir: ilk kaydın ayı (ilk kayıt ay sonuysa
+        # bir sonraki ay)
+        gereken_ay = ilk + timedelta(days=1)
+        return None, (f"Reel değişim henüz yok: TÜFE'si yayımlanmış son ay {tufe.ay_adi(pd.Period(bit, 'M'))} "
+                      f"{bit.year}, ilk kayıt {ilk:%d.%m.%Y}. {tufe.gecici_notu(gereken_ay, bugun)}.")
     d_bit = durum.durum_hesapla(baglanti, bit.isoformat())
+    if ilk is not None and ilk > bas:
+        kapsam = _kapsam_notu(bas)
+        if (ilk.year, ilk.month) == (bit.year, bit.month):
+            # tufe.py dönem eşleme kuralı: iki uç aynı ayın TÜFE'sine bağlanır; bunu ekranda saklamayız
+            kapsam += AYNI_AY_REEL_NOTU
+        return _degisim(baglanti, donem, ilk, bit, d_bit,
+                        f"{reel_donem_basligi(donem, bit)}, açılıştan ({ilk:%d.%m.%Y}) sonra", tufe_serisi,
+                        tufe_sorunu, bugun, acilistan=True, kapsam_notu=kapsam), None
     return _degisim(baglanti, donem, bas, bit, d_bit, reel_donem_basligi(donem, bit), tufe_serisi, tufe_sorunu,
                     bugun), None
 
@@ -805,7 +1187,7 @@ def genel_bakis_hesapla(baglanti, ayar, donem):
 
     uyarilar = []
     for v in fiyatsiz:
-        uyarilar.append(f"{v}: {tarih} veya öncesine ait fiyat yok; değeri bilinmiyor.")
+        uyarilar.append(f"{v}: {bugun:%d.%m.%Y} veya öncesine ait fiyat yok; değeri bilinmiyor.")
     for v, t in eski:
         uyarilar.append(f"{v}: fiyat {date.fromisoformat(t):%d.%m.%Y} tarihli, "
                         f"{config.DASHBOARD_FIYAT_ESKI_GUN} günden eski.")
@@ -834,17 +1216,20 @@ def genel_bakis_hesapla(baglanti, ayar, donem):
                               bilgi=None)
 
     if ayar.yedek_klasorleri is None:
-        yedek = SonYedek(metin="Demo: yedek denetimi yapılmıyor.", uyari=False)
+        yedek = SonYedek(metin="Demo: yedek denetimi yapılmıyor.", uyari=False, zaman=None, degisiklik_var=None)
+        yedek_uyarisi = None
     else:
-        metin, uyari = durum.yedek_durumu(list(ayar.yedek_klasorleri), ayar.simdi())
-        yedek = SonYedek(metin=metin, uyari=uyari)
+        yedek, yedek_uyarisi = yedek_bilgisi(ayar.vt_yolu, ayar.yedek_klasorleri)
 
+    # Ana mesajda ham kod yerine okunur ad (hesap: kurum + tür; varlık: adı)
+    hesap_adlari = okunur_hesap_adlari(d["hesaplar"], _adlar(baglanti, "kurumlar"), varlik_adlari,
+                                       {kod: r["tur"] for kod, r in _adlar(baglanti, "hesaplar").items()})
     girdi = MesajGirdisi(
-        bugun=bugun, eksik_hesaplar=d["genel_eksik"], eski_fiyatlar=eski,
-        vadeler=[(v["hesap"], v["bitis"], v["kalan_gun"]) for v in d["vadeler"]],
+        bugun=bugun, eksik_hesaplar=[hesap_adlari[k] for k in d["genel_eksik"]],
+        eski_fiyatlar=[(varlik_adlari[v]["ad"], t) for v, t in eski],
+        vadeler=[(hesap_adlari.get(v["hesap"], v["hesap"]), v["bitis"], v["kalan_gun"]) for v in d["vadeler"]],
         dagitilmamis_kurus=dagitilmamis, tampon_kurus=tampon, acil_deger_kurus=acil_degeri,
-        acil_hedef_kurus=d["acil"]["hedef_kurus"], en_eksik_ayak=en_eksik,
-        yedek_uyarisi=yedek.metin if yedek.uyari else None,
+        acil_hedef_kurus=d["acil"]["hedef_kurus"], en_eksik_ayak=en_eksik, yedek_uyarisi=yedek_uyarisi,
     )
     dengeleme = dengeleme_tarihi(bugun)
     son_ay = None
@@ -872,8 +1257,23 @@ def genel_bakis_hesapla(baglanti, ayar, donem):
         uyarilar=uyarilar,
         son_yedek=yedek,
         tufe=TufeDurumu(son_ay=son_ay, kural=tufe.KURAL_ETIKETI,
-                        bilgi=tufe_sorunu),
+                        bilgi=tufe_sorunu, guncel_degil_notu=tufe_guncel_degil_notu(tufe_serisi, bugun)),
     )
+
+
+def tufe_guncel_degil_notu(tufe_serisi, bugun):
+    """TÜFE dosyasının son ayı bugünün ayından TUFE_ESKI_AY aydan fazla gerideyse sakin not; değilse None.
+
+    Örnek: 29.11'de son ay Ekim ya da Eylül normal (Kasım ayının 5'ine kadar Ekim yayımlanmamıştır); Ağustos
+    ve öncesi "güncel değil". Seri yoksa (dosya yok ya da bozuk) None: o durum TufeDurumu.bilgi'de yazar.
+    """
+    if tufe_serisi is None or not len(tufe_serisi):
+        return None
+    son = tufe_serisi.index[-1].to_period("M")
+    gecikme = (bugun.year * 12 + bugun.month) - (son.year * 12 + son.month)
+    if gecikme <= TUFE_ESKI_AY:
+        return None
+    return f"TÜFE dosyası güncel değil (son ay {tufe.ay_adi(son)} {son.year}): {TUFE_GUNCELLE_KOMUTU}"
 
 
 def islem_yok_mu(baglanti):
@@ -904,8 +1304,8 @@ def aylik_seri_hesapla(baglanti, ayar):
     noktalar (geçici bayrağı) TÜFE yayımlanınca değişir.
     """
     bugun = ayar.bugun()
-    ilk = baglanti.execute("SELECT MIN(i.tarih) FROM islemler i WHERE " + ETKIN_ISLEM_KOSULU).fetchone()[0]
-    tarihler = [] if ilk is None else [*ay_sonlari(date.fromisoformat(ilk), bugun), bugun]
+    ilk = ilk_islem_tarihi(baglanti)
+    tarihler = [] if ilk is None else [*ay_sonlari(ilk, bugun), bugun]
     tufe_serisi, tufe_sorunu = _tufe(ayar)
     # İşlem yoksa (boş veritabanı) nokta da yoktur; açıklama yine dolu döner
     carpan, c_ref, aciklama = None, None, tufe_sorunu or tufe.KURAL_ETIKETI
@@ -923,12 +1323,12 @@ def aylik_seri_hesapla(baglanti, ayar):
     akislar = dis_akislar(baglanti, "0000-01-01", bugun.isoformat()) if tarihler else []
     akis_carpan = None
     if carpan is not None and akislar:
-        akis_carpan = tufe.reel_carpan([date.fromisoformat(t) for t, _ in akislar], tufe_serisi, bugun)
+        akis_carpan = tufe.reel_carpan([date.fromisoformat(a.tarih) for a in akislar], tufe_serisi, bugun)
     noktalar = []
     for i, gun in enumerate(tarihler):
         d = durum.durum_hesapla(baglanti, gun.isoformat())
         toplam = None if d["genel_eksik"] else d["genel_toplam_kurus"]
-        oncekiler = [(j, k) for j, (t, k) in enumerate(akislar) if t <= gun.isoformat()]
+        oncekiler = [(j, a.kurus) for j, a in enumerate(akislar) if a.tarih <= gun.isoformat()]
         yatirilan = None if any(k is None for _, k in oncekiler) else sum(k for _, k in oncekiler)
         reel = yatirilan_reel = None
         gecici = bool(carpan["gecici"].iloc[i]) if carpan is not None else False
@@ -954,14 +1354,62 @@ def aylik_seri_hesapla(baglanti, ayar):
     if carpan is not None and carpan["gecici"].any():
         notlar = [tufe.gecici_notu(g, bugun) for g, b in zip(tarihler, carpan["gecici"]) if b]
         bekleyen = "; ".join(dict.fromkeys(notlar))
-    return AylikSeri(tarih=bugun.isoformat(), reel_aciklama=aciklama, reel_bekleyen_notu=bekleyen, noktalar=noktalar)
+    ay_sonu_sayisi = max(len(tarihler) - 1, 0)
+    # Reel değer hiç hesaplanamıyorsa nedeni (TÜFE yok, bozuk ya da yayımlanmış ay yok)
+    reel_sorunu = tufe_sorunu or (TUFE_YAYIMLANMAMIS if carpan is None else None)
+    grafik_notu, reel_grafik_notu = grafik_notlari(ilk, ay_sonu_sayisi, noktalar, bekleyen, reel_sorunu)
+    fiyatsiz = fiyatsiz_acilislar(akislar)
+    yatirilan_notu = None
+    if fiyatsiz:
+        nedeni = acilis_fiyatsiz_nedeni([t for _, t in fiyatsiz], bugun, bugun)
+        yatirilan_notu = (f"Yatırılan para hesaplanamadı: açılış değeri bilinmiyor ({nedeni}): "
+                          f"{fiyatsiz_metni(fiyatsiz)}.")
+    return AylikSeri(tarih=bugun.isoformat(), reel_aciklama=aciklama, reel_bekleyen_notu=bekleyen,
+                     ay_sonu_sayisi=ay_sonu_sayisi, yatirilan_notu=yatirilan_notu,
+                     yaklasik_notu=None if fiyatsiz else yaklasik_notu(yaklasik_acilislar(akislar)),
+                     grafik_notu=grafik_notu,
+                     reel_grafik_notu=reel_grafik_notu, noktalar=noktalar)
+
+
+def grafik_notlari(ilk, ay_sonu_sayisi, noktalar, reel_bekleyen, reel_sorunu):
+    """Aylık grafik yerine gösterilecek tek cümle (nominal, reel); çizilebiliyorsa None.
+
+    Bir çizgi en az iki noktayla anlamlıdır: tek noktalı çizgi ya da boş eksen çizilmez. Nominalde noktalar ay
+    sonları ve bugün; reelde yalnızca TÜFE'si yayımlanmış noktalar değer taşır.
+    """
+    if ilk is None:
+        metin = "Henüz işlem yok; aylık grafik ilk ay sonundan sonra oluşur."
+        return metin, metin
+    if ay_sonu_sayisi == 0:
+        ilk_ay_sonu = date(ilk.year + (ilk.month == 12), ilk.month % 12 + 1, 1) - timedelta(days=1)
+        metin = f"Aylık grafik ilk ay sonundan sonra oluşur ({ilk_ay_sonu:%d.%m})."
+        return metin, metin
+    nominal = None
+    if sum(n.toplam_tl is not None for n in noktalar) < 2:
+        nominal = "Aylık grafik çizilemiyor: değeri bilinmeyen hesap var (fiyat yok)."
+    if nominal is not None:
+        return nominal, nominal
+    if sum(n.reel_tl is not None for n in noktalar) >= 2:
+        return None, None
+    if reel_sorunu:
+        return None, reel_sorunu
+    reel = "Reel grafik, TÜFE'si yayımlanmış en az iki nokta olunca çizilir."
+    return None, f"{reel} {reel_bekleyen}." if reel_bekleyen else reel
 
 
 def _maliyet(m):
+    """FIFO maliyet sözlüğünden Maliyet. Bilinen miktar yoksa ve bilinmeyen varsa "bilinmiyor" (tutar yok)."""
     if m is None:
         return None
     bilinmeyen = m["bilinmeyen_miktar_e8"]
-    return Maliyet(bilinen_tl=tl(m["bilinen_kurus"]),
+    if not bilinmeyen:
+        maliyet_durumu = "bilinen"
+    elif m["bilinen_miktar_e8"]:
+        maliyet_durumu = "kismen"
+    else:
+        maliyet_durumu = "bilinmiyor"
+    return Maliyet(durum=maliyet_durumu,
+                   bilinen_tl=None if maliyet_durumu == "bilinmiyor" else tl(m["bilinen_kurus"]),
                    bilinmeyen_miktar=olcekli(bilinmeyen, vt.MIKTAR_ONDALIK) if bilinmeyen else None)
 
 
@@ -991,6 +1439,11 @@ def varliklar_hesapla(baglanti, ayar, tarih=None):
     kurum_adlari = _adlar(baglanti, "kurumlar")
     hesap_turleri = {kod: satir["tur"] for kod, satir in _adlar(baglanti, "hesaplar").items()}
     genel = None if d["genel_eksik"] else d["genel_toplam_kurus"]
+    vadeler = {}
+    for v in d["vadeler"]:
+        vadeler.setdefault(v["hesap"], []).append(VadeBilgisi(
+            baslangic=v["baslangic"], bitis=v["bitis"], kalan_gun=v["kalan_gun"], anapara_tl=tl(v["anapara_kurus"]),
+            beklenen_kar_payi_tl=tl(v["beklenen_kurus"])))
     kovalar = []
     for kod in EKRAN_KOVA_SIRASI:
         hesaplar = [h for h in d["hesaplar"] if h["kova"] == kod]
@@ -1024,7 +1477,8 @@ def varliklar_hesapla(baglanti, ayar, tarih=None):
                                           miktar=olcekli(h["miktar_e8"], vt.MIKTAR_ONDALIK) or "0",
                                           deger_tl=tl(h["deger_kurus"]), maliyet=_maliyet(h["maliyet"]),
                                           agirlik_yuzde=_pay(h["deger_kurus"], genel),
-                                          sifir_bakiye=_sifir_bakiye([h])) for h in vh],
+                                          sifir_bakiye=_sifir_bakiye([h]), vadeler=vadeler.get(h["kod"], []))
+                              for h in vh],
                 ))
             a_degeri = _toplam(h["deger_kurus"] for h in ayak_hesaplari)
             ayaklar.append(AyakGrubu(ayak=ayak, ad=ayak_adlari[ayak]["ad"] if ayak else "Ayaksız",
@@ -1035,7 +1489,7 @@ def varliklar_hesapla(baglanti, ayar, tarih=None):
                                  ayaklar=ayaklar))
     return Varliklar(tarih=gun.isoformat(), bos=islem_yok_mu(baglanti), etiket=DEGER_ETIKETI,
                      agirlik_aciklama="Ağırlık: her satırda toplam varlık içindeki pay.",
-                     toplam_tl=tl(genel), kovalar=kovalar)
+                     vade_aciklama=VADE_ACIKLAMASI, toplam_tl=tl(genel), kovalar=kovalar)
 
 
 LOGO_TURLERI = {".svg": "image/svg+xml", ".png": "image/png"}

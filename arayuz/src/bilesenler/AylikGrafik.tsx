@@ -1,6 +1,8 @@
 /**
- * Aylık değer grafiği: toplam varlık (ince çizgi, ay sonu noktaları) ve yatırılan para (birikimli net dış akış,
- * soluk düz çizgi). İki çizgi arasındaki fark gözle okunur; ayrıca hesap yapılmaz. Nominal/Reel seçimine uyar.
+ * Aylık değer grafiği: toplam varlık (ince çizgi, ay sonu noktaları) ve yatırılan para (açılış bakiyesi + net yeni
+ * para, soluk düz çizgi). İki çizgi arasındaki fark gözle okunur; ayrıca hesap yapılmaz. Nominal/Reel seçimine uyar.
+ * Değer ekseni ₺0'dan başlamaz (çizgi grafiği; kısa geçmişte sıfır tabanı değişimi düzleştirirdi). Değeri olan iki
+ * nokta yoksa grafik hiç çizilmez; yerine API'nin tek cümlesi gösterilir (GenelBakis).
  * Reel modda TÜFE'si yayımlanmamış nokta ÇİZİLMEZ (değeri yok); yerinde soluk dikey çizgi ve açıklama durur.
  * Nominal modda bugünkü (ay içi) nokta içi boştur. Recharts animasyonları her seride ve ipucunda kapalıdır.
  */
@@ -135,7 +137,7 @@ export function AylikGrafik({ veri, olcu }: { veri: readonly AylikNokta[]; olcu:
           <CartesianGrid vertical={false} stroke={AYRAC} strokeOpacity={0.6} strokeWidth={1} />
           <XAxis dataKey="etiket" tickLine={false} axisLine={{ stroke: AYRAC }} interval="preserveStartEnd"
                  tick={{ fill: IKINCIL, fontSize: 12 }} tickMargin={8} />
-          <YAxis tickFormatter={kisaTl} tickLine={false} axisLine={false} width={84}
+          <YAxis tickFormatter={kisaTl} tickLine={false} axisLine={false} width={84} domain={["auto", "auto"]}
                  tick={{ fill: IKINCIL, fontSize: 12 }} tickCount={4} />
           {bekleyenler.map((n, i) => (
             <ReferenceLine key={n.tarih} x={n.etiket} stroke="var(--color-soluk)" strokeWidth={1}

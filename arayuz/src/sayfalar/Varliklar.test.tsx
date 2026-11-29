@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { varliklar } from "../test/veri";
 import { cizim, sahteFetch } from "../test/yardimci";
-import { Varliklar } from "./Varliklar";
+import { vadeTarihi, Varliklar } from "./Varliklar";
 
 function api(govde: unknown = varliklar, logolar: Record<string, string> | null = null) {
   sahteFetch((yol) => {
@@ -16,14 +16,44 @@ function api(govde: unknown = varliklar, logolar: Record<string, string> | null 
 }
 
 describe("Varlıklar", () => {
-  it("eksik fiyat: değer — ve görünür kısa neden; bilinmeyen maliyet ayrı miktarla", async () => {
+  it("eksik fiyat: değer — ve görünür kısa neden", async () => {
     api();
     cizim(<Varliklar />);
     const satir = await screen.findByTestId("varlik-TMG");
     expect(within(satir).getAllByText("—").length).toBeGreaterThan(0);
     expect(within(satir).getByTestId("deger-notu").textContent)
       .toBe("Fiyat yok (27.11.2026 veya öncesi); değer bilinmiyor.");
-    expect(within(satir).getByText("500,00 pay için bilinmiyor")).toBeTruthy();
+  });
+
+  it("maliyeti tamamen bilinmiyorsa yalnızca 'bilinmiyor' (₺0,00 yazılmaz; miktar title'da)", async () => {
+    api();
+    cizim(<Varliklar />);
+    const satir = await screen.findByTestId("satir-TMG");
+    const hucre = within(satir).getByTestId("maliyet-bilinmiyor");
+    expect(hucre.textContent).toBe("bilinmiyor");
+    expect(hucre.getAttribute("title")).toBe("500 pay");
+    expect(satir.textContent).not.toContain("₺0,00");
+    expect(satir.textContent).not.toContain("pay için bilinmiyor");
+  });
+
+  it("maliyeti kısmen biliniyorsa tutar ve altında bilinmeyen miktar", async () => {
+    api();
+    cizim(<Varliklar />);
+    const satir = await screen.findByTestId("satir-gram_altin");
+    expect(within(satir).getByText("₺900,00")).toBeTruthy();
+    expect(within(satir).getByText("9,50 gram için bilinmiyor")).toBeTruthy();
+    expect(within(satir).queryByTestId("maliyet-bilinmiyor")).toBeNull();
+  });
+
+  it("kripto fiyatı ₺1'in altında 4 anlamlı basamak (₺0 yazılmaz)", async () => {
+    const veri = structuredClone(varliklar);
+    const btc = veri.kovalar[3]!.ayaklar[0]!.varliklar[1]!;
+    btc.fiyat = { ...btc.fiyat!, fiyat: "0.58273416" };
+    api(veri);
+    cizim(<Varliklar />);
+    const satir = await screen.findByTestId("satir-BTC");
+    const fiyat = within(satir).getByText("₺0,5827");
+    expect(fiyat.getAttribute("title")).toBe("₺0.58273416");
   });
 
   it("fiyatın yanında tarih ve kaynak; eskiyse sakin 'eski'; fon fiyatı 6 ondalık", async () => {
@@ -175,5 +205,51 @@ describe("Varlıklar", () => {
     expect(screen.getByLabelText("Varlıklar yükleniyor")).toBeTruthy();
     expect(await screen.findByText("Veritabanı kilitli.")).toBeTruthy();
     expect(screen.getByRole("heading", { level: 1, name: "Varlıklar" })).toBeTruthy();
+  });
+});
+
+describe("Varlıklar: vadeli katılma (Parça 2b)", () => {
+  const vade = { baslangic: "2026-11-14", bitis: "2026-12-21", kalan_gun: 22, anapara_tl: "30000.00",
+    beklenen_kar_payi_tl: "1322.88" };
+
+  /** Dağıtılmamış nakitteki tek görünür TL hesabına (vadesiz) vade ekler; tek hesap varlık satırıyla birleşir. */
+  function vadeliVeri(vadeler: (typeof vade)[]) {
+    const kopya = structuredClone(varliklar);
+    const tl = kopya.kovalar[2]!.ayaklar[0]!.varliklar[0]!;
+    tl.hesaplar[0]!.vadeler = vadeler;
+    return kopya;
+  }
+
+  it("vade tarihi alt satırda küçük ('vade 21.12'); beklenen kâr payı 'bilgi' olarak, değer değişmez", async () => {
+    api(vadeliVeri([vade]));
+    cizim(<Varliklar />);
+    const satir = await screen.findByTestId("varlik-TL");
+    const notu = within(satir).getByTestId("vade-notu");
+    expect(notu.textContent).toBe("vade 21.12 · beklenen kâr payı ₺1.322,88 (bilgi)");
+    expect(notu.className).toContain("text-xs");
+    // Değer yalnızca bakiye (API); kâr payı eklenmez
+    expect(within(satir).getAllByText("₺30.000,00").length).toBeGreaterThan(0);
+    expect(within(satir).queryByText("₺31.322,88")).toBeNull();
+    expect(screen.getByTestId("tablo-notu").textContent).toContain(varliklar.vade_aciklama);
+  });
+
+  it("oran girilmemişse yalnızca vade; dolmuşsa '(doldu)'; vade yoksa tablo notunda açıklama da yok", async () => {
+    api(vadeliVeri([{ ...vade, beklenen_kar_payi_tl: null as unknown as string, kalan_gun: -2, bitis: "2026-11-25" }]));
+    cizim(<Varliklar />);
+    const notu = await screen.findByTestId("vade-notu");
+    expect(notu.textContent).toBe("vade 25.11 (doldu)");
+  });
+
+  it("vadesi olmayan tabloda vade satırı ve açıklaması yok", async () => {
+    api();
+    cizim(<Varliklar />);
+    await screen.findByTestId("varlik-TL");
+    expect(screen.queryByTestId("vade-notu")).toBeNull();
+    expect(screen.getByTestId("tablo-notu").textContent).not.toContain("kâr payı");
+  });
+
+  it("bir yıldan uzak vade tam tarihle yazılır", () => {
+    expect(vadeTarihi({ ...vade, bitis: "2028-01-05", kalan_gun: 770 })).toBe("05.01.2028");
+    expect(vadeTarihi(vade)).toBe("21.12");
   });
 });

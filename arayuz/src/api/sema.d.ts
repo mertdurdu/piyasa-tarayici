@@ -183,14 +183,24 @@ export interface components {
         };
         /** AylikSeri */
         AylikSeri: {
+            /** Ay Sonu Sayisi */
+            ay_sonu_sayisi: number;
+            /** Grafik Notu */
+            grafik_notu: string | null;
             /** Noktalar */
             noktalar: components["schemas"]["AylikNokta"][];
             /** Reel Aciklama */
             reel_aciklama: string;
             /** Reel Bekleyen Notu */
             reel_bekleyen_notu: string | null;
+            /** Reel Grafik Notu */
+            reel_grafik_notu: string | null;
             /** Tarih */
             tarih: string;
+            /** Yaklasik Notu */
+            yaklasik_notu: string | null;
+            /** Yatirilan Notu */
+            yatirilan_notu: string | null;
         };
         /** Dengeleme */
         Dengeleme: {
@@ -201,6 +211,10 @@ export interface components {
         };
         /** DonemDegisimi */
         DonemDegisimi: {
+            /** Acilis Tl */
+            acilis_tl: string | null;
+            /** Acilistan */
+            acilistan: boolean;
             /** Baslangic Tarihi */
             baslangic_tarihi: string;
             /** Baslik */
@@ -216,6 +230,8 @@ export interface components {
             donem: "ay" | "ceyrek" | "yil";
             /** Donem Adi */
             donem_adi: string;
+            /** Kapsam Notu */
+            kapsam_notu: string | null;
             /** Net Dis Akis Tl */
             net_dis_akis_tl: string | null;
             /** Nominal Notu */
@@ -229,6 +245,10 @@ export interface components {
             reel: components["schemas"]["ReelDegisim"];
             /** Son Deger Tl */
             son_deger_tl: string | null;
+            /** Yaklasik Notu */
+            yaklasik_notu: string | null;
+            /** Yeni Para Tl */
+            yeni_para_tl: string | null;
             /** Yontem */
             yontem: string;
             /** Yontem Kisa */
@@ -292,6 +312,8 @@ export interface components {
             sifir_bakiye: boolean;
             /** Tur */
             tur: string;
+            /** Vadeler */
+            vadeler: components["schemas"]["VadeBilgisi"][];
         };
         /** Kova */
         Kova: {
@@ -360,9 +382,14 @@ export interface components {
         /** Maliyet */
         Maliyet: {
             /** Bilinen Tl */
-            bilinen_tl: string;
+            bilinen_tl: string | null;
             /** Bilinmeyen Miktar */
             bilinmeyen_miktar: string | null;
+            /**
+             * Durum
+             * @enum {string}
+             */
+            durum: "bilinen" | "kismen" | "bilinmiyor";
         };
         /** ReelDegisim */
         ReelDegisim: {
@@ -397,10 +424,14 @@ export interface components {
         };
         /** SonYedek */
         SonYedek: {
+            /** Degisiklik Var */
+            degisiklik_var: boolean | null;
             /** Metin */
             metin: string;
             /** Uyari */
             uyari: boolean;
+            /** Zaman */
+            zaman: string | null;
         };
         /** StratejiDurumu */
         StratejiDurumu: {
@@ -466,10 +497,25 @@ export interface components {
         TufeDurumu: {
             /** Bilgi */
             bilgi: string | null;
+            /** Guncel Degil Notu */
+            guncel_degil_notu: string | null;
             /** Kural */
             kural: string;
             /** Son Ay */
             son_ay: string | null;
+        };
+        /** VadeBilgisi */
+        VadeBilgisi: {
+            /** Anapara Tl */
+            anapara_tl: string;
+            /** Baslangic */
+            baslangic: string;
+            /** Beklenen Kar Payi Tl */
+            beklenen_kar_payi_tl: string | null;
+            /** Bitis */
+            bitis: string;
+            /** Kalan Gun */
+            kalan_gun: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -523,6 +569,8 @@ export interface components {
             tarih: string;
             /** Toplam Tl */
             toplam_tl: string | null;
+            /** Vade Aciklama */
+            vade_aciklama: string;
         };
     };
     responses: never;

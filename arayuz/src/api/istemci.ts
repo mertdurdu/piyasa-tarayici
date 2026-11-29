@@ -17,6 +17,7 @@ export type AyakGrubu = Sema["AyakGrubu"];
 export type VarlikSatiri = Sema["VarlikSatiri"];
 export type HesapSatiri = Sema["HesapSatiri"];
 export type Maliyet = Sema["Maliyet"];
+export type VadeBilgisi = Sema["VadeBilgisi"];
 export type DonemDegisimi = Sema["DonemDegisimi"];
 export type Logolar = Sema["Logolar"];
 

@@ -188,6 +188,41 @@ def dolu_port():
         soket.close()
 
 
+class KayitliSoket:
+    """socket.socket yerine: bağlamadan önce verilen seçenekleri kaydeder."""
+
+    def __init__(self, *_a):
+        self.secenekler = []
+        KayitliSoket.son = self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_a):
+        return False
+
+    def setsockopt(self, duzey, ad, deger):
+        self.secenekler.append((duzey, ad, deger))
+
+    def bind(self, adres):
+        self.adres = adres
+
+
+@pytest.mark.parametrize("windows", [True, False])
+def test_port_denetimi_isletim_sistemine_gore(monkeypatch, windows):
+    """Windows: SO_EXCLUSIVEADDRUSE (port paylaşılmaz). Unix: SO_REUSEADDR (uvicorn gibi); TIME_WAIT'teki eski
+    bağlantılar portu dolu göstermez, dinleyen başka süreç varsa bağlama yine reddedilir (önceki test)."""
+    if windows:
+        monkeypatch.setattr(socket, "SO_EXCLUSIVEADDRUSE", -5, raising=False)
+    else:
+        monkeypatch.delattr(socket, "SO_EXCLUSIVEADDRUSE", raising=False)
+    monkeypatch.setattr(baslat.socket, "socket", KayitliSoket)
+    assert baslat.port_bos_mu("127.0.0.1", 8765) is True
+    beklenen = -5 if windows else socket.SO_REUSEADDR
+    assert KayitliSoket.son.secenekler == [(socket.SOL_SOCKET, beklenen, 1)]
+    assert KayitliSoket.son.adres == ("127.0.0.1", 8765)
+
+
 def test_port_doluysa_acik_mesajla_durur(monkeypatch, capsys, dolu_port):
     assert not baslat.port_bos_mu("127.0.0.1", dolu_port)
     monkeypatch.setattr(baslat, "DASHBOARD_PORT", dolu_port)

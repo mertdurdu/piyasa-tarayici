@@ -1,7 +1,7 @@
 """Dashboard API içeriği ve ana mesaj kuralları (uydurma demo veritabanı, sabit "bugün").
 
-Ana mesaj önceliği: değeri bilinmeyen hesap > eski fiyat > vade > tampon üstü nakit > yedek > Aralık > "yapacak
-bir şey yok". Tampon kuralı (D2): mesaj yalnızca dağıtılmamış nakit tamponu aştığında; para sırası tampon →
+Ana mesaj önceliği: değeri bilinmeyen hesap > eski fiyat > vade > tampon üstü nakit > yedek (yalnızca ana mesaj
+olarak; hiç yedek yok ya da son yedekten sonra değişiklik var) > Aralık > "yapacak bir şey yok". Tampon kuralı (D2): mesaj yalnızca dağıtılmamış nakit tamponu aştığında; para sırası tampon →
 acil durum hedefi → strateji (en eksik ayak). Tampon tanımlı değilse kural çalışmaz.
 """
 
@@ -98,11 +98,13 @@ def test_donem_degisimi_ve_gecici_reel(istemci, demo_yollari):
     assert donem["nominal_yuzde"] is not None
     assert donem["yontem_kisa"] == "Yeni para hariç, yaklaşık."
     yil = istemci.get("/api/genel-bakis?donem=yil").json()["toplam"]["donem"]
-    assert yil["baslangic_tarihi"] == "2025-12-31" and yil["nominal_yuzde"] is None  # yıl başında değer yok
-    # Nominalin nedeni TÜFE notuyla ezilmez (denetçi, tur 2): ayrı alanda
-    assert yil["nominal_notu"] == "Dönem başında değer yok; yüzde hesaplanmaz."
+    # Yıl başında (31.12.2025) değer yoktu; ilk kayıt 02.01.2026: değişim açılıştan bu yana (Parça 2b)
+    assert (yil["baslangic_tarihi"], yil["acilistan"]) == ("2026-01-02", True)
+    assert yil["baslik"] == "Açılıştan bu yana (02.01.2026 sonrası)"
+    assert yil["kapsam_notu"] == "Dönem başında (31.12.2025) değer yoktu."
+    assert yil["nominal_yuzde"] is not None and yil["nominal_notu"] is None
     assert yil["reel"] == {"yuzde": None, "gecici": True, "notu": "Kasım TÜFE'si 05.12'de"}
-    assert donem["nominal_notu"] is None
+    assert donem["nominal_notu"] is None and donem["acilistan"] is False and donem["kapsam_notu"] is None
     assert istemci.get("/api/genel-bakis?donem=hafta").status_code == 422
 
 
@@ -303,11 +305,26 @@ def test_mesaj_oncelik_sirasi():
     ))
     assert m.tur == "hata" and m.metin.startswith("Değeri bilinmeyen hesap var")
     sira = [m.metin, *m.digerleri]
+    # Yedek uyarısı diğer mesajlar listesine girmez (Veri durumu'nda zaten yazar; tekrar olmasın)
     beklenen_baslar = ["Değeri bilinmeyen", "35 günden eski fiyat: gram_altin (01.10.2026)", "katilma: vade 10 gün",
-                       "Fazla nakit", "Son yedek eski.", "Dengeleme ayı"]
+                       "Fazla nakit", "Dengeleme ayı"]
     assert len(sira) == len(beklenen_baslar)
     for metin, bas in zip(sira, beklenen_baslar):
         assert metin.startswith(bas), (metin, bas)
+
+
+def test_mesaj_yedek_yalnizca_ana_mesaj_olabilir():
+    yedek = "Son yedekten sonra veritabanında değişiklik var; 'python yedek_al.py' ile yedek alın."
+    # Üstündeki kurallardan hiçbiri yoksa ana mesaj; Aralık bilgisi diğer mesajlarda
+    m = api.ana_mesaj_uret(girdi(bugun=date(2026, 12, 10), yedek_uyarisi=yedek))
+    assert (m.tur, m.metin) == ("uyari", yedek)
+    assert m.digerleri == ["Dengeleme ayı: yıllık dengeleme 31.12.2026'de, 21 gün kaldı."]
+    # Vade mesajının önüne geçmez ve onun altında da tekrar edilmez
+    m = api.ana_mesaj_uret(girdi(vadeler=[("Örnek Banka katılma hesabı", "2026-12-20", 24)], yedek_uyarisi=yedek))
+    assert m.metin == "Örnek Banka katılma hesabı: vade 24 gün sonra (20.12.2026) doluyor."
+    assert m.digerleri == []
+    # Uyarı yoksa (değişiklik yok) mesaj da yok
+    assert api.ana_mesaj_uret(girdi(yedek_uyarisi=None)).metin.startswith("Bu ay yapacak bir şey yok")
 
 
 @pytest.mark.parametrize("kalan, var", [(31, False), (30, True), (0, True), (-1, True)])
@@ -364,7 +381,9 @@ def test_eksik_hesapta_kismi_toplam_donmez(demo_yollari, tmp_path):
     g = istemci.get("/api/genel-bakis").json()
     assert g["toplam"]["deger_tl"] is None and g["toplam"]["eksik"] == ["fon_tmg"]
     assert {k["kod"]: k for k in g["kovalar"]}["STRATEJI"]["deger_tl"] is None
-    assert g["ana_mesaj"]["tur"] == "hata" and "fon_tmg" in g["ana_mesaj"]["metin"]
+    # Ana mesajda hesap kodu değil okunur ad (kurum + hesap türü)
+    assert g["ana_mesaj"]["metin"] == "Değeri bilinmeyen hesap var (fiyat yok): Örnek (uydurma) fon hesabı."
+    assert g["ana_mesaj"]["tur"] == "hata" and "fon_tmg" not in g["ana_mesaj"]["metin"]
     assert g["toplam"]["donem"]["reel"]["notu"].startswith("Değeri bilinmeyen hesap var")
     v = istemci.get("/api/varliklar").json()
     assert v["toplam_tl"] is None and v["kovalar"][0]["deger_tl"] is None
@@ -587,7 +606,9 @@ def test_reel_donem_tufe_yayimlanmis_son_aya_baglanir(istemci):
     ceyrek = istemci.get("/api/genel-bakis?donem=ceyrek").json()["toplam"]["reel_donem"]
     assert ceyrek["baslik"] == "2026 4. çeyrek, Ekim sonuna kadar" and ceyrek["baslangic_tarihi"] == "2026-09-30"
     yil = istemci.get("/api/genel-bakis?donem=yil").json()["toplam"]["reel_donem"]
-    assert (yil["baslik"], yil["baslangic_tarihi"]) == ("2026, Ekim sonuna kadar", "2025-12-31")
+    assert (yil["baslik"], yil["baslangic_tarihi"]) == ("2026, Ekim sonuna kadar, açılıştan (02.01.2026) sonra",
+                                                       "2026-01-02")
+    assert yil["acilistan"] and yil["reel"]["yuzde"] is not None
 
 
 @pytest.mark.parametrize("donem, bitis, beklenen", [

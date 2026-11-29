@@ -117,7 +117,8 @@ export function kisaTl(deger: number): string {
 /*
  * Sayı hassasiyeti (tasarım turu 2, B3). Yalnızca gösterim: tam değer title/aria'da kalır.
  * Miktar: gram 2, fon payı 2, kripto adedi en çok 8 anlamlı basamak, diğerleri en çok 8 ondalık.
- * Fiyat: gram altın 2, fon 6 (TEFAS biçimi), kripto TL'de 0, diğerleri 2–6 ondalık.
+ * Fiyat: gram altın 2, fon 6 (TEFAS biçimi), diğerleri 2–6 ondalık. Kripto TL'de büyüklüğe göre: ₺1.000 ve üstü 0
+ * ondalık, ₺1–₺1.000 arası 2 ondalık, ₺1'in altı 4 anlamlı basamak (₺0,5827; ₺0,0001234).
  */
 const ikiOndalik = new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const anlamli8 = new Intl.NumberFormat("tr-TR", { maximumSignificantDigits: 8 });
@@ -126,8 +127,11 @@ const fiyatBicimleri = {
     maximumFractionDigits: 2 }),
   fon: new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", minimumFractionDigits: 6,
     maximumFractionDigits: 6 }),
-  kripto: new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", minimumFractionDigits: 0,
+  kriptoBuyuk: new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", minimumFractionDigits: 0,
     maximumFractionDigits: 0 }),
+  kriptoOrta: new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", minimumFractionDigits: 2,
+    maximumFractionDigits: 2 }),
+  kriptoKucuk: new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", maximumSignificantDigits: 4 }),
   diger: new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY", minimumFractionDigits: 2,
     maximumFractionDigits: 6 }),
 } as const;
@@ -141,11 +145,24 @@ export function varlikMiktari(metin: string | null | undefined, tur: string): st
   return eksiIsareti(miktarBicimi.format(s));
 }
 
-/** Birim fiyat, varlık türüne göre: ("2.00339932", "fon") -> "₺2,003399", ("2989590.6", "kripto") -> "₺2.989.591" */
+/** Kripto fiyatının biçimi, mutlak büyüklüğe göre (yalnızca gösterim; tam değer title'da). */
+function kriptoBicimi(s: number): Intl.NumberFormat {
+  const mutlak = Math.abs(s);
+  if (mutlak >= 1000) return fiyatBicimleri.kriptoBuyuk;
+  if (mutlak >= 1) return fiyatBicimleri.kriptoOrta;
+  return fiyatBicimleri.kriptoKucuk;
+}
+
+/**
+ * Birim fiyat, varlık türüne göre: ("2.00339932", "fon") -> "₺2,003399", ("2989590.6", "kripto") -> "₺2.989.591",
+ * ("3.3412", "kripto") -> "₺3,34", ("0.58273", "kripto") -> "₺0,5827"
+ */
 export function varlikFiyati(metin: string | null | undefined, tur: string): string {
   if (metin == null) return BOS;
-  const bicim = tur === "metal" || tur === "fon" || tur === "kripto" ? fiyatBicimleri[tur] : fiyatBicimleri.diger;
-  return eksiIsareti(bicim.format(sayiyaCevir(metin)));
+  const s = sayiyaCevir(metin);
+  const bicim = tur === "kripto" ? kriptoBicimi(s)
+    : tur === "metal" || tur === "fon" ? fiyatBicimleri[tur] : fiyatBicimleri.diger;
+  return eksiIsareti(bicim.format(s));
 }
 
 /** İşaretli tutar (hedeften fark gibi): "8276.34" -> "+₺8.276,34", "-12.00" -> "−₺12,00", "0.00" -> "₺0,00" */

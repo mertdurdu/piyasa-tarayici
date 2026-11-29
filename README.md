@@ -50,6 +50,7 @@ Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döv
 | `.github/dependabot.yml` | Haftalık bağımlılık güncelleme önerileri (pip, npm, GitHub Actions; 14 gün bekleme) |
 | `requirements-kilit.txt` | Bütün Python paketleri (dolaylılar dahil) tam sürümle; CI ve yerel kurulum bu dosyadan yapılır |
 | `baslat.py` | Yerel dashboard'u başlatır: salt-okuma API ve derlenmiş arayüz, yalnızca `127.0.0.1:8765` (bkz. "Dashboard") |
+| `dashboard.cmd` | İsteğe bağlı Windows kısayolu: sanal ortamı etkinleştirip `python baslat.py` çalıştırır (yollar göreli) |
 | `dashboard_api.py` | Dashboard'un salt-okuma API'si (FastAPI, yalnızca GET); hesapları mevcut fonksiyonlarla yapar |
 | `tufe.py` | Tek reel hesap kuralı (dönem eşleme + yayın kapısı); şimdilik yalnızca dashboard kullanır |
 | `demo_veri.py` | Dashboard için uydurma demo verisi (sabit tohum; yalnızca verilen boş klasöre yazar) |
@@ -660,14 +661,31 @@ Yerel, salt-okuma bir dashboard (4. adım; plan `raporlar/dashboard_plan.md`, gi
 pip install -r requirements-kilit.txt         # FastAPI ve uvicorn dahil
 cd arayuz; npm ci; npm run build; cd ..       # Node.js 24; arayüzü arayuz/dist/ klasörüne derler
 python baslat.py --demo                       # uydurma veriyle dener (geçici klasör, çıkışta silinir)
+python baslat.py --demo --senaryo kisa        # ilk gerçek açılışın durumunu taklit eden kısa geçmişli demo
 python baslat.py                              # gerçek veritabanı, salt okuma
+python baslat.py --logo-listesi               # yerel logo dosyalarının beklenen adları (sunucu açmaz)
 ```
+
+Masaüstüne kısayol için `dashboard.cmd` (Windows; proje klasörüne geçer, `.venv` varsa etkinleştirir ve `python baslat.py` çalıştırır; ek argümanlar aynen geçer).
 
 Tarayıcı `http://127.0.0.1:8765/` adresinde kendiliğinden açılır; `--tarayicisiz` ile açılmaz. Port 8765 doluysa açık bir mesajla durur, başka porta geçmez. Kapatmak için Ctrl+C. Süreç sert kapatılırsa (görev yöneticisi gibi) demo klasörü geçici klasörde kalır; sonraki `--demo` açılışında silinir.
 
 Arayüz üzerinde çalışırken: `python baslat.py --demo --gelistirme` ve ayrı bir pencerede `cd arayuz; npm run dev` (Vite, `127.0.0.1:5173`; `/api` isteklerini 8765'e aktarır). API değişince `python openapi_yaz.py` ve `cd arayuz; npm run tip` çalıştırılır.
 
+**Demo senaryoları:** `--demo` yılbaşından bugüne aylık birikimi gösterir. `--demo --senaryo kisa` ilk gerçek açılışın durumunu (rakamlarını değil) taklit eder: açılış bugünden 15 gün önce tek ACILIS işlemiyle (maliyeti bilinmeyen bakiyeler), ardından bir yatırma ve birkaç alış; iki bankada vadesiz hesap, iki boş acil hesabı, acil kovasında vadeli katılma hesabı, plan dışında gümüş ve üç uydurma coin. Bir coin'in fiyatı hiç yoktur (toplam "—" ve nedeni görünür), gümüşün fiyatı 35 günden eskidir, gram altının ilk fiyatı açılıştan 6 gün sonradır (açılış değeri yaklaşık) ve bir coin'in fiyatı ₺1'in altındadır. `--tamponsuz` demoda gider tamponunu tanımsız bırakır. Bütün rakamlar sabit tohumlu uydurma sayılardır.
+
 **Gider tamponu (isteğe bağlı):** Vadesiz hesapta kalan bir aylık gider tamponu kişisel olduğu için kodda yoktur. `config_yerel.py`'ye tam sayı TL olarak eklenir: `NAKIT_TAMPONU_TL = 30000` (örnek değer). Tanımlıysa dağıtılmamış nakit tamponu aştığında ana mesaj para sırasını hesaplar: önce acil durum hedefine kalan tutar, acil durum doluysa strateji portföyünün en eksik ayağı (hesap, tavsiye değil). Tanımlı değilse bu mesaj üretilmez ve ekranda "tampon tanımlı değil" yazar.
+
+### İlk gerçek açılış
+
+1. Arayüzü derleyin: `cd arayuz; npm ci; npm run build; cd ..`
+2. İsterseniz gider tamponunu `config_yerel.py`'ye ekleyin: `NAKIT_TAMPONU_TL = 30000` (örnek değer; yoksa ekranda "tampon tanımlı değil" yazar).
+3. TÜFE'yi güncelleyin: `python evds_cek.py tufe` (yalnızca TÜFE serisini indirir). TÜFE dosyasının son ayı bugünden iki aydan eskiyse Veri durumu bölümü bu komutu hatırlatır.
+4. Dashboard'u açın: `python baslat.py`
+5. Toplam varlığı komut satırı raporuyla karşılaştırın: `python portfoy_durum.py`. İkisi aynı hesabı kullanır (testte kuruşu kuruşuna denetlenir).
+6. Logo isterseniz beklenen dosya adlarını görün: `python baslat.py --logo-listesi` (veritabanını salt okuma açar, sunucu açmaz).
+
+**Yaklaşık açılış değeri.** Açılış kaydındaki TL dışı bakiyelerin (altın, fon, coin) değeri açılış günü ya da öncesine ait fiyatla bulunur. Banka geçmiş tarihli fiyat vermediği için bu fiyat sonradan girilemeyebilir; o durumda açılıştan sonraki en fazla `ACILIS_YAKLASIK_FIYAT_GUN` (7) takvim günü içindeki ilk fiyat açılış değeri olarak kullanılır ve ekranda görünür biçimde etiketlenir ("yaklaşık: Gram altın açılış değeri 21.11 fiyatıyla"). Bu kural yalnızca açılış değeri içindir (dış akış ve "Açılıştan bu yana"nın başlangıcı; Performans bölümündeki XIRR da aynı değeri kullanacak); günlük değerleme geleceğe bakmaz, bir tarihteki değer o tarihte bilinen fiyatla bulunur. Bir dönemin hesabı dönem sonundan sonraki fiyatı kullanmaz. Pencere henüz dolmadıysa ekran fiyatın en geç hangi güne kadar girilebileceğini yazar. İlk fiyat 7 günden de sonraysa toplam yine hesaplanır, ama değişim ve yatırılan para çizgisi "hesaplanamadı" der ve nedenini, fiyatı eksik varlığı adıyla söyler.
 
 ### Güvenlik
 
@@ -683,20 +701,28 @@ Arayüz üzerinde çalışırken: `python baslat.py --demo --gelistirme` ve ayr�
 
 - Değerler vergi ve masraf öncesidir: miktar × son fiyat ("Bugünkü fiyatla değer (vergi ve masraf öncesi)"). Vergi ve stopaj ekrana konmaz.
 - Reel değerler `tufe.py`'deki tek kuralla hesaplanır: tarihin ayının TÜFE'si, ancak hesap tarihinde yayımlanmışsa (ay sonu + `TUFE_YAYIN_GUNU` gün). TÜFE'si yayımlanmamış ay için reel değer **yoktur** ("geçici" = TÜFE'si bekleniyor); son yayımlanan TÜFE ile bölmek o ayın enflasyonunu sıfır saymak olurdu. Bu yüzden içinde bulunulan ayın değişiminde reel rakam yerine "reel: Kasım TÜFE'si 05.12'de" yazar; Reel seçilince değişim, TÜFE'si yayımlanmış son ay sonuna kadar hesaplanır ve etiketlenir ("Ekim 2026"). Aylık grafikte yayımlanmamış nokta reel modda çizilmez. Backtest betikleri şimdilik eski kurallarıyla çalışır; onları `tufe.py`'ye bağlamak ayrı bir adımdır.
-- Aylık grafikte toplam varlığın yanında "Yatırılan para (birikimli net dış akış)" çizgisi vardır; iki çizgi arasındaki fark birikimin ne kadarının fiyat değişiminden geldiğini gösterir (ayrıca hesaplanıp yazılmaz). Reel modda her akış kendi ayının TÜFE'siyle çevrilir.
+- Aylık grafikte toplam varlığın yanında "Yatırılan para (açılış bakiyesi + net yeni para)" çizgisi vardır; iki çizgi arasındaki fark birikimin ne kadarının fiyat değişiminden geldiğini gösterir (ayrıca hesaplanıp yazılmaz). Reel modda her akış kendi ayının TÜFE'siyle çevrilir. Değer ekseni ₺0'dan başlamaz.
+- Kısa geçmiş: değeri olan iki nokta yoksa (ilk ay sonu gelmedi, fiyatı olmayan hesap var, reel değeri olan nokta az) grafik çizilmez; yerine API'nin tek cümlesi ("Aylık grafik ilk ay sonundan sonra oluşur (30.11).") ve bugünkü değer gösterilir.
 - Kovalar ekranda para planı sırasıyla gelir: Strateji portföyü, Acil durum, Dağıtılmamış nakit, Plan dışı. Varlıklar tablosunda ağırlık her satırda toplam varlık içindeki paydır; ayak düzeyi yalnızca strateji kovasındadır ve tek çocuklu düzeyler tek satırda birleşir. Bakiyesi sıfır hesap gösterilmez (bütün hesapları sıfır olan varlık, ayak ve kova da); kararı API verir (`sifir_bakiye` alanı), sıfır değer olduğu için hiçbir toplam değişmez.
 - Her fiyatın yanında tarihi ve kaynağı yazar (elle, TEFAS dosyası, Binance, EVDS). Metallerde (altın, gümüş) etiket "elle, banka alış"tır: 11.11 kararıyla metal değerlemesi bankanın alış fiyatıyla yapılır. "Eski" etiketi yalnızca elle ve TEFAS dosyası kaynaklı fiyat `DASHBOARD_FIYAT_ESKI_GUN` (35) takvim gününden eskiyse çıkar. `portfoy_durum.py`'nin 5 iş günü uyarısı değişmedi.
 - Dengeleme günü (`DENGELEME_AY_GUN`, 31.12) ve reel düşüş gözden geçirme eşiği (`GOZDEN_GECIRME_REEL_DUSUS_YUZDE`, %35) `config.py`'dedir; ekranda kural metni olarak görünür, alarm değildir.
-- Dönem değişimi yaklaşıktır: dönemdeki dış nakit akışları (YATIRMA, CEKME, ACILIS) dönem sonunda sayılır. Kesin getiri (XIRR) sonraki bir adımdadır.
+- Dönem değişimi yaklaşıktır: dönemdeki dış nakit akışları dönem sonunda sayılır. Kesin getiri (XIRR) sonraki bir adımdadır.
+- **Açılış bakiyesi yeni para değildir.** ACILIS, açılış değeriyle (açılış günündeki piyasa değeri; o gün fiyat yoksa "Yaklaşık açılış değeri" kuralı) dış akış sayılır (getiri değildir; plan §4b'deki XIRR tanımıyla aynı), ama ekranda "Yeni eklenen para" yalnızca yatırma − çekmedir; dönemde açılış varsa "Açılış bakiyesi (yeni para değil)" ayrı satırda yazar. Yatırılan para çizgisi açılış bakiyesiyle başlar.
+- Dönem başında değer yoksa (ilk kayıt dönem içindeyse) değişim "Açılıştan bu yana" hesaplanır: açılış gününün sonundaki değerden bugüne, sonraki dış akışlar düşülerek. Ekranda "Dönem başında (31.10.2026) değer yoktu." notu durur. İlk kayıt bugünse yüzde yazılmaz. TÜFE'si yayımlanmış son ay açılıştan önceyse reel dönem yoktur ve hangi ayın TÜFE'sinin beklendiği yazar.
+- Vadeli katılma hesabında vade tarihi hesabın alt satırında ("vade 21.12"), beklenen kâr payı "bilgi" olarak yazar; değere ve toplamlara katılmaz.
+- Ana mesajda hesap kodu yerine okunur ad yazar: kurum adı ve hesap türünün Türkçe adı ("Örnek Banka katılma hesabı: vade 22 gün sonra (21.12.2026) doluyor."). Aynı adda başka bir bakiyeli hesap varsa ayraçta varlık adı (TL dışı) ya da kova adı (TL) eklenir; yine ayırt edilemiyorsa son çare olarak hesap kodu.
+- Maliyet (FIFO): hiçbir kısmının maliyeti bilinmiyorsa (açılış bakiyesi gibi) yalnızca "bilinmiyor" yazar, "₺0,00" yazılmaz; kısmen biliniyorsa bilinen tutar ve altında "Y birim için bilinmiyor".
+- Kripto fiyatı büyüklüğe göre yazılır: ₺1.000 ve üstü 0 ondalık, ₺1–₺1.000 arası 2 ondalık, ₺1'in altı 4 anlamlı basamak (₺0,5827). Tam değer fiyatın üzerine gelince görünür.
+- **Son yedek (dashboard):** Gün eşiği yoktur (ayda bir yedek alan rutinde 7 gün kuralı hep uyarırdı). Veri durumu'nda "Son yedek 29.11.2026 14:05, sonrasında değişiklik yok." gibi sakin bir satır durur; uyarı yalnızca hiç yedek yoksa ya da son yedekten sonra veritabanı değiştiyse çıkar. Değişiklik yalnızca dosya bilgisinden (`os.stat`: ana dosyanın ve boş olmayan `-wal` dosyasının değişme zamanı) anlaşılır, içerik okunmaz; dashboard'un salt okuma bağlantısı bu zamanı değiştirmez (testli). Yedek uyarısı ana mesaj olabilir, ama yalnızca daha öncelikli bir mesaj (değeri bilinmeyen hesap, eski fiyat, vade, fazla nakit) yoksa; ana mesajın altında tekrar edilmez. `portfoy_durum.py`'nin 7 günlük uyarısı değişmedi.
 
 ### API uçları (yalnızca GET)
 
 | Uç | İçerik |
 |---|---|
 | `/api/saglik` | Veritabanı durumu, salt okuma doğrulaması (`PRAGMA query_only`), şema sürümü, yayımlanmış son TÜFE ayı, demo mu |
-| `/api/genel-bakis?donem=ay` (`ceyrek`, `yil`) | Ana mesaj, toplam değer, bugüne kadarki dönem değişimi ve TÜFE'si yayımlanmış son ay sonuna kadarki reel dönem (nominal ve reel), kovalar (hedefe kalan dahil), strateji ayaklarının hedef ve gerçek ağırlığı, dengelemeye kalan gün, fiyat tazeliği (en eski fiyat tarihi), tampon, uyarılar, son yedek, boş veritabanı bayrağı |
-| `/api/aylik-seri` | Ay sonu değerleri (toplam ve kovalar), birikimli yatırılan para, reel değerler ve geçici (TÜFE'si bekleniyor) bayrağı, bugünkü nokta |
-| `/api/varliklar?tarih=` | Kova, ayak, varlık ve hesap kırılımı: miktar, fiyat (tarih ve kaynakla), değer (yoksa kısa neden), FIFO maliyet, toplam içindeki pay, hesap türü ve kurum adı, sıfır bakiye işareti (`sifir_bakiye`) |
+| `/api/genel-bakis?donem=ay` (`ceyrek`, `yil`) | Ana mesaj, toplam değer, bugüne kadarki dönem değişimi ve TÜFE'si yayımlanmış son ay sonuna kadarki reel dönem (nominal ve reel; yeni para ve açılış bakiyesi ayrı, açılıştan bu yana bayrağı ve kapsam notu), TÜFE dosyası güncel değilse notu, kovalar (hedefe kalan dahil), strateji ayaklarının hedef ve gerçek ağırlığı, dengelemeye kalan gün, fiyat tazeliği (en eski fiyat tarihi), tampon, uyarılar, son yedek, boş veritabanı bayrağı |
+| `/api/aylik-seri` | Ay sonu değerleri (toplam ve kovalar), birikimli yatırılan para, reel değerler ve geçici (TÜFE'si bekleniyor) bayrağı, bugünkü nokta, ay sonu sayısı, grafik çizilemiyorsa yerine gösterilecek cümle (nominal ve reel), yatırılan para hesaplanamıyorsa nedeni |
+| `/api/varliklar?tarih=` | Kova, ayak, varlık ve hesap kırılımı: miktar, fiyat (tarih ve kaynakla), değer (yoksa kısa neden), FIFO maliyet, toplam içindeki pay, hesap türü ve kurum adı, sıfır bakiye işareti (`sifir_bakiye`), açık vadeler (bitiş, kalan gün, beklenen kâr payı; yalnızca bilgi) |
 | `/api/kurallar` | Kural metinleri, sabitler ve değişimin hesaplanma yöntemi |
 | `/api/logolar` | Yerel simge klasöründeki kod → adres eşlemesi (demoda ve klasör yoksa boş) |
 
@@ -705,6 +731,7 @@ Tutarlar ve yüzdeler ondalık noktalı metin olarak döner (`"1234.56"`); aray�
 ### Görünüm
 
 - Yazı: gövde, etiket, tablo ve bütün liste rakamları Inter (tabular rakam, 400 ve 600). Başlık yazı tipi Fraunces yalnızca ana mesajda, toplam varlık rakamında ve bölüm başlıklarındadır; tek kalınlıktır (400) ve `arayuz/src/index.css`'teki tek token'dan (`--font-display`) gelir. `arayuz/src/yazitipi.test.ts` font dosyalarının cmap tablosundan ₺ ve Türkçe harflerin (ğ Ğ ş Ş ı İ ç Ç ö Ö ü Ü) varlığını denetler.
+- Varlık renkleri sabittir (`arayuz/src/index.css`); gümüşün kendi rengi vardır (`--color-gumus`, soğuk nötr gümüş; altının sıcak tonundan ayrı) ve ikonu külçedir.
 - Dağılım çubuğu: strateji ayakları sabit varlık renkleriyle, diğer kovalar nötr grilerle; genişlikler API'nin toplam içindeki paylarıdır. Dilimin altında pay ve ad yazar (sığmayan dar dilimde ve 640 px altında yazmaz). Fareyle ya da klavyeyle (çubuk tek Tab durağı; ok tuşları, Home, End) dilim üzerinde ad, tutar ve pay görünür.
 - Geniş ekran: içerik en fazla 1600 px, menünün sağındaki alanda ortalı; zemin `html` ve `body`'de koyu.
 
@@ -766,7 +793,7 @@ gitleaks 8.30.1 kullanılır. Resmî sürüm sayfasından indirilir, SHA-256'sı
 - **pytest** (Linux ve Windows): `tests/` klasörünü çalıştırır. `veritabani_dogrulama.py` da bu testlerden biridir.
 - **pip-audit** (Linux): `requirements-kilit.txt`'i, yani dolaylı bağımlılıklar dahil bütün Python paketlerini tarar.
 - **arayuz** (Linux): `npm ci` (kurulum betikleri `arayuz/.npmrc` ile kapalı), `npm audit --audit-level=high`, OpenAPI tiplerinin güncelliği (`npm run tip` sonrası `git diff`), `tsc --noEmit`, Vitest, derleme.
-- **uctan-uca** (Linux): Arayüzü derler, Playwright Chromium'u kurar, `baslat.py --demo` ile uydurma veriyle sayfayı açar; konsol hatası ve `127.0.0.1` dışına istek olmadığını denetler. Windows'ta çalışmaz (dakika maliyeti).
+- **uctan-uca** (Linux): Arayüzü derler, Playwright Chromium'u kurar, `baslat.py --demo` ile uydurma veriyle sayfayı açar; konsol hatası ve `127.0.0.1` dışına istek olmadığını denetler. Ardından aynı denetimleri kısa geçmişli demoyla (`baslat.py --demo --senaryo kisa`, `playwright.kisa.config.ts`) yapar; port sabit olduğu için iki çalışma art arda gelir. Windows'ta çalışmaz (dakika maliyeti).
 
 İş akışı yalnızca okuma yetkisiyle çalışır ve hiç secret kullanmaz. Action'lar tam commit SHA'sıyla sabitlenmiştir. CI yalnızca Python 3.14'te test eder.
 

@@ -184,6 +184,12 @@ DASHBOARD_PORT = 8765
 # 5 iş günü eşiği dashboard'da sürekli uyarı üretirdi; 35 gün, aylık rutinin bir hafta gecikmesine izin verir.
 # portfoy_durum.py'nin kendi uyarısı (5 iş günü) değişmez.
 DASHBOARD_FIYAT_ESKI_GUN = 35
+# Açılış (ACILIS) değeri için yaklaşık fiyat: açılış günü ya da öncesine ait fiyat yoksa, açılıştan sonraki en
+# fazla bu kadar takvim günü içindeki ilk fiyat kullanılır ve ekranda "yaklaşık" diye etiketlenir. Gerekçe: banka
+# geçmiş tarihli fiyat vermediği için açılış günü fiyatı sonradan girilemeyebilir; bir hafta, haftalık fiyat
+# girişinde açılış haftasının fiyatını kapsar. Yalnızca açılış değeri (dış akış ve "açılıştan bu yana"nın
+# başlangıcı) içindir; günlük değerlemede geleceğe bakılmaz. Daha geç ilk fiyatta değer "hesaplanamadı" kalır.
+ACILIS_YAKLASIK_FIYAT_GUN = 7
 # Yıllık dengeleme günü (ay, gün). Ara dönemde dengeleme yapılmaz, sapma bandı yoktur.
 DENGELEME_AY_GUN = (12, 31)
 # Strateji portföyünün ay sonu reel düşüşü bu yüzdeyi geçerse: satış yok, sonraki dengeleme gününde

@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 
 import {
   aylikSeriGetir,
+  type AylikSeri as AylikSeriVerisi,
   type AyakAgirligi,
   type Donem,
   type DonemDegisimi,
@@ -79,11 +80,17 @@ interface DegisimOzellikleri {
 /**
  * Nominal seçiliyken bugüne kadarki değişim; reel rakam yerine "reel: Kasım TÜFE'si 05.12'de" yazar (içinde
  * bulunulan ayın TÜFE'si yayımlanmadı). Reel seçiliyken TÜFE'si yayımlanmış son ay sonuna kadarki değişim,
- * reel ve nominal birlikte.
+ * reel ve nominal birlikte. Reel dönem yoksa (ör. açılış, TÜFE'si yayımlanmış son aydan sonra) reel rakamın
+ * yerine API'nin nedeni yazar; nominal satırı yine bugüne kadarki dönemden görünür (her getiri nominal ve reel
+ * birlikte). Burada hesap yok: yalnızca hangi API alanının gösterileceği seçilir.
  */
 function Degisim({ toplam, olcu, donem, donemDegistir, hareket, nasilHesaplanir }: DegisimOzellikleri) {
-  const d: DonemDegisimi | null = olcu === "nominal" ? toplam.donem : toplam.reel_donem;
   const reelSecili = olcu === "reel";
+  const reelDonemYok = reelSecili && toplam.reel_donem == null;
+  const d: DonemDegisimi = reelSecili && toplam.reel_donem != null ? toplam.reel_donem : toplam.donem;
+  const reelYuzde = reelDonemYok ? null : d.reel.yuzde;
+  const reelNotu = reelDonemYok ? toplam.reel_donem_notu : d.reel.notu;
+  const ayniNeden = d.nominal_yuzde == null && reelYuzde == null && d.nominal_notu === reelNotu;
   return (
     // Geniş ekranda etiketle rakam arası açılmasın: blok en fazla 30rem (1440 px'te sütun zaten daha dar)
     <div data-testid="degisim" className="max-w-[30rem]">
@@ -91,66 +98,77 @@ function Degisim({ toplam, olcu, donem, donemDegistir, hareket, nasilHesaplanir 
         <h3 className={ETIKET}>Değişim</h3>
         <SecimGrubu etiket="Dönem" secenekler={DONEMLER} secili={donem} degistir={donemDegistir} />
       </div>
-      {d == null ? (
-        <p className="mt-3 text-sm text-ikincil">{toplam.reel_donem_notu}</p>
-      ) : (
-        <>
-          <p className="mt-3 text-xs text-ikincil" data-testid="degisim-basligi">
-            {d.baslik}
-            {reelSecili ? " · TÜFE'si yayımlanmış son ay" : ""}
-          </p>
-          <p className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <span className={KART_RAKAMI} data-testid="degisim-birincil">
-              <Rakam deger={reelSecili ? d.reel.yuzde : d.nominal_yuzde} bicim="yuzdeIsaretli" hareket={hareket} />
-            </span>
-            <span className="text-sm text-ikincil">{reelSecili ? "reel" : "nominal"}</span>
-            {/* Diğer ölçü her zaman yanında: rakam yoksa nedeni (ör. "reel: Kasım TÜFE'si 05.12'de") */}
-            <span className="text-sm text-ikincil" data-testid="degisim-ikincil">
-              {reelSecili ? (
-                d.nominal_yuzde == null ? (
-                  <>nominal: {d.nominal_notu ?? "—"}</>
-                ) : (
-                  <>nominal <span className="text-metin"><Rakam deger={d.nominal_yuzde} bicim="yuzdeIsaretli"
-                                                                hareket={hareket} /></span></>
-                )
-              ) : d.reel.yuzde == null ? (
-                <span data-testid="reel-bekleniyor">reel: {d.reel.notu ?? "—"}</span>
-              ) : (
-                <>reel <span className="text-metin"><Rakam deger={d.reel.yuzde} bicim="yuzdeIsaretli"
-                                                           hareket={hareket} /></span></>
-              )}
-            </span>
-          </p>
-          {/* Birincil rakam yoksa nedeni rakamın hemen altında (TÜFE notu nominalin nedenini ezmez) */}
-          {reelSecili && d.reel.yuzde == null && d.reel.notu ? (
-            <p className="mt-1 text-xs text-ikincil" data-testid="birincil-notu">{d.reel.notu}</p>
+      <p className="mt-3 text-xs text-ikincil" data-testid="degisim-basligi">
+        {d.baslik}
+        {reelSecili && !reelDonemYok ? " · TÜFE'si yayımlanmış son ay" : ""}
+      </p>
+      {d.kapsam_notu ? (
+        <p className="text-xs text-ikincil" data-testid="kapsam-notu">{d.kapsam_notu}</p>
+      ) : null}
+      {/* Açılış değeri sonraki bir günün fiyatıyla bulunduysa görünür etiket (API metni) */}
+      {d.yaklasik_notu ? (
+        <p className="text-xs text-ikincil" data-testid="yaklasik-notu">{d.yaklasik_notu}</p>
+      ) : null}
+      <p className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className={KART_RAKAMI} data-testid="degisim-birincil">
+          <Rakam deger={reelSecili ? reelYuzde : d.nominal_yuzde} bicim="yuzdeIsaretli" hareket={hareket} />
+        </span>
+        <span className="text-sm text-ikincil">{reelSecili ? "reel" : "nominal"}</span>
+        {/* Diğer ölçü her zaman yanında: rakam yoksa nedeni (ör. "reel: Kasım TÜFE'si 05.12'de") */}
+        <span className="text-sm text-ikincil" data-testid="degisim-ikincil">
+          {ayniNeden ? (
+            // İki ölçünün de rakamı aynı nedenle yok: neden bir kez, birincil rakamın altında yazılır
+            <>{reelSecili ? "nominal" : "reel"} —</>
+          ) : reelSecili ? (
+            d.nominal_yuzde == null ? (
+              <>nominal: {d.nominal_notu ?? "—"}</>
+            ) : (
+              <>nominal <span className="text-metin"><Rakam deger={d.nominal_yuzde} bicim="yuzdeIsaretli"
+                                                            hareket={hareket} /></span></>
+            )
+          ) : reelYuzde == null ? (
+            <span data-testid="reel-bekleniyor">reel: {reelNotu ?? "—"}</span>
+          ) : (
+            <>reel <span className="text-metin"><Rakam deger={reelYuzde} bicim="yuzdeIsaretli"
+                                                       hareket={hareket} /></span></>
+          )}
+        </span>
+      </p>
+      {/* Birincil rakam yoksa nedeni rakamın hemen altında (TÜFE notu nominalin nedenini ezmez) */}
+      {reelSecili && reelYuzde == null && reelNotu ? (
+        <p className="mt-1 text-xs text-ikincil" data-testid="birincil-notu">{reelNotu}</p>
+      ) : null}
+      {!reelSecili && d.nominal_yuzde == null && d.nominal_notu ? (
+        <p className="mt-1 text-xs text-ikincil" data-testid="birincil-notu">{d.nominal_notu}</p>
+      ) : null}
+      {d.degisim_tl != null && reelSecili ? (
+        <p className="mt-4 text-xs text-ikincil" data-testid="tutarlar-nominal">Tutarlar nominal TL</p>
+      ) : null}
+      {d.degisim_tl != null ? (
+        <dl className={`${reelSecili ? "mt-1" : "mt-4"} grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 text-sm`}>
+          <dt className="text-ikincil">Değerdeki değişim</dt>
+          <dd className="text-right"><Rakam deger={d.degisim_tl} bicim="tl" hareket={hareket} /></dd>
+          <dt className="text-ikincil">Yeni eklenen para</dt>
+          <dd className="text-right"><Rakam deger={d.yeni_para_tl} bicim="tl" hareket={hareket} /></dd>
+          {/* Açılış bakiyesi yeni para değildir; dönemde açılış varsa ayrı satır (değeri bilinmiyorsa "—") */}
+          {d.acilis_tl !== "0.00" ? (
+            <>
+              <dt className="text-ikincil" data-testid="acilis-satiri">Açılış bakiyesi (yeni para değil)</dt>
+              <dd className="text-right"><Rakam deger={d.acilis_tl} bicim="tl" hareket={hareket} /></dd>
+            </>
           ) : null}
-          {!reelSecili && d.nominal_yuzde == null && d.nominal_notu ? (
-            <p className="mt-1 text-xs text-ikincil" data-testid="birincil-notu">{d.nominal_notu}</p>
-          ) : null}
-          {d.degisim_tl != null && reelSecili ? (
-            <p className="mt-4 text-xs text-ikincil" data-testid="tutarlar-nominal">Tutarlar nominal TL</p>
-          ) : null}
-          {d.degisim_tl != null ? (
-            <dl className={`${reelSecili ? "mt-1" : "mt-4"} grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 text-sm`}>
-              <dt className="text-ikincil">Değerdeki değişim</dt>
-              <dd className="text-right"><Rakam deger={d.degisim_tl} bicim="tl" hareket={hareket} /></dd>
-              <dt className="text-ikincil">Yeni eklenen para</dt>
-              <dd className="text-right"><Rakam deger={d.net_dis_akis_tl} bicim="tl" hareket={hareket} /></dd>
-              <dt className="text-ikincil">Fiyat değişiminden (yaklaşık)</dt>
-              <dd className="text-right"><Rakam deger={d.piyasa_etkisi_tl} bicim="tl" hareket={hareket} /></dd>
-            </dl>
-          ) : null}
-          <p className="mt-3 text-xs text-ikincil">
-            {d.yontem_kisa}{" "}
-            <button type="button" onClick={nasilHesaplanir}
-                    className="text-metin underline decoration-soluk underline-offset-2 transition-colors duration-150
-                               hover:decoration-metin">
-              Nasıl hesaplanır
-            </button>
-          </p>
-        </>
-      )}
+          <dt className="text-ikincil">Fiyat değişiminden (yaklaşık)</dt>
+          <dd className="text-right"><Rakam deger={d.piyasa_etkisi_tl} bicim="tl" hareket={hareket} /></dd>
+        </dl>
+      ) : null}
+      <p className="mt-3 text-xs text-ikincil">
+        {d.yontem_kisa}{" "}
+        <button type="button" onClick={nasilHesaplanir}
+                className="text-metin underline decoration-soluk underline-offset-2 transition-colors duration-150
+                           hover:decoration-metin">
+          Nasıl hesaplanır
+        </button>
+      </p>
     </div>
   );
 }
@@ -187,25 +205,57 @@ function UstBlok(o: DegisimOzellikleri & { veri: GenelBakisVerisi; olcuDegistir:
   );
 }
 
+/**
+ * Grafik çizilemiyorsa (değeri olan iki nokta yok: ilk ay sonu gelmedi, fiyatı olmayan hesap var, reel değeri olan
+ * nokta az) API'nin tek cümlesi ve bugünkü değer. Tek noktalı çizgi ya da boş eksen çizilmez.
+ */
+function GrafikYerine({ notu, veri, olcu }: { notu: string; veri: AylikSeriVerisi; olcu: Olcu }) {
+  const bugun = veri.noktalar.find((n) => n.ay_ici);
+  return (
+    <div className="mt-6 flex flex-col gap-3" data-testid="grafik-yerine">
+      <p className="text-sm text-ikincil">{notu}</p>
+      {bugun && bugun.toplam_tl != null ? (
+        <p className="text-sm" data-testid="grafik-yerine-bugun">
+          <span className="text-ikincil">
+            Bugünkü değer{olcu === "reel" ? " (nominal)" : ""} · {tarih(bugun.tarih)}
+          </span>{" "}
+          <span className="font-semibold">{tl(bugun.toplam_tl)}</span>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function GrafikAlani({ olcu }: { olcu: Olcu }) {
   const sorgu = useQuery({ queryKey: ["aylik-seri"], queryFn: aylikSeriGetir });
   if (sorgu.isPending) return <div className="mt-4"><Iskelet satir={6} /></div>;
   if (sorgu.isError) return <div className="mt-4"><DurumMesaji hata metin={hataMetni(sorgu.error)} /></div>;
-  if (sorgu.data.noktalar.length === 0) {
-    return <p className="mt-4 text-sm text-ikincil">Henüz ay sonu noktası yok.</p>;
+  const veri = sorgu.data;
+  const grafikNotu = olcu === "nominal" ? veri.grafik_notu : veri.reel_grafik_notu;
+  if (grafikNotu != null || veri.noktalar.length === 0) {
+    return (
+      <>
+        <GrafikYerine notu={grafikNotu ?? "Henüz ay sonu noktası yok."} veri={veri} olcu={olcu} />
+        {olcu === "reel" ? <p className="mt-2 text-xs text-ikincil">{veri.reel_aciklama}</p> : null}
+      </>
+    );
   }
   // Bekleyen TÜFE notu serinin kendisinden (birden çok ay beklenebilir)
-  const bekleyenNotu = olcu === "reel" ? sorgu.data.reel_bekleyen_notu : null;
+  const bekleyenNotu = olcu === "reel" ? veri.reel_bekleyen_notu : null;
+  // Yatırılan para çizgisinin hiç noktası yoksa açıklamada da yer almaz; nedeni altta (API notu)
+  const yatirilanVar = veri.noktalar.some((n) => (olcu === "nominal" ? n.yatirilan_tl : n.yatirilan_reel_tl) != null);
   return (
     <>
-      <div className="mt-4 min-h-64 flex-1"><AylikGrafik veri={sorgu.data.noktalar} olcu={olcu} /></div>
+      <div className="mt-4 min-h-64 flex-1"><AylikGrafik veri={veri.noktalar} olcu={olcu} /></div>
       <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-ikincil" data-testid="grafik-aciklamasi">
         <span className="flex items-center gap-2">
           <span aria-hidden="true" className="h-px w-4 bg-metin" /> Toplam varlık
         </span>
-        <span className="flex items-center gap-2">
-          <span aria-hidden="true" className="h-px w-4 bg-soluk" /> Yatırılan para (birikimli net dış akış)
-        </span>
+        {yatirilanVar ? (
+          <span className="flex items-center gap-2">
+            <span aria-hidden="true" className="h-px w-4 bg-soluk" /> Yatırılan para (açılış bakiyesi + net yeni para)
+          </span>
+        ) : null}
         {olcu === "nominal" ? (
           <span className="flex items-center gap-2">
             <span aria-hidden="true" className="size-2 rounded-full border border-metin" /> bugün (ay içi)
@@ -217,7 +267,14 @@ function GrafikAlani({ olcu }: { olcu: Olcu }) {
           </span>
         ) : null}
       </div>
-      {olcu === "reel" ? <p className="mt-2 text-xs text-ikincil">{sorgu.data.reel_aciklama}</p> : null}
+      {veri.yatirilan_notu ? (
+        <p className="mt-2 text-xs text-ikincil" data-testid="yatirilan-notu">{veri.yatirilan_notu}</p>
+      ) : null}
+      {yatirilanVar && veri.yaklasik_notu ? (
+        // Yatırılan para çizgisi açılış değeriyle başlar; değer sonraki bir günün fiyatıyla bulunduysa etiket
+        <p className="mt-2 text-xs text-ikincil" data-testid="grafik-yaklasik-notu">{veri.yaklasik_notu}</p>
+      ) : null}
+      {olcu === "reel" ? <p className="mt-2 text-xs text-ikincil">{veri.reel_aciklama}</p> : null}
     </>
   );
 }
@@ -394,12 +451,19 @@ function VeriDurumu({ veri }: { veri: GenelBakisVerisi }) {
       ) : null}
       <dl className="mt-4 grid grid-cols-[6.5rem_1fr] gap-x-4 gap-y-3 text-sm">
         <dt className="text-xs leading-5 text-ikincil">Son yedek</dt>
-        <dd className={`flex items-start gap-2 ${veri.son_yedek.uyari ? "text-metin" : ""}`}>
+        <dd className={`flex items-start gap-2 ${veri.son_yedek.uyari ? "text-metin" : ""}`} data-testid="son-yedek">
           {veri.son_yedek.uyari ? <UyariIkonu className="mt-0.5 text-ikincil" /> : null}
           {veri.son_yedek.metin}
         </dd>
         <dt className="text-xs leading-5 text-ikincil">TÜFE</dt>
-        <dd>{veri.tufe.son_ay ? `son yayımlanan: ${ay(veri.tufe.son_ay)}` : (veri.tufe.bilgi ?? "veri yok")}</dd>
+        <dd>
+          {veri.tufe.son_ay ? `son yayımlanan: ${ay(veri.tufe.son_ay)}` : (veri.tufe.bilgi ?? "veri yok")}
+          {veri.tufe.guncel_degil_notu ? (
+            <span className="block text-xs text-ikincil" data-testid="tufe-guncel-degil">
+              {veri.tufe.guncel_degil_notu}
+            </span>
+          ) : null}
+        </dd>
         <dt className="text-xs leading-5 text-ikincil">Fiyatlar</dt>
         <dd data-testid="tazelik">
           {t.satirlar.length === 0

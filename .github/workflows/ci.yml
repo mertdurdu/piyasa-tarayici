@@ -187,6 +187,11 @@ jobs:
         env:
           PYTHON: python
         run: npx playwright test
+      - name: Playwright, kısa geçmişli demo (baslat.py --demo --senaryo kisa)
+        working-directory: arayuz
+        env:
+          PYTHON: python
+        run: npx playwright test -c playwright.kisa.config.ts
       - name: Kişisel dosya yok (sonra)
         if: ${{ !cancelled() }}
         run: |
