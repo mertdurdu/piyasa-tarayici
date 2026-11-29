@@ -197,6 +197,8 @@ export interface components {
             reel_grafik_notu: string | null;
             /** Tarih */
             tarih: string;
+            /** Yaklasik Notu */
+            yaklasik_notu: string | null;
             /** Yatirilan Notu */
             yatirilan_notu: string | null;
         };
@@ -243,6 +245,8 @@ export interface components {
             reel: components["schemas"]["ReelDegisim"];
             /** Son Deger Tl */
             son_deger_tl: string | null;
+            /** Yaklasik Notu */
+            yaklasik_notu: string | null;
             /** Yeni Para Tl */
             yeni_para_tl: string | null;
             /** Yontem */

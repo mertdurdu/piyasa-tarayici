@@ -13,7 +13,8 @@ ve klasör boş değilse durur. Kayıtlar komut satırının kullandığı doğr
 - "kisa": ilk gerçek açılışın DURUMUNU (rakamlarını değil) taklit eder: açılış bugünden 15 gün önce tek
   ACILIS işlemiyle (maliyeti bilinmeyen bakiyeler), ardından bir YATIRMA ve birkaç ALIS; iki bankada
   kovasız vadesiz hesap, iki boş acil hesabı, acil kovasında vadeli katılma hesabı, plan dışında gümüş ve üç
-  uydurma coin, bir varlığın fiyatı hiç yok, gümüşün fiyatı 35 günden eski. Ay sonu noktası en fazla bir.
+  uydurma coin, bir varlığın fiyatı hiç yok, gümüşün fiyatı 35 günden eski. Gram altının ilk fiyatı açılıştan
+  6 gün sonra (açılış değeri yaklaşık), bir coin'in fiyatı ₺1'in altında. Ay sonu noktası en fazla bir.
 
 Kullanım: baslat.py --demo [--senaryo kisa] [--tamponsuz] (geçici klasör açar, çıkışta siler). Testler de bu
 modülü kullanır.
@@ -62,6 +63,11 @@ KISA_VADE_KALAN_GUN = 22
 KISA_FIYATSIZ = "COINC"
 KISA_ESKI_FIYATLI = "gram_gumus"
 KISA_ESKI_FIYAT_GUN = 40
+# Gram altının ilk fiyatı açılıştan bu kadar gün sonra (banka geçmiş fiyat vermez; açılış değeri yaklaşık,
+# config.ACILIS_YAKLASIK_FIYAT_GUN içinde). Altın alımı da o gün.
+KISA_ALTIN_ILK_FIYAT_GUN = 6
+# Fiyatı ₺1'in altında olan coin (fiyat hassasiyeti: 4 anlamlı basamak)
+KISA_KUCUK_FIYATLI = "COINB"
 
 
 @dataclass(frozen=True)
@@ -282,12 +288,12 @@ KISA_HESAPLAR = [
 KISA_ACILIS = {
     "vadesiz_a": 41_250, "vadesiz_b": 8_400, "acil_vadeli": 60_000, "strateji_tl": 24_000,
     "altin": 9.5, "fon_tmg": 3_150, "fon_dze": 5_400, "gumus": 180,
-    "coin_a": 0.004, "coin_b": 0.35, "coin_c": 320,
+    "coin_a": 0.004, "coin_b": 5_200, "coin_c": 320,
 }
 # Fiyat yürüyüşü (günlük): başlangıç TL, günlük oynaklık
 KISA_FIYAT_MODELI = {
     "gram_altin": (4_350.0, 0.009), "gram_gumus": (52.0, 0.012), "TMG": (3.85, 0.010), "DZE": (2.10, 0.014),
-    "COINA": (3_850_000.0, 0.030), "COINB": (145_000.0, 0.035),
+    "COINA": (3_850_000.0, 0.030), "COINB": (0.6131, 0.035),
 }
 
 
@@ -327,7 +333,7 @@ def _kisa_olustur(b, rastgele, bugun):
             for t, f in seriler[kod].items() if ilk - timedelta(days=5) <= t < bugun and t.weekday() < 5
         ], bugun=bugun)
     elle_gunleri = {
-        "gram_altin": [ilk, ilk + timedelta(days=4), bugun - timedelta(days=2)],
+        "gram_altin": [ilk + timedelta(days=KISA_ALTIN_ILK_FIYAT_GUN), bugun - timedelta(days=2)],
         "COINA": [ilk, bugun - timedelta(days=1)],
         "COINB": [ilk, bugun - timedelta(days=6)],
         KISA_ESKI_FIYATLI: [eski_gun],
@@ -348,7 +354,8 @@ def _kisa_olustur(b, rastgele, bugun):
             bacaklar.append(Bacak(kod, int(round(miktar * vt.OLCEK)), None))
     pk.islem_kaydet(b, ilk.isoformat(), "ACILIS", bacaklar, bugun=bugun)
 
-    # Açılıştan sonra: bir maaş yatırması, ardından fon ve altın alımları (bunların maliyeti bilinir)
+    # Açılıştan sonra: bir maaş yatırması, ardından fon ve altın alımları (bunların maliyeti bilinir). Altın, ilk
+    # fiyatının girildiği gün alınır.
     yatirma_gunu = ilk + timedelta(days=3)
     alis_gunu = ilk + timedelta(days=4)
     pk.islem_kaydet(b, yatirma_gunu.isoformat(), "YATIRMA", [Bacak("vadesiz_a", _kurus(38_500) * TL_ADIM)],
@@ -356,7 +363,7 @@ def _kisa_olustur(b, rastgele, bugun):
     _alis(b, alis_gunu, "fon_tmg", "vadesiz_a", "TMG", _kurus(12_000), bugun)
     _alis(b, alis_gunu, "fon_dze", "vadesiz_a", "DZE", _kurus(6_500), bugun)
     _aktar(b, alis_gunu, "vadesiz_a", "vadesiz_b", _kurus(9_000), bugun)
-    _alis(b, alis_gunu, "altin", "vadesiz_b", "gram_altin", _kurus(9_000), bugun)
+    _alis(b, ilk + timedelta(days=KISA_ALTIN_ILK_FIYAT_GUN), "altin", "vadesiz_b", "gram_altin", _kurus(9_000), bugun)
 
     # Acil durum kovasında vadeli katılma: açılış gününde başladı, bitişi KISA_VADE_KALAN_GUN gün sonra
     pk.vade_ac(b, "acil_vadeli", ilk.isoformat(), (bugun + timedelta(days=KISA_VADE_KALAN_GUN)).isoformat(),

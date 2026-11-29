@@ -138,6 +138,43 @@ describe("Genel Bakış", () => {
     expect(screen.getByTestId("degisim").textContent).toContain("TÜFE verisi yok; reel değer hesaplanamadı.");
   });
 
+  it("reel dönem yokken de nominal satırı görünür (açılış TÜFE'si yayımlanmış son aydan sonra)", async () => {
+    const neden = "Reel değişim henüz yok: TÜFE'si yayımlanmış son ay Ekim 2026, ilk kayıt 16.11.2026. Kasım TÜFE'si 05.12'de.";
+    const veri = genelBakis("ay");
+    veri.toplam.donem = { ...veri.toplam.donem, baslik: "Açılıştan bu yana (16.11.2026 sonrası)", acilistan: true,
+      nominal_yuzde: "0.32", yaklasik_notu: "yaklaşık: Gram altın açılış değeri 21.11 fiyatıyla" };
+    veri.toplam.reel_donem = null;
+    veri.toplam.reel_donem_notu = neden;
+    api({ "/api/genel-bakis?donem=ay": { govde: veri } });
+    const kullanici = userEvent.setup();
+    cizim(<GenelBakis />);
+    await screen.findByText("₺716.816,27");
+    await kullanici.click(screen.getByRole("button", { name: "Reel" }));
+    // Reel rakam yok, nedeni birincil rakamın altında; nominal yanında; başlık bugüne kadarki dönem
+    expect(screen.getByTestId("degisim-birincil").textContent).toBe("—");
+    expect(screen.getByTestId("birincil-notu").textContent).toBe(neden);
+    expect(screen.getByTestId("degisim-ikincil").textContent).toBe("nominal +%0,32");
+    expect(screen.getByTestId("degisim-basligi").textContent).toBe("Açılıştan bu yana (16.11.2026 sonrası)");
+    expect(screen.getByTestId("yaklasik-notu").textContent).toBe("yaklaşık: Gram altın açılış değeri 21.11 fiyatıyla");
+    expect(screen.getByTestId("tutarlar-nominal")).toBeTruthy();
+  });
+
+  it("açılış değeri yaklaşıksa nominalde de görünür etiket", async () => {
+    const veri = genelBakis("ay");
+    veri.toplam.donem = { ...veri.toplam.donem, yaklasik_notu: "yaklaşık: Gram altın açılış değeri 21.11 fiyatıyla" };
+    api({ "/api/genel-bakis?donem=ay": { govde: veri } });
+    cizim(<GenelBakis />);
+    expect((await screen.findByTestId("yaklasik-notu")).textContent)
+      .toBe("yaklaşık: Gram altın açılış değeri 21.11 fiyatıyla");
+  });
+
+  it("yaklaşık etiketi yoksa satır da yok", async () => {
+    api();
+    cizim(<GenelBakis />);
+    await screen.findByText("₺716.816,27");
+    expect(screen.queryByTestId("yaklasik-notu")).toBeNull();
+  });
+
   it("prefers-reduced-motion açıkken seçim değişse de geçiş yok", async () => {
     hareketTercihi.azaltilmis = true;
     api();
@@ -344,6 +381,14 @@ describe("Genel Bakış: kısa geçmiş (Parça 2b)", () => {
     cizim(<GenelBakis />);
     expect((await screen.findByTestId("yatirilan-notu")).textContent).toBe(notu);
     expect(screen.getByTestId("grafik-aciklamasi").textContent).not.toContain("Yatırılan para");
+  });
+
+  it("yatırılan para çizgisindeki açılış değeri yaklaşıksa grafiğin altında etiket", async () => {
+    const seri = { ...aylikSeri, yaklasik_notu: "yaklaşık: Gram altın açılış değeri 21.11 fiyatıyla" };
+    api({ "/api/aylik-seri": { govde: seri } });
+    cizim(<GenelBakis />);
+    expect((await screen.findByTestId("grafik-yaklasik-notu")).textContent)
+      .toBe("yaklaşık: Gram altın açılış değeri 21.11 fiyatıyla");
   });
 
   it("açılıştan bu yana: kapsam notu görünür; açılış bakiyesi yeni para satırına girmez, ayrı satırda", async () => {

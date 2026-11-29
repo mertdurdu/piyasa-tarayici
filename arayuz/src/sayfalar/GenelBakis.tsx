@@ -80,12 +80,17 @@ interface DegisimOzellikleri {
 /**
  * Nominal seçiliyken bugüne kadarki değişim; reel rakam yerine "reel: Kasım TÜFE'si 05.12'de" yazar (içinde
  * bulunulan ayın TÜFE'si yayımlanmadı). Reel seçiliyken TÜFE'si yayımlanmış son ay sonuna kadarki değişim,
- * reel ve nominal birlikte.
+ * reel ve nominal birlikte. Reel dönem yoksa (ör. açılış, TÜFE'si yayımlanmış son aydan sonra) reel rakamın
+ * yerine API'nin nedeni yazar; nominal satırı yine bugüne kadarki dönemden görünür (her getiri nominal ve reel
+ * birlikte). Burada hesap yok: yalnızca hangi API alanının gösterileceği seçilir.
  */
 function Degisim({ toplam, olcu, donem, donemDegistir, hareket, nasilHesaplanir }: DegisimOzellikleri) {
-  const d: DonemDegisimi | null = olcu === "nominal" ? toplam.donem : toplam.reel_donem;
   const reelSecili = olcu === "reel";
-  const ayniNeden = d != null && d.nominal_yuzde == null && d.reel.yuzde == null && d.nominal_notu === d.reel.notu;
+  const reelDonemYok = reelSecili && toplam.reel_donem == null;
+  const d: DonemDegisimi = reelSecili && toplam.reel_donem != null ? toplam.reel_donem : toplam.donem;
+  const reelYuzde = reelDonemYok ? null : d.reel.yuzde;
+  const reelNotu = reelDonemYok ? toplam.reel_donem_notu : d.reel.notu;
+  const ayniNeden = d.nominal_yuzde == null && reelYuzde == null && d.nominal_notu === reelNotu;
   return (
     // Geniş ekranda etiketle rakam arası açılmasın: blok en fazla 30rem (1440 px'te sütun zaten daha dar)
     <div data-testid="degisim" className="max-w-[30rem]">
@@ -93,79 +98,77 @@ function Degisim({ toplam, olcu, donem, donemDegistir, hareket, nasilHesaplanir 
         <h3 className={ETIKET}>Değişim</h3>
         <SecimGrubu etiket="Dönem" secenekler={DONEMLER} secili={donem} degistir={donemDegistir} />
       </div>
-      {d == null ? (
-        <p className="mt-3 text-sm text-ikincil">{toplam.reel_donem_notu}</p>
-      ) : (
-        <>
-          <p className="mt-3 text-xs text-ikincil" data-testid="degisim-basligi">
-            {d.baslik}
-            {reelSecili ? " · TÜFE'si yayımlanmış son ay" : ""}
-          </p>
-          {d.kapsam_notu ? (
-            <p className="text-xs text-ikincil" data-testid="kapsam-notu">{d.kapsam_notu}</p>
+      <p className="mt-3 text-xs text-ikincil" data-testid="degisim-basligi">
+        {d.baslik}
+        {reelSecili && !reelDonemYok ? " · TÜFE'si yayımlanmış son ay" : ""}
+      </p>
+      {d.kapsam_notu ? (
+        <p className="text-xs text-ikincil" data-testid="kapsam-notu">{d.kapsam_notu}</p>
+      ) : null}
+      {/* Açılış değeri sonraki bir günün fiyatıyla bulunduysa görünür etiket (API metni) */}
+      {d.yaklasik_notu ? (
+        <p className="text-xs text-ikincil" data-testid="yaklasik-notu">{d.yaklasik_notu}</p>
+      ) : null}
+      <p className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className={KART_RAKAMI} data-testid="degisim-birincil">
+          <Rakam deger={reelSecili ? reelYuzde : d.nominal_yuzde} bicim="yuzdeIsaretli" hareket={hareket} />
+        </span>
+        <span className="text-sm text-ikincil">{reelSecili ? "reel" : "nominal"}</span>
+        {/* Diğer ölçü her zaman yanında: rakam yoksa nedeni (ör. "reel: Kasım TÜFE'si 05.12'de") */}
+        <span className="text-sm text-ikincil" data-testid="degisim-ikincil">
+          {ayniNeden ? (
+            // İki ölçünün de rakamı aynı nedenle yok: neden bir kez, birincil rakamın altında yazılır
+            <>{reelSecili ? "nominal" : "reel"} —</>
+          ) : reelSecili ? (
+            d.nominal_yuzde == null ? (
+              <>nominal: {d.nominal_notu ?? "—"}</>
+            ) : (
+              <>nominal <span className="text-metin"><Rakam deger={d.nominal_yuzde} bicim="yuzdeIsaretli"
+                                                            hareket={hareket} /></span></>
+            )
+          ) : reelYuzde == null ? (
+            <span data-testid="reel-bekleniyor">reel: {reelNotu ?? "—"}</span>
+          ) : (
+            <>reel <span className="text-metin"><Rakam deger={reelYuzde} bicim="yuzdeIsaretli"
+                                                       hareket={hareket} /></span></>
+          )}
+        </span>
+      </p>
+      {/* Birincil rakam yoksa nedeni rakamın hemen altında (TÜFE notu nominalin nedenini ezmez) */}
+      {reelSecili && reelYuzde == null && reelNotu ? (
+        <p className="mt-1 text-xs text-ikincil" data-testid="birincil-notu">{reelNotu}</p>
+      ) : null}
+      {!reelSecili && d.nominal_yuzde == null && d.nominal_notu ? (
+        <p className="mt-1 text-xs text-ikincil" data-testid="birincil-notu">{d.nominal_notu}</p>
+      ) : null}
+      {d.degisim_tl != null && reelSecili ? (
+        <p className="mt-4 text-xs text-ikincil" data-testid="tutarlar-nominal">Tutarlar nominal TL</p>
+      ) : null}
+      {d.degisim_tl != null ? (
+        <dl className={`${reelSecili ? "mt-1" : "mt-4"} grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 text-sm`}>
+          <dt className="text-ikincil">Değerdeki değişim</dt>
+          <dd className="text-right"><Rakam deger={d.degisim_tl} bicim="tl" hareket={hareket} /></dd>
+          <dt className="text-ikincil">Yeni eklenen para</dt>
+          <dd className="text-right"><Rakam deger={d.yeni_para_tl} bicim="tl" hareket={hareket} /></dd>
+          {/* Açılış bakiyesi yeni para değildir; dönemde açılış varsa ayrı satır (değeri bilinmiyorsa "—") */}
+          {d.acilis_tl !== "0.00" ? (
+            <>
+              <dt className="text-ikincil" data-testid="acilis-satiri">Açılış bakiyesi (yeni para değil)</dt>
+              <dd className="text-right"><Rakam deger={d.acilis_tl} bicim="tl" hareket={hareket} /></dd>
+            </>
           ) : null}
-          <p className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <span className={KART_RAKAMI} data-testid="degisim-birincil">
-              <Rakam deger={reelSecili ? d.reel.yuzde : d.nominal_yuzde} bicim="yuzdeIsaretli" hareket={hareket} />
-            </span>
-            <span className="text-sm text-ikincil">{reelSecili ? "reel" : "nominal"}</span>
-            {/* Diğer ölçü her zaman yanında: rakam yoksa nedeni (ör. "reel: Kasım TÜFE'si 05.12'de") */}
-            <span className="text-sm text-ikincil" data-testid="degisim-ikincil">
-              {ayniNeden ? (
-                // İki ölçünün de rakamı aynı nedenle yok: neden bir kez, birincil rakamın altında yazılır
-                <>{reelSecili ? "nominal" : "reel"} —</>
-              ) : reelSecili ? (
-                d.nominal_yuzde == null ? (
-                  <>nominal: {d.nominal_notu ?? "—"}</>
-                ) : (
-                  <>nominal <span className="text-metin"><Rakam deger={d.nominal_yuzde} bicim="yuzdeIsaretli"
-                                                                hareket={hareket} /></span></>
-                )
-              ) : d.reel.yuzde == null ? (
-                <span data-testid="reel-bekleniyor">reel: {d.reel.notu ?? "—"}</span>
-              ) : (
-                <>reel <span className="text-metin"><Rakam deger={d.reel.yuzde} bicim="yuzdeIsaretli"
-                                                           hareket={hareket} /></span></>
-              )}
-            </span>
-          </p>
-          {/* Birincil rakam yoksa nedeni rakamın hemen altında (TÜFE notu nominalin nedenini ezmez) */}
-          {reelSecili && d.reel.yuzde == null && d.reel.notu ? (
-            <p className="mt-1 text-xs text-ikincil" data-testid="birincil-notu">{d.reel.notu}</p>
-          ) : null}
-          {!reelSecili && d.nominal_yuzde == null && d.nominal_notu ? (
-            <p className="mt-1 text-xs text-ikincil" data-testid="birincil-notu">{d.nominal_notu}</p>
-          ) : null}
-          {d.degisim_tl != null && reelSecili ? (
-            <p className="mt-4 text-xs text-ikincil" data-testid="tutarlar-nominal">Tutarlar nominal TL</p>
-          ) : null}
-          {d.degisim_tl != null ? (
-            <dl className={`${reelSecili ? "mt-1" : "mt-4"} grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 text-sm`}>
-              <dt className="text-ikincil">Değerdeki değişim</dt>
-              <dd className="text-right"><Rakam deger={d.degisim_tl} bicim="tl" hareket={hareket} /></dd>
-              <dt className="text-ikincil">Yeni eklenen para</dt>
-              <dd className="text-right"><Rakam deger={d.yeni_para_tl} bicim="tl" hareket={hareket} /></dd>
-              {/* Açılış bakiyesi yeni para değildir; dönemde açılış varsa ayrı satır (değeri bilinmiyorsa "—") */}
-              {d.acilis_tl !== "0.00" ? (
-                <>
-                  <dt className="text-ikincil" data-testid="acilis-satiri">Açılış bakiyesi (yeni para değil)</dt>
-                  <dd className="text-right"><Rakam deger={d.acilis_tl} bicim="tl" hareket={hareket} /></dd>
-                </>
-              ) : null}
-              <dt className="text-ikincil">Fiyat değişiminden (yaklaşık)</dt>
-              <dd className="text-right"><Rakam deger={d.piyasa_etkisi_tl} bicim="tl" hareket={hareket} /></dd>
-            </dl>
-          ) : null}
-          <p className="mt-3 text-xs text-ikincil">
-            {d.yontem_kisa}{" "}
-            <button type="button" onClick={nasilHesaplanir}
-                    className="text-metin underline decoration-soluk underline-offset-2 transition-colors duration-150
-                               hover:decoration-metin">
-              Nasıl hesaplanır
-            </button>
-          </p>
-        </>
-      )}
+          <dt className="text-ikincil">Fiyat değişiminden (yaklaşık)</dt>
+          <dd className="text-right"><Rakam deger={d.piyasa_etkisi_tl} bicim="tl" hareket={hareket} /></dd>
+        </dl>
+      ) : null}
+      <p className="mt-3 text-xs text-ikincil">
+        {d.yontem_kisa}{" "}
+        <button type="button" onClick={nasilHesaplanir}
+                className="text-metin underline decoration-soluk underline-offset-2 transition-colors duration-150
+                           hover:decoration-metin">
+          Nasıl hesaplanır
+        </button>
+      </p>
     </div>
   );
 }
@@ -266,6 +269,10 @@ function GrafikAlani({ olcu }: { olcu: Olcu }) {
       </div>
       {veri.yatirilan_notu ? (
         <p className="mt-2 text-xs text-ikincil" data-testid="yatirilan-notu">{veri.yatirilan_notu}</p>
+      ) : null}
+      {yatirilanVar && veri.yaklasik_notu ? (
+        // Yatırılan para çizgisi açılış değeriyle başlar; değer sonraki bir günün fiyatıyla bulunduysa etiket
+        <p className="mt-2 text-xs text-ikincil" data-testid="grafik-yaklasik-notu">{veri.yaklasik_notu}</p>
       ) : null}
       {olcu === "reel" ? <p className="mt-2 text-xs text-ikincil">{veri.reel_aciklama}</p> : null}
     </>

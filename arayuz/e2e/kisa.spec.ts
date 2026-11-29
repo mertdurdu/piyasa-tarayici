@@ -72,6 +72,14 @@ for (const genislik of [1440, 390]) {
     await expect(page.getByTestId("varlik-gram_gumus")).toContainText("eski");
     // Fiyatı olmayan coin: değer yerine neden
     await expect(page.getByTestId("varlik-COINC").getByTestId("deger-notu")).toContainText("Fiyat yok");
+    // ₺1'in altındaki coin fiyatı 4 anlamlı basamak ("₺0" değil); açılış bakiyesinin maliyeti "bilinmiyor"
+    // (₺0,00 değil). Fiyat ve maliyet sütunları yalnızca geniş ekranda.
+    if (genislik >= 768) {
+      const coinB = page.getByTestId("varlik-COINB");
+      await expect(coinB).toContainText(/₺0,\d{4}/);
+      await expect(coinB.getByTestId("maliyet-bilinmiyor")).toHaveText("bilinmiyor");
+      await expect(coinB).not.toContainText("₺0,00");
+    }
     await expect(page.getByTestId("tablo-notu")).toContainText("Beklenen kâr payı yalnızca bilgidir");
     await page.waitForLoadState("networkidle");
     await tasmaYok(page);

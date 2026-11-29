@@ -306,6 +306,17 @@
             "title": "Tarih",
             "type": "string"
           },
+          "yaklasik_notu": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yaklasik Notu"
+          },
           "yatirilan_notu": {
             "anyOf": [
               {
@@ -324,6 +335,7 @@
           "reel_bekleyen_notu",
           "ay_sonu_sayisi",
           "yatirilan_notu",
+          "yaklasik_notu",
           "grafik_notu",
           "reel_grafik_notu",
           "noktalar"
@@ -482,6 +494,17 @@
             ],
             "title": "Son Deger Tl"
           },
+          "yaklasik_notu": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yaklasik Notu"
+          },
           "yeni_para_tl": {
             "anyOf": [
               {
@@ -519,6 +542,7 @@
           "nominal_notu",
           "acilistan",
           "kapsam_notu",
+          "yaklasik_notu",
           "reel",
           "yontem",
           "yontem_kisa"

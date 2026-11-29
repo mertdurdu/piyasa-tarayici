@@ -34,14 +34,21 @@ def D(metin):
     return Decimal(metin)
 
 
-def kisa_olustur(klasor, bugun=KISA_BUGUN, coinc_fiyat_gunu=None, tampon=True):
-    """Kısa senaryo; coinc_fiyat_gunu verilirse fiyatı eksik varlığa (COINC) o tarihli elle fiyat eklenir."""
+def kisa_olustur(klasor, bugun=KISA_BUGUN, coinc_fiyat_gunu=None, tampon=True, ek_fiyatlar=()):
+    """Kısa senaryo; coinc_fiyat_gunu verilirse fiyatı eksik varlığa (COINC) o tarihli elle fiyat eklenir.
+
+    ek_fiyatlar: [(varlık kodu, gün, TL fiyatı)] uydurma elle fiyatlar.
+    """
     klasor.mkdir(parents=True, exist_ok=True)
     yollar = demo_veri.demo_olustur(str(klasor), bugun=bugun, senaryo="kisa", tampon=tampon)
+    fiyatlar = list(ek_fiyatlar)
     if coinc_fiyat_gunu is not None:
+        fiyatlar.append((demo_veri.KISA_FIYATSIZ, coinc_fiyat_gunu, 2))
+    if fiyatlar:
         b = vt.baglan(yollar.vt_yolu)
         try:
-            pk.fiyat_ekle(b, demo_veri.KISA_FIYATSIZ, coinc_fiyat_gunu.isoformat(), 2 * 10**8, bugun=bugun)
+            for varlik, gun, fiyat in fiyatlar:
+                pk.fiyat_ekle(b, varlik, gun.isoformat(), int(fiyat * 10**8), bugun=bugun)
         finally:
             b.close()
     return yollar
@@ -247,8 +254,9 @@ def test_ilk_kayit_bugunse_yuzde_yok(tmp_path):
     ilk = KISA_BUGUN - timedelta(days=demo_veri.KISA_ACILIS_GUN_ONCE)
     d = istemci_yap(y, bugun=ilk).get("/api/genel-bakis?donem=ay").json()["toplam"]["donem"]
     assert d["acilistan"] is False and d["nominal_yuzde"] is None
-    # COINC'in fiyatı yok; önce o yazılır. Fiyatlı kopyada "ilk kayıt bugün" notu çıkar.
-    y2 = kisa_olustur(tmp_path / "k2", coinc_fiyat_gunu=ilk)
+    # COINC'in fiyatı yok, gram altının ilk fiyatı açılıştan sonra (açılış günü değeri bilinmiyor; günlük değerleme
+    # geleceğe bakmaz); önce o yazılır. İkisine de açılış günü fiyatı verilen kopyada "ilk kayıt bugün" notu çıkar.
+    y2 = kisa_olustur(tmp_path / "k2", coinc_fiyat_gunu=ilk, ek_fiyatlar=[("gram_altin", ilk, 4_300)])
     d2 = istemci_yap(y2, bugun=ilk).get("/api/genel-bakis?donem=ay").json()["toplam"]["donem"]
     assert d2["nominal_yuzde"] is None and d2["nominal_notu"] == api.ILK_KAYIT_BUGUN
     assert d2["reel"]["notu"] == api.ILK_KAYIT_BUGUN
@@ -296,11 +304,14 @@ def test_acilis_fiyati_yoksa_notlar_varligi_soyler(tmp_path):
     assert g["toplam"]["deger_tl"] is not None
     d = g["toplam"]["donem"]
     assert d["nominal_yuzde"] is None
-    assert d["nominal_notu"] == (f"{ilk:%d.%m.%Y} tarihinde değeri bilinmeyen hesap var (coin_c; o gün ya da öncesine "
-                                 "ait fiyat yok); değişim hesaplanamadı.")
+    # COINC'in ilk fiyatı açılıştan 15 gün sonra (7 günden geç): yaklaşık kural da çalışmaz, nedeni yazılı
+    assert d["nominal_notu"] == (f"{ilk:%d.%m.%Y} tarihinde değeri bilinmeyen hesap var (coin_c; açılış günü ya da "
+                                 "öncesinde fiyat yok, sonraki 7 gün içinde de yok); değişim hesaplanamadı.")
+    assert d["yaklasik_notu"] is None
     s = istemci.get("/api/aylik-seri").json()
-    assert s["yatirilan_notu"] == ("Yatırılan para hesaplanamadı: açılış kaydının o gün ya da öncesine ait fiyatı "
-                                   f"yok (COINC ({ilk:%d.%m.%Y})).")
+    assert s["yatirilan_notu"] == ("Yatırılan para hesaplanamadı: açılış değeri bilinmiyor (açılış günü ya da "
+                                   f"öncesinde fiyat yok, sonraki 7 gün içinde de yok): COINC ({ilk:%d.%m.%Y}).")
+    assert s["yaklasik_notu"] is None
     assert all(n["yatirilan_tl"] is None for n in s["noktalar"])
 
 

@@ -20,7 +20,7 @@ function donemVerisi(donem: "ay" | "ceyrek" | "yil"): DonemDegisimi {
     onceki_deger_tl: "643262.60", son_deger_tl: "716816.27", degisim_tl: ceyrek ? "120000.00" : "73553.67",
     net_dis_akis_tl: ceyrek ? "94500.00" : "31500.00", yeni_para_tl: ceyrek ? "94500.00" : "31500.00",
     acilis_tl: "0.00", piyasa_etkisi_tl: ceyrek ? "25500.00" : "42053.67",
-    nominal_yuzde: ceyrek ? "4.10" : "6.54", nominal_notu: null, acilistan: false, kapsam_notu: null,
+    nominal_yuzde: ceyrek ? "4.10" : "6.54", nominal_notu: null, acilistan: false, kapsam_notu: null, yaklasik_notu: null,
     // İçinde bulunulan ayın TÜFE'si yayımlanmadı: reel rakam yok
     reel: { yuzde: null, gecici: true, notu: "Kasım TÜFE'si 05.12'de" },
     yontem: "Yeni para hariç, yaklaşık: uzun açıklama.", yontem_kisa: "Yeni para hariç, yaklaşık.",
@@ -35,7 +35,7 @@ function reelDonemVerisi(donem: "ay" | "ceyrek" | "yil"): DonemDegisimi {
     baslangic_tarihi: "2026-09-30", bitis_tarihi: "2026-10-31",
     onceki_deger_tl: "597914.20", son_deger_tl: "643262.60", degisim_tl: "45348.40",
     net_dis_akis_tl: "35500.00", yeni_para_tl: "35500.00", acilis_tl: "0.00", piyasa_etkisi_tl: "9848.40",
-    nominal_yuzde: ceyrek ? "1.66" : "1.65", nominal_notu: null, acilistan: false, kapsam_notu: null,
+    nominal_yuzde: ceyrek ? "1.66" : "1.65", nominal_notu: null, acilistan: false, kapsam_notu: null, yaklasik_notu: null,
     reel: { yuzde: ceyrek ? "-1.20" : "-1.21", gecici: false, notu: null },
     yontem: "Yeni para hariç, yaklaşık: uzun açıklama.", yontem_kisa: "Yeni para hariç, yaklaşık.",
   };
@@ -91,7 +91,7 @@ export const aylikSeri: AylikSeri = {
   tarih: "2026-11-27",
   reel_aciklama: "Reel değerler Ekim 2026 TL'siyle (yayımlanmış son TÜFE ayı).",
   reel_bekleyen_notu: "Kasım TÜFE'si 05.12'de",
-  ay_sonu_sayisi: 2, yatirilan_notu: null, grafik_notu: null, reel_grafik_notu: null,
+  ay_sonu_sayisi: 2, yatirilan_notu: null, yaklasik_notu: null, grafik_notu: null, reel_grafik_notu: null,
   noktalar: [
     { tarih: "2026-09-30", ay_ici: false, toplam_tl: "597914.20", kovalar: {}, yatirilan_tl: "525500.00",
       reel_tl: "615187.98", yatirilan_reel_tl: "596749.18", reel_gecici: false },
