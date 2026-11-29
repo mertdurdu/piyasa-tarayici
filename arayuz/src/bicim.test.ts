@@ -72,12 +72,23 @@ describe("grafik ve tablo biçimleri", () => {
     expect(varlikMiktari(null, "fon")).toBe("—");
   });
 
-  it("fiyat hassasiyeti: altın 2, fon 6, kripto 0", () => {
+  it("fiyat hassasiyeti: altın 2, fon 6, diğer 2–6", () => {
     expect(varlikFiyati("5136.18395419", "metal")).toBe("₺5.136,18");
     expect(varlikFiyati("2.00339932", "fon")).toBe("₺2,003399");
     expect(varlikFiyati("4.8", "fon")).toBe("₺4,800000");
-    expect(varlikFiyati("2989590.599712", "kripto")).toBe("₺2.989.591");
     expect(varlikFiyati("12.5", "diger")).toBe("₺12,50");
+  });
+
+  it("kripto fiyatı büyüklüğe göre: ≥ ₺1.000 0 ondalık, ₺1–₺1.000 2 ondalık, < ₺1 4 anlamlı basamak", () => {
+    expect(varlikFiyati("2989590.599712", "kripto")).toBe("₺2.989.591");
+    expect(varlikFiyati("1000", "kripto")).toBe("₺1.000");
+    expect(varlikFiyati("999.994", "kripto")).toBe("₺999,99");
+    expect(varlikFiyati("3.3412", "kripto")).toBe("₺3,34");
+    expect(varlikFiyati("1", "kripto")).toBe("₺1,00");
+    expect(varlikFiyati("0.58273", "kripto")).toBe("₺0,5827");
+    expect(varlikFiyati("0.45", "kripto")).toBe("₺0,45");
+    expect(varlikFiyati("0.00012341", "kripto")).toBe("₺0,0001234");
+    expect(varlikFiyati(null, "kripto")).toBe("—");
   });
 
   it("işaretli tutar ve sayı", () => {
