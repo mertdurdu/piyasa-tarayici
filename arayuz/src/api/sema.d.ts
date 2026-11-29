@@ -378,9 +378,14 @@ export interface components {
         /** Maliyet */
         Maliyet: {
             /** Bilinen Tl */
-            bilinen_tl: string;
+            bilinen_tl: string | null;
             /** Bilinmeyen Miktar */
             bilinmeyen_miktar: string | null;
+            /**
+             * Durum
+             * @enum {string}
+             */
+            durum: "bilinen" | "kismen" | "bilinmiyor";
         };
         /** ReelDegisim */
         ReelDegisim: {

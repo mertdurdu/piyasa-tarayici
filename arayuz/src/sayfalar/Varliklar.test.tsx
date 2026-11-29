@@ -16,14 +16,44 @@ function api(govde: unknown = varliklar, logolar: Record<string, string> | null 
 }
 
 describe("Varlıklar", () => {
-  it("eksik fiyat: değer — ve görünür kısa neden; bilinmeyen maliyet ayrı miktarla", async () => {
+  it("eksik fiyat: değer — ve görünür kısa neden", async () => {
     api();
     cizim(<Varliklar />);
     const satir = await screen.findByTestId("varlik-TMG");
     expect(within(satir).getAllByText("—").length).toBeGreaterThan(0);
     expect(within(satir).getByTestId("deger-notu").textContent)
       .toBe("Fiyat yok (27.11.2026 veya öncesi); değer bilinmiyor.");
-    expect(within(satir).getByText("500,00 pay için bilinmiyor")).toBeTruthy();
+  });
+
+  it("maliyeti tamamen bilinmiyorsa yalnızca 'bilinmiyor' (₺0,00 yazılmaz; miktar title'da)", async () => {
+    api();
+    cizim(<Varliklar />);
+    const satir = await screen.findByTestId("satir-TMG");
+    const hucre = within(satir).getByTestId("maliyet-bilinmiyor");
+    expect(hucre.textContent).toBe("bilinmiyor");
+    expect(hucre.getAttribute("title")).toBe("500 pay");
+    expect(satir.textContent).not.toContain("₺0,00");
+    expect(satir.textContent).not.toContain("pay için bilinmiyor");
+  });
+
+  it("maliyeti kısmen biliniyorsa tutar ve altında bilinmeyen miktar", async () => {
+    api();
+    cizim(<Varliklar />);
+    const satir = await screen.findByTestId("satir-gram_altin");
+    expect(within(satir).getByText("₺900,00")).toBeTruthy();
+    expect(within(satir).getByText("9,50 gram için bilinmiyor")).toBeTruthy();
+    expect(within(satir).queryByTestId("maliyet-bilinmiyor")).toBeNull();
+  });
+
+  it("kripto fiyatı ₺1'in altında 4 anlamlı basamak (₺0 yazılmaz)", async () => {
+    const veri = structuredClone(varliklar);
+    const btc = veri.kovalar[3]!.ayaklar[0]!.varliklar[1]!;
+    btc.fiyat = { ...btc.fiyat!, fiyat: "0.58273416" };
+    api(veri);
+    cizim(<Varliklar />);
+    const satir = await screen.findByTestId("satir-BTC");
+    const fiyat = within(satir).getByText("₺0,5827");
+    expect(fiyat.getAttribute("title")).toBe("₺0.58273416");
   });
 
   it("fiyatın yanında tarih ve kaynak; eskiyse sakin 'eski'; fon fiyatı 6 ondalık", async () => {

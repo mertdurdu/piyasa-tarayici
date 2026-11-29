@@ -104,12 +104,24 @@ function MiktarHucresi({ metin, varlik }: { metin: string; varlik: VarlikSatiri 
   return <span title={`${miktar(metin)} ${varlik.birim}`}>{varlikMiktari(metin, varlik.tur)} {varlik.birim}</span>;
 }
 
+/**
+ * Maliyet (FIFO). Kararı API verir (maliyet.durum): tamamı bilinmiyorsa yalnızca "bilinmiyor" (₺0,00 yazılmaz);
+ * kısmen biliniyorsa bilinen tutar ve altında "Y birim için bilinmiyor".
+ */
 function MaliyetHucresi({ maliyet, varlik }: { maliyet: Maliyet | null; varlik: VarlikSatiri }) {
   if (maliyet == null || varlik.tur === "tl") return null;
+  if (maliyet.durum === "bilinmiyor") {
+    return (
+      <span className="block text-ikincil" data-testid="maliyet-bilinmiyor"
+            title={maliyet.bilinmeyen_miktar != null ? `${miktar(maliyet.bilinmeyen_miktar)} ${varlik.birim}` : undefined}>
+        bilinmiyor
+      </span>
+    );
+  }
   return (
     <>
       <span className="block">{tl(maliyet.bilinen_tl)}</span>
-      {maliyet.bilinmeyen_miktar != null ? (
+      {maliyet.durum === "kismen" && maliyet.bilinmeyen_miktar != null ? (
         <span className="block text-xs text-ikincil" title={`${miktar(maliyet.bilinmeyen_miktar)} ${varlik.birim}`}>
           {varlikMiktari(maliyet.bilinmeyen_miktar, varlik.tur)} {varlik.birim} için bilinmiyor
         </span>

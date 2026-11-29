@@ -2,7 +2,9 @@
  * Bileşen testleri için uydurma API yanıtları (demo verisine benzer; gerçek veriyle ilgisi yok). Tipler
  * OpenAPI şemasından gelir: şema değişirse bu dosya derlenmez.
  */
-import type { AylikSeri, DonemDegisimi, GenelBakis, Kurallar, Saglik, VadeBilgisi, Varliklar } from "../api/istemci";
+import type {
+  AylikSeri, DonemDegisimi, GenelBakis, Kurallar, Maliyet, Saglik, VadeBilgisi, Varliklar,
+} from "../api/istemci";
 
 export const saglik: Saglik = {
   uygulama: "Piyasa Tarayıcı dashboard", surum: "0.1.0", demo: true, veritabani: "hazir", salt_okuma: true,
@@ -110,7 +112,8 @@ export const kurallar: Kurallar = {
 
 const hesap = (kod: string, miktar: string, deger: string | null, tur = "fon") => ({
   kod, tur, kurum: "ornek", kurum_ad: "Örnek Banka (uydurma)", miktar, deger_tl: deger,
-  maliyet: { bilinen_tl: "150.00", bilinmeyen_miktar: null }, agirlik_yuzde: deger == null ? null : "0.50",
+  maliyet: { durum: "bilinen", bilinen_tl: "150.00", bilinmeyen_miktar: null } as Maliyet | null,
+  agirlik_yuzde: deger == null ? null : "0.50",
   sifir_bakiye: false, vadeler: [] as VadeBilgisi[],
 });
 
@@ -129,13 +132,13 @@ export const varliklar: Varliklar = {
           varliklar: [
             { varlik: "TMG", ad: "Örnek Yabancı Hisse Fonu", tur: "fon", birim: "pay", miktar: "500",
               deger_tl: null, deger_notu: "Fiyat yok (27.11.2026 veya öncesi); değer bilinmiyor.", fiyat: null,
-              maliyet: { bilinen_tl: "0.00", bilinmeyen_miktar: "500" }, agirlik_yuzde: null, sifir_bakiye: false,
-              hesaplar: [{ ...hesap("fon_tmg", "500", null), maliyet: { bilinen_tl: "0.00", bilinmeyen_miktar: "500" } }] },
+              maliyet: { durum: "bilinmiyor", bilinen_tl: null, bilinmeyen_miktar: "500" }, agirlik_yuzde: null, sifir_bakiye: false,
+              hesaplar: [{ ...hesap("fon_tmg", "500", null), maliyet: { durum: "bilinmiyor", bilinen_tl: null, bilinmeyen_miktar: "500" } }] },
             { varlik: "DZE", ad: "Örnek Endeks Fonu", tur: "fon", birim: "pay", miktar: "100.12345678",
               deger_tl: "200.00", deger_notu: null,
               fiyat: { fiyat: "2.00339932", tarih: "2026-09-01", kaynak: "tefas_dosya", kaynak_etiketi: "TEFAS dosyası",
                 yas_gun: 87, eski: true },
-              maliyet: { bilinen_tl: "150.00", bilinmeyen_miktar: null }, agirlik_yuzde: "1.00", sifir_bakiye: false,
+              maliyet: { durum: "bilinen", bilinen_tl: "150.00", bilinmeyen_miktar: null }, agirlik_yuzde: "1.00", sifir_bakiye: false,
               hesaplar: [hesap("fon_dze", "60", "120.00"), hesap("fon_dze_2", "40.12345678", "80.00")] },
           ],
         },
@@ -147,7 +150,9 @@ export const varliklar: Varliklar = {
               deger_tl: "1000.00", deger_notu: null,
               fiyat: { fiyat: "5136.18395419", tarih: "2026-11-20", kaynak: "elle", kaynak_etiketi: "elle, banka alış",
                 yas_gun: 7, eski: false },
-              maliyet: { bilinen_tl: "900.00", bilinmeyen_miktar: null }, agirlik_yuzde: "5.00", sifir_bakiye: false,
+              // Kısmen bilinen maliyet: açılış bakiyesinin maliyeti bilinmiyor, sonradan alınan kısmınki biliniyor
+              maliyet: { durum: "kismen", bilinen_tl: "900.00", bilinmeyen_miktar: "9.5" }, agirlik_yuzde: "5.00",
+              sifir_bakiye: false,
               hesaplar: [hesap("kt_altin", "27.13013454", "1000.00", "altin_hesabi")] },
           ],
         },
@@ -189,14 +194,14 @@ export const varliklar: Varliklar = {
         varliklar: [
           // Bütün hesapları sıfır: varlık satırı da gösterilmez
           { varlik: "UYD", ad: "Örnek Coin (uydurma)", tur: "kripto", birim: "adet", miktar: "0", deger_tl: "0.00",
-            deger_notu: null, fiyat: null, maliyet: { bilinen_tl: "0.00", bilinmeyen_miktar: null },
+            deger_notu: null, fiyat: null, maliyet: { durum: "bilinen", bilinen_tl: "0.00", bilinmeyen_miktar: null },
             agirlik_yuzde: "0.00", sifir_bakiye: true,
             hesaplar: [{ ...hesap("kripto_uyd", "0", "0.00", "kripto"), agirlik_yuzde: "0.00", sifir_bakiye: true }] },
           { varlik: "BTC", ad: "Bitcoin (demo)", tur: "kripto", birim: "adet", miktar: "0.00201596",
             deger_tl: "6026.90", deger_notu: null,
             fiyat: { fiyat: "2989590.599712", tarih: "2026-11-20", kaynak: "elle", kaynak_etiketi: "elle",
               yas_gun: 7, eski: false },
-            maliyet: { bilinen_tl: "8000.00", bilinmeyen_miktar: null }, agirlik_yuzde: "0.84", sifir_bakiye: false,
+            maliyet: { durum: "bilinen", bilinen_tl: "8000.00", bilinmeyen_miktar: null }, agirlik_yuzde: "0.84", sifir_bakiye: false,
             hesaplar: [{ ...hesap("kripto_btc", "0.00201596", "6026.90", "kripto"), kurum: "ornekborsa",
               kurum_ad: "Örnek Kripto Borsası (demo)" }] },
         ],

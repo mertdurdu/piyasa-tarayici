@@ -945,8 +945,15 @@
       "Maliyet": {
         "properties": {
           "bilinen_tl": {
-            "title": "Bilinen Tl",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bilinen Tl"
           },
           "bilinmeyen_miktar": {
             "anyOf": [
@@ -958,9 +965,19 @@
               }
             ],
             "title": "Bilinmeyen Miktar"
+          },
+          "durum": {
+            "enum": [
+              "bilinen",
+              "kismen",
+              "bilinmiyor"
+            ],
+            "title": "Durum",
+            "type": "string"
           }
         },
         "required": [
+          "durum",
           "bilinen_tl",
           "bilinmeyen_miktar"
         ],

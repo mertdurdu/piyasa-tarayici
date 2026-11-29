@@ -445,7 +445,10 @@ class AylikSeri(BaseModel):
 
 
 class Maliyet(BaseModel):
-    bilinen_tl: str
+    # "bilinen": bütün miktarın maliyeti biliniyor; "kismen": bir kısmı bilinmiyor (bilinmeyen_miktar dolu);
+    # "bilinmiyor": hiçbir kısmının maliyeti bilinmiyor (bilinen_tl None; ekranda "₺0,00" yazılmaz)
+    durum: Literal["bilinen", "kismen", "bilinmiyor"]
+    bilinen_tl: str | None
     bilinmeyen_miktar: str | None
 
 
@@ -1144,10 +1147,18 @@ def grafik_notlari(ilk, ay_sonu_sayisi, noktalar, reel_bekleyen, reel_sorunu):
 
 
 def _maliyet(m):
+    """FIFO maliyet sözlüğünden Maliyet. Bilinen miktar yoksa ve bilinmeyen varsa "bilinmiyor" (tutar yok)."""
     if m is None:
         return None
     bilinmeyen = m["bilinmeyen_miktar_e8"]
-    return Maliyet(bilinen_tl=tl(m["bilinen_kurus"]),
+    if not bilinmeyen:
+        maliyet_durumu = "bilinen"
+    elif m["bilinen_miktar_e8"]:
+        maliyet_durumu = "kismen"
+    else:
+        maliyet_durumu = "bilinmiyor"
+    return Maliyet(durum=maliyet_durumu,
+                   bilinen_tl=None if maliyet_durumu == "bilinmiyor" else tl(m["bilinen_kurus"]),
                    bilinmeyen_miktar=olcekli(bilinmeyen, vt.MIKTAR_ONDALIK) if bilinmeyen else None)
 
 
