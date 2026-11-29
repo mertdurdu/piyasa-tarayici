@@ -215,6 +215,30 @@ describe("Genel Bakış", () => {
     expect(bolum.textContent).toContain("20.11.2026 · elle, banka alış");
   });
 
+  it("Veri durumu: yedek uyarısı yalnızca burada (ana mesajın altında tekrar yok), API metniyle", async () => {
+    const veri = genelBakis("ay");
+    const metin = "Son yedek 21.11.2026 10:15; sonrasında veritabanında değişiklik var. 'python yedek_al.py' ile yedek alın.";
+    veri.son_yedek = { metin, uyari: true, zaman: "2026-11-21T10:15:00", degisiklik_var: true };
+    veri.ana_mesaj = { ...veri.ana_mesaj, tur: "uyari", metin: "Örnek Banka katılma hesabı: vade 22 gün sonra (21.12.2026) doluyor." };
+    api({ "/api/genel-bakis?donem=ay": { govde: veri } });
+    cizim(<GenelBakis />);
+    const satir = await screen.findByTestId("son-yedek");
+    expect(satir.textContent).toBe(metin);
+    expect(satir.querySelector("svg")).toBeTruthy();
+    expect(screen.getByTestId("ana-mesaj").textContent).not.toContain("yedek");
+  });
+
+  it("Veri durumu: son yedekten sonra değişiklik yoksa sakin satır (uyarı ikonu yok)", async () => {
+    const veri = genelBakis("ay");
+    veri.son_yedek = { metin: "Son yedek 21.11.2026 10:15, sonrasında değişiklik yok.", uyari: false,
+      zaman: "2026-11-21T10:15:00", degisiklik_var: false };
+    api({ "/api/genel-bakis?donem=ay": { govde: veri } });
+    cizim(<GenelBakis />);
+    const satir = await screen.findByTestId("son-yedek");
+    expect(satir.textContent).toBe("Son yedek 21.11.2026 10:15, sonrasında değişiklik yok.");
+    expect(satir.querySelector("svg")).toBeNull();
+  });
+
   it("acil durum hedefi aşıldıysa çubuk tam dolu, fazlası metinde", async () => {
     const veri = genelBakis();
     veri.kovalar[1] = { ...veri.kovalar[1]!, deger_tl: "156375.00", doluluk_yuzde: "104.25", hedefe_kalan_tl: "0.00" };

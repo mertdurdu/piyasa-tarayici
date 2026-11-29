@@ -444,7 +444,7 @@ function VeriDurumu({ veri }: { veri: GenelBakisVerisi }) {
       ) : null}
       <dl className="mt-4 grid grid-cols-[6.5rem_1fr] gap-x-4 gap-y-3 text-sm">
         <dt className="text-xs leading-5 text-ikincil">Son yedek</dt>
-        <dd className={`flex items-start gap-2 ${veri.son_yedek.uyari ? "text-metin" : ""}`}>
+        <dd className={`flex items-start gap-2 ${veri.son_yedek.uyari ? "text-metin" : ""}`} data-testid="son-yedek">
           {veri.son_yedek.uyari ? <UyariIkonu className="mt-0.5 text-ikincil" /> : null}
           {veri.son_yedek.metin}
         </dd>

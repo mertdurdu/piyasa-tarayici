@@ -420,10 +420,14 @@ export interface components {
         };
         /** SonYedek */
         SonYedek: {
+            /** Degisiklik Var */
+            degisiklik_var: boolean | null;
             /** Metin */
             metin: string;
             /** Uyari */
             uyari: boolean;
+            /** Zaman */
+            zaman: string | null;
         };
         /** StratejiDurumu */
         StratejiDurumu: {

@@ -13,6 +13,7 @@ Kurallar (raporlar/dashboard_plan.md §2):
 """
 
 import json
+import os
 import re
 import sqlite3
 from contextlib import contextmanager
@@ -155,7 +156,6 @@ class Ayar:
     # None: logo yok, her zaman rozet ve tür ikonu (demo ve testler)
     logo_klasoru: str | None = None
     bugun: Callable[[], date] = field(default=date.today)
-    simdi: Callable[[], datetime] = field(default=datetime.now)
 
 
 def tampon_kurus_coz(deger):
@@ -389,8 +389,14 @@ class Tampon(BaseModel):
 
 
 class SonYedek(BaseModel):
+    # Veri durumu satırı: "Son yedek 29.11.2026 14:05, sonrasında değişiklik yok." Dosya adı ve yol yazılmaz.
     metin: str
+    # True: hiç yedek yok ya da son yedekten sonra veritabanı değişti
     uyari: bool
+    # Son yedeğin zamanı (yerel, "2026-11-29T14:05:00"); yedek yoksa ya da demoda None
+    zaman: str | None
+    # Son yedekten sonra veritabanı dosyası değişti mi; bilinmiyorsa (yedek yok, demo) None
+    degisiklik_var: bool | None
 
 
 class TufeDurumu(BaseModel):
@@ -669,6 +675,7 @@ class MesajGirdisi:
     acil_deger_kurus: int | None  # değeri bilinmiyorsa None: acil adımı hesaplanmaz
     acil_hedef_kurus: int | None
     en_eksik_ayak: str | None
+    # Yalnızca hiç yedek yoksa ya da son yedekten sonra veritabanı değiştiyse dolu (yedek_bilgisi)
     yedek_uyarisi: str | None
 
 
@@ -676,24 +683,26 @@ def ana_mesaj_uret(g):
     """Öncelik sırasıyla ana mesajı ve diğer mesajları üretir.
 
     Sıra: (1) değeri bilinmeyen hesap, (2) eski fiyat, (3) dolmuş ya da yaklaşan vade, (4) tamponu aşan
-    dağıtılmamış nakit (para sırası: tampon → acil durum hedefi → strateji, en eksik ayak), (5) eski ya da
-    olmayan yedek, (6) Aralık ise dengeleme ayı. Hiçbiri yoksa "Bu ay yapacak bir şey yok".
+    dağıtılmamış nakit (para sırası: tampon → acil durum hedefi → strateji, en eksik ayak), (5) yedek: hiç yedek
+    yok ya da son yedekten sonra değişiklik var, (6) Aralık ise dengeleme ayı. Hiçbiri yoksa "Bu ay yapacak bir
+    şey yok". Yedek mesajı yalnızca ana mesaj olabilir (1–4 yoksa); diğer mesajlar listesine girmez, çünkü yedek
+    durumu Veri durumu'nda her zaman yazar (tekrar olmasın).
     """
     dengeleme = dengeleme_tarihi(g.bugun)
     kalan = (dengeleme - g.bugun).days
-    mesajlar = []  # (tür, metin, açıklama)
+    mesajlar = []  # (tür, metin, açıklama, yalnızca ana mesaj olabilir mi)
     if g.eksik_hesaplar:
         mesajlar.append(("hata", "Değeri bilinmeyen hesap var (fiyat yok): " + ", ".join(g.eksik_hesaplar) + ".",
-                         None))
+                         None, False))
     if g.eski_fiyatlar:
         ayrinti = ", ".join(f"{v} ({date.fromisoformat(t):%d.%m.%Y})" for v, t in g.eski_fiyatlar)
-        mesajlar.append(("uyari", f"{config.DASHBOARD_FIYAT_ESKI_GUN} günden eski fiyat: {ayrinti}.", None))
+        mesajlar.append(("uyari", f"{config.DASHBOARD_FIYAT_ESKI_GUN} günden eski fiyat: {ayrinti}.", None, False))
     for hesap, bitis, kalan_gun in g.vadeler:
         bitis_metni = f"{date.fromisoformat(bitis):%d.%m.%Y}"
         if kalan_gun < 0:
-            mesajlar.append(("uyari", f"{hesap}: vade {bitis_metni} tarihinde doldu ama kapatılmamış.", None))
+            mesajlar.append(("uyari", f"{hesap}: vade {bitis_metni} tarihinde doldu ama kapatılmamış.", None, False))
         elif kalan_gun <= durum.YAKLASAN_VADE_GUN:
-            mesajlar.append(("uyari", f"{hesap}: vade {kalan_gun} gün sonra ({bitis_metni}) doluyor.", None))
+            mesajlar.append(("uyari", f"{hesap}: vade {kalan_gun} gün sonra ({bitis_metni}) doluyor.", None, False))
     if g.tampon_kurus is not None and g.dagitilmamis_kurus is not None and g.dagitilmamis_kurus > g.tampon_kurus:
         fazla = g.dagitilmamis_kurus - g.tampon_kurus
         bas = f"Fazla nakit {tl_metin(fazla)} (tampon üstü)"
@@ -710,16 +719,17 @@ def ana_mesaj_uret(g):
                          f"{tl_metin(fazla - acil_kalan)} için strateji portföyünde en eksik ayak: {ayak}.")
         else:
             metin = f"{bas}: acil durum hedefi dolu; strateji portföyünde en eksik ayak: {ayak}."
-        mesajlar.append(("uyari", metin, durum.TAVSIYE_DEGIL))
+        mesajlar.append(("uyari", metin, durum.TAVSIYE_DEGIL, False))
     if g.yedek_uyarisi:
-        mesajlar.append(("uyari", g.yedek_uyarisi, None))
+        mesajlar.append(("uyari", g.yedek_uyarisi, None, True))
     if g.bugun.month == config.DENGELEME_AY_GUN[0]:
         mesajlar.append(("bilgi", f"Dengeleme ayı: yıllık dengeleme {dengeleme:%d.%m.%Y}'de, {kalan} gün kaldı.",
-                         None))
+                         None, False))
     if not mesajlar:
-        mesajlar.append(("bilgi", f"Bu ay yapacak bir şey yok, dengelemeye {kalan} gün kaldı.", None))
-    tur, metin, aciklama = mesajlar[0]
-    return AnaMesaj(tur=tur, metin=metin, aciklama=aciklama, digerleri=[m[1] for m in mesajlar[1:]])
+        mesajlar.append(("bilgi", f"Bu ay yapacak bir şey yok, dengelemeye {kalan} gün kaldı.", None, False))
+    tur, metin, aciklama, _ = mesajlar[0]
+    return AnaMesaj(tur=tur, metin=metin, aciklama=aciklama,
+                    digerleri=[m[1] for m in mesajlar[1:] if not m[3]])
 
 
 # Hesap türlerinin ana mesajdaki adı (kurum adından sonra): "Örnek Banka katılma hesabı"
@@ -759,6 +769,57 @@ def okunur_hesap_adlari(hesaplar, kurum_adlari, varlik_adlari, hesap_turleri):
         else:
             adlar[h["kod"]] = f"{taban(h)} ({ek(h)}, {h['kod']})"
     return adlar
+
+
+# Son yedeğin dosya adındaki zaman saniyeye kesilir ve yedek alınırken okuma bağlantısı kapanınca SQLite WAL'daki
+# sayfaları ana dosyaya aktarabilir (değişme zamanı birkaç milisaniye ilerler). Bu pay kadar sonraki değişme
+# yedeğin kendisine sayılır; yedekten sonra bu kadar kısa sürede kayıt yapılması pratikte olmaz.
+YEDEK_SONRASI_PAY_SN = 2
+YEDEK_AL_KOMUTU = "python yedek_al.py"
+
+
+def veritabani_degisme_zamani(vt_yolu):
+    """Veritabanının son değişme zamanı (yerel datetime): ana dosya ve boş olmayan -wal yan dosyasının en yenisi.
+
+    Yalnızca os.stat; içerik okunmaz. Boş -wal (0 bayt) sayılmaz: okuma bağlantısı açıkken SQLite onu boş olarak
+    oluşturur, bu bir değişiklik değildir. -shm okumada da değiştiği için sayılmaz. Dosya okunamazsa None.
+    """
+    try:
+        zamanlar = [os.stat(vt_yolu).st_mtime]
+    except OSError:
+        return None
+    try:
+        wal = os.stat(f"{vt_yolu}-wal")
+        if wal.st_size > 0:
+            zamanlar.append(wal.st_mtime)
+    except OSError:
+        pass
+    return datetime.fromtimestamp(max(zamanlar))
+
+
+def yedek_bilgisi(vt_yolu, klasorler):
+    """Veri durumu'ndaki yedek satırı (SonYedek) ve ana mesaja girebilecek kısa uyarı (ya da None).
+
+    Uyarı yalnızca hiç yedek yoksa ya da son yedekten sonra veritabanı değiştiyse. Gün eşiği yoktur: ayda bir
+    yedek alan aylık rutinde 7 günlük eşik her zaman uyarı üretirdi. portfoy_durum.py'nin 7 gün uyarısı
+    (komut satırı) değişmez.
+    """
+    son = yo.son_yedek(list(klasorler))
+    if son is None:
+        return (SonYedek(metin=f"Hiç şifreli yedek bulunamadı; '{YEDEK_AL_KOMUTU}' ile yedek alın.", uyari=True,
+                         zaman=None, degisiklik_var=None),
+                f"Hiç şifreli yedek yok; '{YEDEK_AL_KOMUTU}' ile yedek alın.")
+    _, zaman = son
+    bas = f"Son yedek {zaman:%d.%m.%Y %H:%M}"
+    degisme = veritabani_degisme_zamani(vt_yolu)
+    if degisme is None:
+        return SonYedek(metin=f"{bas}.", uyari=False, zaman=zaman.isoformat(), degisiklik_var=None), None
+    if degisme > zaman + timedelta(seconds=YEDEK_SONRASI_PAY_SN):
+        return (SonYedek(metin=f"{bas}; sonrasında veritabanında değişiklik var. '{YEDEK_AL_KOMUTU}' ile yedek alın.",
+                         uyari=True, zaman=zaman.isoformat(), degisiklik_var=True),
+                f"Son yedekten sonra veritabanında değişiklik var; '{YEDEK_AL_KOMUTU}' ile yedek alın.")
+    return (SonYedek(metin=f"{bas}, sonrasında değişiklik yok.", uyari=False, zaman=zaman.isoformat(),
+                     degisiklik_var=False), None)
 
 
 def _adlar(baglanti, tablo):
@@ -1013,10 +1074,10 @@ def genel_bakis_hesapla(baglanti, ayar, donem):
                               bilgi=None)
 
     if ayar.yedek_klasorleri is None:
-        yedek = SonYedek(metin="Demo: yedek denetimi yapılmıyor.", uyari=False)
+        yedek = SonYedek(metin="Demo: yedek denetimi yapılmıyor.", uyari=False, zaman=None, degisiklik_var=None)
+        yedek_uyarisi = None
     else:
-        metin, uyari = durum.yedek_durumu(list(ayar.yedek_klasorleri), ayar.simdi())
-        yedek = SonYedek(metin=metin, uyari=uyari)
+        yedek, yedek_uyarisi = yedek_bilgisi(ayar.vt_yolu, ayar.yedek_klasorleri)
 
     # Ana mesajda ham kod yerine okunur ad (hesap: kurum + tür; varlık: adı)
     hesap_adlari = okunur_hesap_adlari(d["hesaplar"], _adlar(baglanti, "kurumlar"), varlik_adlari,
@@ -1026,8 +1087,7 @@ def genel_bakis_hesapla(baglanti, ayar, donem):
         eski_fiyatlar=[(varlik_adlari[v]["ad"], t) for v, t in eski],
         vadeler=[(hesap_adlari.get(v["hesap"], v["hesap"]), v["bitis"], v["kalan_gun"]) for v in d["vadeler"]],
         dagitilmamis_kurus=dagitilmamis, tampon_kurus=tampon, acil_deger_kurus=acil_degeri,
-        acil_hedef_kurus=d["acil"]["hedef_kurus"], en_eksik_ayak=en_eksik,
-        yedek_uyarisi=yedek.metin if yedek.uyari else None,
+        acil_hedef_kurus=d["acil"]["hedef_kurus"], en_eksik_ayak=en_eksik, yedek_uyarisi=yedek_uyarisi,
     )
     dengeleme = dengeleme_tarihi(bugun)
     son_ay = None

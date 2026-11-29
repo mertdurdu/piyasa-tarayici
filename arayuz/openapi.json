@@ -1105,6 +1105,17 @@
       },
       "SonYedek": {
         "properties": {
+          "degisiklik_var": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Degisiklik Var"
+          },
           "metin": {
             "title": "Metin",
             "type": "string"
@@ -1112,11 +1123,24 @@
           "uyari": {
             "title": "Uyari",
             "type": "boolean"
+          },
+          "zaman": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zaman"
           }
         },
         "required": [
           "metin",
-          "uyari"
+          "uyari",
+          "zaman",
+          "degisiklik_var"
         ],
         "title": "SonYedek",
         "type": "object"

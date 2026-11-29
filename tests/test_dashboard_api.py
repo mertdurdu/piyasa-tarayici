@@ -1,7 +1,7 @@
 """Dashboard API içeriği ve ana mesaj kuralları (uydurma demo veritabanı, sabit "bugün").
 
-Ana mesaj önceliği: değeri bilinmeyen hesap > eski fiyat > vade > tampon üstü nakit > yedek > Aralık > "yapacak
-bir şey yok". Tampon kuralı (D2): mesaj yalnızca dağıtılmamış nakit tamponu aştığında; para sırası tampon →
+Ana mesaj önceliği: değeri bilinmeyen hesap > eski fiyat > vade > tampon üstü nakit > yedek (yalnızca ana mesaj
+olarak; hiç yedek yok ya da son yedekten sonra değişiklik var) > Aralık > "yapacak bir şey yok". Tampon kuralı (D2): mesaj yalnızca dağıtılmamış nakit tamponu aştığında; para sırası tampon →
 acil durum hedefi → strateji (en eksik ayak). Tampon tanımlı değilse kural çalışmaz.
 """
 
@@ -305,11 +305,26 @@ def test_mesaj_oncelik_sirasi():
     ))
     assert m.tur == "hata" and m.metin.startswith("Değeri bilinmeyen hesap var")
     sira = [m.metin, *m.digerleri]
+    # Yedek uyarısı diğer mesajlar listesine girmez (Veri durumu'nda zaten yazar; tekrar olmasın)
     beklenen_baslar = ["Değeri bilinmeyen", "35 günden eski fiyat: gram_altin (01.10.2026)", "katilma: vade 10 gün",
-                       "Fazla nakit", "Son yedek eski.", "Dengeleme ayı"]
+                       "Fazla nakit", "Dengeleme ayı"]
     assert len(sira) == len(beklenen_baslar)
     for metin, bas in zip(sira, beklenen_baslar):
         assert metin.startswith(bas), (metin, bas)
+
+
+def test_mesaj_yedek_yalnizca_ana_mesaj_olabilir():
+    yedek = "Son yedekten sonra veritabanında değişiklik var; 'python yedek_al.py' ile yedek alın."
+    # Üstündeki kurallardan hiçbiri yoksa ana mesaj; Aralık bilgisi diğer mesajlarda
+    m = api.ana_mesaj_uret(girdi(bugun=date(2026, 12, 10), yedek_uyarisi=yedek))
+    assert (m.tur, m.metin) == ("uyari", yedek)
+    assert m.digerleri == ["Dengeleme ayı: yıllık dengeleme 31.12.2026'de, 21 gün kaldı."]
+    # Vade mesajının önüne geçmez ve onun altında da tekrar edilmez
+    m = api.ana_mesaj_uret(girdi(vadeler=[("Örnek Banka katılma hesabı", "2026-12-20", 24)], yedek_uyarisi=yedek))
+    assert m.metin == "Örnek Banka katılma hesabı: vade 24 gün sonra (20.12.2026) doluyor."
+    assert m.digerleri == []
+    # Uyarı yoksa (değişiklik yok) mesaj da yok
+    assert api.ana_mesaj_uret(girdi(yedek_uyarisi=None)).metin.startswith("Bu ay yapacak bir şey yok")
 
 
 @pytest.mark.parametrize("kalan, var", [(31, False), (30, True), (0, True), (-1, True)])

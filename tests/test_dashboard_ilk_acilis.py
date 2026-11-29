@@ -86,3 +86,129 @@ def test_ana_mesajda_hesap_kodu_yok(tmp_path):
     assert any(t.startswith("35 günden eski fiyat: Gram gümüş (") for t in hepsi)
     for kod, *_ in demo_veri.KISA_HESAPLAR:
         assert not any(kod in t for t in hepsi), kod
+
+
+# ---------------------------------------------------------------------------
+# 4) Yedek: değişiklik varsa uyarı, gün eşiği yok
+# ---------------------------------------------------------------------------
+
+
+def _zaman(*parca):
+    return datetime(*parca).timestamp()
+
+
+def _yedek(klasor, ad="portfoy_20261120_120000.ptyedek"):
+    klasor.mkdir(parents=True, exist_ok=True)
+    (klasor / ad).write_bytes(b"")
+    return klasor
+
+
+@pytest.fixture
+def sahte_vt(tmp_path):
+    """Yalnızca os.stat'ı denenen sahte dosya (SQLite değil; içerik okunmaz)."""
+    yol = tmp_path / "x.db"
+    yol.write_bytes(b"sahte")
+    os.utime(yol, (_zaman(2026, 11, 20, 11, 0),) * 2)
+    return yol
+
+
+def test_hic_yedek_yoksa_uyari(sahte_vt, tmp_path):
+    yedek, uyari = api.yedek_bilgisi(str(sahte_vt), [str(tmp_path / "bos")])
+    assert yedek.uyari is True and yedek.zaman is None and yedek.degisiklik_var is None
+    assert uyari == "Hiç şifreli yedek yok; 'python yedek_al.py' ile yedek alın."
+
+
+def test_son_yedekten_sonra_degisiklik_yoksa_sakin_satir_gun_esigi_yok(sahte_vt, tmp_path):
+    """Yedek 9 gün önce (eski 7 gün kuralı uyarırdı) ama sonrasında değişiklik yok: uyarı yok, dosya adı yazılmaz."""
+    klasor = _yedek(tmp_path / "yedek")
+    yedek, uyari = api.yedek_bilgisi(str(sahte_vt), [str(klasor)])
+    assert uyari is None
+    assert yedek.metin == "Son yedek 20.11.2026 12:00, sonrasında değişiklik yok."
+    assert (yedek.uyari, yedek.degisiklik_var, yedek.zaman) == (False, False, "2026-11-20T12:00:00")
+    assert "ptyedek" not in yedek.metin and "portfoy_" not in yedek.metin
+
+
+@pytest.mark.parametrize("saniye, degisti", [(0, False), (api.YEDEK_SONRASI_PAY_SN, False),
+                                             (api.YEDEK_SONRASI_PAY_SN + 1, True), (3600, True)])
+def test_degisme_zamani_yedekten_sonraysa_uyari(sahte_vt, tmp_path, saniye, degisti):
+    klasor = _yedek(tmp_path / "yedek")
+    os.utime(sahte_vt, (_zaman(2026, 11, 20, 12, 0) + saniye,) * 2)
+    yedek, uyari = api.yedek_bilgisi(str(sahte_vt), [str(klasor)])
+    assert yedek.degisiklik_var is degisti and yedek.uyari is degisti
+    if degisti:
+        assert uyari == "Son yedekten sonra veritabanında değişiklik var; 'python yedek_al.py' ile yedek alın."
+        assert yedek.metin.startswith("Son yedek 20.11.2026 12:00; sonrasında veritabanında değişiklik var.")
+    else:
+        assert uyari is None
+
+
+@pytest.mark.parametrize("icerik, degisti", [(b"", False), (b"wal", True)])
+def test_wal_yalnizca_bos_degilse_sayilir(sahte_vt, tmp_path, icerik, degisti):
+    """Okuma bağlantısı açıkken SQLite -wal'ı boş oluşturur: boş -wal değişiklik değildir."""
+    klasor = _yedek(tmp_path / "yedek")
+    wal = tmp_path / "x.db-wal"
+    wal.write_bytes(icerik)
+    os.utime(wal, (_zaman(2026, 11, 21, 9, 0),) * 2)
+    shm = tmp_path / "x.db-shm"
+    shm.write_bytes(b"shm")
+    os.utime(shm, (_zaman(2026, 11, 22, 9, 0),) * 2)  # -shm okumada da değişir; hiç sayılmaz
+    yedek, _ = api.yedek_bilgisi(str(sahte_vt), [str(klasor)])
+    assert yedek.degisiklik_var is degisti
+
+
+def test_en_yeni_yedek_birden_cok_klasorden(sahte_vt, tmp_path):
+    a = _yedek(tmp_path / "a", "portfoy_20261101_080000.ptyedek")
+    b = _yedek(tmp_path / "b", "portfoy_20261120_120000.ptyedek")
+    yedek, _ = api.yedek_bilgisi(str(sahte_vt), [str(a), str(b), str(tmp_path / "takili_degil")])
+    assert yedek.zaman == "2026-11-20T12:00:00" and yedek.degisiklik_var is False
+
+
+def test_api_yedek_satiri_ve_salt_okuma_degisme_zamanini_degistirmez(tmp_path):
+    """Gerçek (uydurma) SQLite veritabanı: API istekleri dosyanın değişme zamanını değiştirmez, -wal boş kalır;
+    bu yüzden dashboard'u açmak "değişiklik var" uyarısı üretmez."""
+    y = kisa_olustur(tmp_path / "k", coinc_fiyat_gunu=KISA_BUGUN)
+    os.utime(y.vt_yolu, (_zaman(2026, 11, 20, 11, 0),) * 2)
+    once = os.stat(y.vt_yolu).st_mtime_ns
+    klasor = _yedek(tmp_path / "yedek")
+    istemci = istemci_yap(y, demo=False, yedek_klasorleri=(str(klasor),))
+    for _ in range(2):
+        for uc in ("/api/saglik", "/api/genel-bakis", "/api/genel-bakis?donem=yil", "/api/aylik-seri",
+                   "/api/varliklar"):
+            assert istemci.get(uc).status_code == 200
+        g = istemci.get("/api/genel-bakis").json()
+        assert g["son_yedek"] == {"metin": "Son yedek 20.11.2026 12:00, sonrasında değişiklik yok.", "uyari": False,
+                                  "zaman": "2026-11-20T12:00:00", "degisiklik_var": False}
+    assert os.stat(y.vt_yolu).st_mtime_ns == once
+    wal = f"{y.vt_yolu}-wal"
+    assert not os.path.exists(wal) or os.path.getsize(wal) == 0
+    # Yedek uyarısı yoksa ana mesaj ve diğer mesajlarda yedek geçmez
+    m = g["ana_mesaj"]
+    assert not any("yedek" in t for t in [m["metin"], *m["digerleri"]])
+
+
+def test_api_degisiklik_varsa_uyari_yalnizca_veri_durumunda(tmp_path):
+    """Kayıt yedekten sonra: Veri durumu uyarır; ana mesaj daha öncelikli (vade) olduğu için yedek orada yok ve
+    diğer mesajlar listesine de girmez (tekrar yok)."""
+    y = kisa_olustur(tmp_path / "k", coinc_fiyat_gunu=KISA_BUGUN)
+    klasor = _yedek(tmp_path / "yedek")
+    os.utime(y.vt_yolu, (_zaman(2026, 11, 25, 9, 0),) * 2)
+    g = istemci_yap(y, demo=False, yedek_klasorleri=(str(klasor),)).get("/api/genel-bakis").json()
+    assert g["son_yedek"]["uyari"] is True and g["son_yedek"]["degisiklik_var"] is True
+    m = g["ana_mesaj"]
+    assert "vade" in m["metin"] or "eski fiyat" in m["metin"]
+    assert not any("yedek" in t for t in [m["metin"], *m["digerleri"]])
+
+
+def test_api_demo_yedek_denetimi_yok(tmp_path):
+    y = kisa_olustur(tmp_path / "k")
+    s = istemci_yap(y).get("/api/genel-bakis").json()["son_yedek"]
+    assert s == {"metin": "Demo: yedek denetimi yapılmıyor.", "uyari": False, "zaman": None, "degisiklik_var": None}
+
+
+def test_komut_satiri_yedek_uyarisi_degismedi(tmp_path):
+    """portfoy_durum.py'nin kendi kuralı (7 gün) aynen: 9 günlük yedek uyarı verir."""
+    klasor = _yedek(tmp_path / "yedek")
+    metin, uyari = durum.yedek_durumu([str(klasor)], datetime(2026, 11, 29, 12, 0))
+    assert uyari is True and "7 günden eski" in metin and config.YEDEK_UYARI_GUN == 7
+    metin, uyari = durum.yedek_durumu([str(klasor)], datetime(2026, 11, 26, 12, 0))
+    assert uyari is False

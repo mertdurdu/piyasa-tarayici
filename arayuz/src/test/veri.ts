@@ -82,7 +82,7 @@ export function genelBakis(donem: "ay" | "ceyrek" | "yil" = "ay"): GenelBakis {
     tampon: { tanimli: false, tampon_tl: null, fazla_nakit_tl: null,
       bilgi: "Tampon tanımlı değil (config_yerel.py'de NAKIT_TAMPONU_TL); fazla nakit hesaplanmıyor." },
     uyarilar: [],
-    son_yedek: { metin: "Demo: yedek denetimi yapılmıyor.", uyari: false },
+    son_yedek: { metin: "Demo: yedek denetimi yapılmıyor.", uyari: false, zaman: null, degisiklik_var: null },
     tufe: { son_ay: "2026-10", kural: "Reel değer kuralı.", bilgi: null, guncel_degil_notu: null },
   };
 }
