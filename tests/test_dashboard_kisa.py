@@ -421,11 +421,14 @@ def test_eksik_ve_eski_fiyat_gorunur(kisa):
     assert coinc["deger_notu"] == f"Fiyat yok ({KISA_BUGUN:%d.%m.%Y} veya öncesi); değer bilinmiyor."
     g = istemci_yap(kisa).get("/api/genel-bakis").json()
     assert g["tazelik"]["fiyatsiz"] == ["COINC"] and g["tazelik"]["eski_sayisi"] == 1
-    assert g["ana_mesaj"]["tur"] == "hata" and "coin_c" in g["ana_mesaj"]["metin"]
-    assert any("35 günden eski" in m for m in g["ana_mesaj"]["digerleri"])
-    # Coin'lerin maliyeti boş: maliyet bilinen 0, miktarın tamamı bilinmiyor
-    assert satirlar[("PLAN_DISI", "COINA")]["maliyet"]["bilinen_tl"] == "0.00"
-    assert satirlar[("PLAN_DISI", "COINA")]["maliyet"]["bilinmeyen_miktar"] is not None
+    # Ana mesajda hesap kodu yerine okunur ad; aynı kurumda üç kripto hesabı olduğu için varlık adı ayraçta
+    assert g["ana_mesaj"]["tur"] == "hata"
+    assert g["ana_mesaj"]["metin"] == ("Değeri bilinmeyen hesap var (fiyat yok): Uydurma Kripto Borsası (demo) kripto "
+                                       "hesabı (Örnek coin C (demo)).")
+    assert "35 günden eski fiyat: Gram gümüş (" in " ".join(g["ana_mesaj"]["digerleri"])
+    # Coin'lerin maliyeti tamamen bilinmiyor: tutar yok (₺0,00 yazılmaz), miktarın tamamı bilinmiyor
+    assert satirlar[("PLAN_DISI", "COINA")]["maliyet"] == {"durum": "bilinmiyor", "bilinen_tl": None,
+                                                           "bilinmeyen_miktar": "0.004"}
 
 
 def test_tampon_tanimli_ve_tanimsiz(tmp_path, kisa):

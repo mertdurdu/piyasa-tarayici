@@ -366,7 +366,9 @@ def test_eksik_hesapta_kismi_toplam_donmez(demo_yollari, tmp_path):
     g = istemci.get("/api/genel-bakis").json()
     assert g["toplam"]["deger_tl"] is None and g["toplam"]["eksik"] == ["fon_tmg"]
     assert {k["kod"]: k for k in g["kovalar"]}["STRATEJI"]["deger_tl"] is None
-    assert g["ana_mesaj"]["tur"] == "hata" and "fon_tmg" in g["ana_mesaj"]["metin"]
+    # Ana mesajda hesap kodu değil okunur ad (kurum + hesap türü)
+    assert g["ana_mesaj"]["metin"] == "Değeri bilinmeyen hesap var (fiyat yok): Örnek (uydurma) fon hesabı."
+    assert g["ana_mesaj"]["tur"] == "hata" and "fon_tmg" not in g["ana_mesaj"]["metin"]
     assert g["toplam"]["donem"]["reel"]["notu"].startswith("Değeri bilinmeyen hesap var")
     v = istemci.get("/api/varliklar").json()
     assert v["toplam_tl"] is None and v["kovalar"][0]["deger_tl"] is None

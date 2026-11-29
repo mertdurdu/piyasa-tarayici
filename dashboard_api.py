@@ -655,12 +655,15 @@ def dis_akislar(baglanti, baslangic, bitis):
 
 @dataclass
 class MesajGirdisi:
-    """Ana mesajın dayandığı durum. ana_mesaj_uret saf fonksiyondur; test edilir."""
+    """Ana mesajın dayandığı durum. ana_mesaj_uret saf fonksiyondur; test edilir.
+
+    Hesap ve varlık adları okunur addır (okunur_hesap_adlari, varlık adı); ham kod mesaja girmez.
+    """
 
     bugun: date
-    eksik_hesaplar: list
-    eski_fiyatlar: list  # [(varlık kodu, fiyat tarihi)]
-    vadeler: list  # [(hesap, bitiş, kalan gün)]
+    eksik_hesaplar: list  # okunur hesap adları
+    eski_fiyatlar: list  # [(varlık adı, fiyat tarihi)]
+    vadeler: list  # [(okunur hesap adı, bitiş, kalan gün)]
     dagitilmamis_kurus: int | None  # değeri bilinmiyorsa None: nakit kuralı çalışmaz
     tampon_kurus: int | None
     acil_deger_kurus: int | None  # değeri bilinmiyorsa None: acil adımı hesaplanmaz
@@ -717,6 +720,45 @@ def ana_mesaj_uret(g):
         mesajlar.append(("bilgi", f"Bu ay yapacak bir şey yok, dengelemeye {kalan} gün kaldı.", None))
     tur, metin, aciklama = mesajlar[0]
     return AnaMesaj(tur=tur, metin=metin, aciklama=aciklama, digerleri=[m[1] for m in mesajlar[1:]])
+
+
+# Hesap türlerinin ana mesajdaki adı (kurum adından sonra): "Örnek Banka katılma hesabı"
+HESAP_TURU_ADLARI = {"vadesiz": "vadesiz hesap", "katilma": "katılma hesabı", "altin_hesabi": "altın hesabı",
+                     "fon": "fon hesabı", "kripto": "kripto hesabı", "diger": "hesap"}
+
+
+def hesap_turu_adi(tur, varlik_ad):
+    """Hesap türünün Türkçe adı. Metal hesabında varlığa göre: "Gram gümüş" -> "gümüş hesabı"."""
+    if tur == "altin_hesabi" and varlik_ad.startswith("Gram "):
+        return f"{varlik_ad.removeprefix('Gram ')} hesabı"
+    return HESAP_TURU_ADLARI.get(tur, "hesap")
+
+
+def okunur_hesap_adlari(hesaplar, kurum_adlari, varlik_adlari, hesap_turleri):
+    """Hesap kodu -> okunur ad: kurum adı + hesap türünün Türkçe adı ("Örnek Banka katılma hesabı").
+
+    Aynı adı taşıyan başka bir bakiyeli hesap varsa ayraç eklenir: TL dışı varlıkta varlık adı, TL hesabında kova
+    adı ("... katılma hesabı (Acil durum)"); yine ayırt edilemiyorsa son çare hesap kodu. Bakiyesi sıfır hesaplar
+    başka adı uzatmaz. hesaplar: durum_hesapla'nın hesap satırları.
+    """
+    def taban(h):
+        varlik_ad = varlik_adlari[h["varlik"]]["ad"]
+        return f"{kurum_adlari[h['kurum']]['ad']} {hesap_turu_adi(hesap_turleri[h['kod']], varlik_ad)}"
+
+    def ek(h):
+        return varlik_adlari[h["varlik"]]["ad"] if h["varlik_tur"] != "tl" else durum.KOVA_ADLARI[h["kova"]]
+
+    dolu = [h for h in hesaplar if h["miktar_e8"] != 0]
+    adlar = {}
+    for h in hesaplar:
+        rakipler = [r for r in dolu if r["kod"] != h["kod"] and taban(r) == taban(h)]
+        if not rakipler:
+            adlar[h["kod"]] = taban(h)
+        elif all(ek(r) != ek(h) for r in rakipler):
+            adlar[h["kod"]] = f"{taban(h)} ({ek(h)})"
+        else:
+            adlar[h["kod"]] = f"{taban(h)} ({ek(h)}, {h['kod']})"
+    return adlar
 
 
 def _adlar(baglanti, tablo):
@@ -976,9 +1018,13 @@ def genel_bakis_hesapla(baglanti, ayar, donem):
         metin, uyari = durum.yedek_durumu(list(ayar.yedek_klasorleri), ayar.simdi())
         yedek = SonYedek(metin=metin, uyari=uyari)
 
+    # Ana mesajda ham kod yerine okunur ad (hesap: kurum + tür; varlık: adı)
+    hesap_adlari = okunur_hesap_adlari(d["hesaplar"], _adlar(baglanti, "kurumlar"), varlik_adlari,
+                                       {kod: r["tur"] for kod, r in _adlar(baglanti, "hesaplar").items()})
     girdi = MesajGirdisi(
-        bugun=bugun, eksik_hesaplar=d["genel_eksik"], eski_fiyatlar=eski,
-        vadeler=[(v["hesap"], v["bitis"], v["kalan_gun"]) for v in d["vadeler"]],
+        bugun=bugun, eksik_hesaplar=[hesap_adlari[k] for k in d["genel_eksik"]],
+        eski_fiyatlar=[(varlik_adlari[v]["ad"], t) for v, t in eski],
+        vadeler=[(hesap_adlari.get(v["hesap"], v["hesap"]), v["bitis"], v["kalan_gun"]) for v in d["vadeler"]],
         dagitilmamis_kurus=dagitilmamis, tampon_kurus=tampon, acil_deger_kurus=acil_degeri,
         acil_hedef_kurus=d["acil"]["hedef_kurus"], en_eksik_ayak=en_eksik,
         yedek_uyarisi=yedek.metin if yedek.uyari else None,
