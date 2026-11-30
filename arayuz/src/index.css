@@ -1,9 +1,9 @@
 @import "tailwindcss";
 
 /*
- * Renk ve yazı token'ları: tek yer (raporlar/dashboard_plan.md §7). Tailwind'in hazır renkleri kapatılır;
+ * Token'lar: tek yer (raporlar/dashboard_plan.md §7, tasarım turu 4). Tailwind'in hazır renkleri kapatılır;
  * bileşenler yalnızca bu token'ları kullanır. Vurgu rengi değişirse yalnızca --color-vurgu satırı değişir.
- * "static": kullanılmayan token'lar da :root'a yazılır (grafik SVG'si renkleri var(--color-...) ile okur).
+ * "static": kullanılmayan token'lar da :root'a yazılır (grafik SVG'si ve renk ölçüm testi değerleri buradan okur).
  */
 @theme static {
   --color-*: initial;
@@ -15,38 +15,84 @@
   --color-ikincil: #9aa4af;
   /* Yalnızca eksen, ayraç ve ikon: küçük metinde WCAG AA kontrastını geçmez */
   --color-soluk: #6b7682;
-  /* Vurgu: yalnızca çizgi olarak (odak halkası, seçili sekme alt çizgisi); dolgu olarak kullanılmaz (K4) */
+  /*
+   * Vurgu (amber): yalnızca odak halkası, seçili göstergenin ince çizgisi ve manşetteki TEK metin vurgusu.
+   * Yüzey ya da dolgu olarak kullanılmaz (altınla aynı ton ailesi, ayrım biçimle).
+   */
   --color-vurgu: #f2c46d;
   /* Hata: her zaman ikon ve metinle; grafikte dolgu olarak kullanılmaz (BIST rengine yakın) */
   --color-hata: #e5484d;
-  /* Sabit varlık renkleri (bütün ekranlarda aynı) */
+  /* Sabit varlık renkleri (bütün ekranlarda aynı). Altın ile BIST renk körlüğünde benzer: doğrudan etiket şart. */
   --color-altin: #b58a2e;
   --color-sp500: #7383f0;
   --color-bist100: #e06a4e;
   --color-tl: #21a090;
-  --color-plan-disi: #8a939c;
-  /* Gümüş (Parça 2b): soğuk, nötr gümüş; altının sıcak tonundan (41°) ayrı (210°), plan dışı griden açık.
-     Kontrast: zemin 10,83, kart 10,07, yüzey 9,56. Strateji ayağı değil; yalnızca varlık ikonu. */
+  /* Gümüş: soğuk, nötr; altının sıcak tonundan ayrı. Strateji ayağı değil; yalnızca varlık ikonu. */
   --color-gumus: #b7c4d1;
-  /* Dağılım çubuğunda strateji dışı kovalar: nötr gri tonları (strateji kendi ayak renkleriyle çizilir) */
-  --color-kova-acil: #a3acb5;
-  --color-kova-nakit: #5a6470;
+  /*
+   * Kova renkleri (tasarım turu 4, karışım seti: acil SET-1, nakit SET-2, plan dışı SET-1 + tarama). Ölçüm
+   * src/renk.test.ts: kart ve zemine kontrast ≥ 3:1; her kova rengi dört varlık rengi ve diğer kovalarla
+   * ΔE (OKLab ×100) normal ≥ 15, deuteranopi ve protanopi ≥ 8. Plan dışı ayrıca ince çapraz taramalı (.tarali-plan).
+   */
+  --color-kova-acil: #b8aad2;
+  --color-kova-nakit: #346d9f;
+  --color-plan-disi: #dfe2e6;
+  /* Şelale nötr tonları: başlangıç/bitiş açık, yeni para orta, fiyat değişimi koyu (kırmızı/yeşil yok) */
+  --color-selale-uc: #c3cad2;
+  --color-selale-para: #8b95a1;
+  --color-selale-fiyat: #5c6875;
   --color-transparent: transparent;
 
   --font-sans: "Inter Variable", system-ui, sans-serif;
   /*
-   * Başlık yazı tipi (tasarım turu 3, Fraunces): yalnızca ana mesaj, toplam varlık rakamı ve bölüm/sayfa
-   * başlıkları (.yazi-gosterim). Gövde, etiket, tablo ve bütün liste rakamları Inter kalır. Tek token;
-   * kalınlık aşağıdaki @font-face ile 400'e sabit. ₺ ve Türkçe harfler fontta (src/yazitipi.test.ts).
+   * Başlık yazı tipi (Fraunces): yalnızca manşet, toplam varlık rakamı ve bölüm/sayfa başlıkları (.yazi-gosterim).
+   * Gövde, etiket, tablo ve bütün liste rakamları Inter. Kalınlık @font-face ile 400'e sabit.
    */
   --font-display: "Fraunces Gosterim", "Inter Variable", Georgia, serif;
+
+  /*
+   * Yazı ölçüsü (tasarım turu 4). Gövde 14, etiket 12 (büyük harf yok). Bölüm başlığı 30 (Fraunces). Değişim ana
+   * rakamı 44 (Inter 600, tabular). Manşet 60 / dar 34 (Fraunces, satır 1,1, en fazla iki satır). Toplam 104 /
+   * dar 60 (Fraunces, opsz yüksek; ₺ ve kuruş küçük, üst hizalı). Uyarı/hata manşeti bir kademe küçük: 46.
+   */
+  --text-etiket: 0.75rem;
+  --text-etiket--line-height: 1rem;
+  --text-govde: 0.875rem;
+  --text-govde--line-height: 1.25rem;
+  --text-bolum: 1.875rem;
+  --text-bolum--line-height: 2.25rem;
+  --text-bolum-dar: 1.625rem;
+  --text-bolum-dar--line-height: 2rem;
+  --text-degisim: 2.75rem;
+  --text-degisim--line-height: 1.1;
+  --text-manset: 3.75rem;
+  --text-manset--line-height: 1.1;
+  --text-manset-uyari: 2.875rem;
+  --text-manset-uyari--line-height: 1.12;
+  --text-manset-dar: 2.125rem;
+  --text-manset-dar--line-height: 1.12;
+  --text-toplam: 6.5rem;
+  --text-toplam--line-height: 1;
+  --text-toplam-dar: 3.75rem;
+  --text-toplam-dar--line-height: 1;
+  --ease-egri: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/*
+ * Hareket token'ları: her hareket bir değişimi açıklar. Yaylanma, ölçek ve gölge yok. prefers-reduced-motion
+ * hepsini kapatır (aşağıda).
+ */
+:root {
+  --sure-hizli: 120ms;
+  --sure-orta: 200ms;
+  --sure-yavas: 360ms;
+  --egri: cubic-bezier(0.2, 0, 0, 1);
 }
 
 /*
  * Başlık yazı tipi Fraunces (değişken, OFL-1.1; dosyalar @fontsource-variable/fraunces paketinden, derlemeye gömülür).
- * Tek kalınlık: font-weight tek değer (400) olduğu için tarayıcı wght eksenini 400'e sabitler; 600 istenen
- * başlıkta da 400 çizilir. Optik boyut (opsz) yazı boyutunu izler; SOFT ve WONK .yazi-gosterim'de.
- * Yalnızca latin ve latin-ext (Türkçe harfler ve ₺); fontsource'un unicode-range değerleri aynen.
+ * Tek kalınlık: font-weight tek değer (400) olduğu için tarayıcı wght eksenini 400'e sabitler. Optik boyut (opsz)
+ * yazı boyutunu izler (büyük toplamda yüksek). Yalnızca latin ve latin-ext (Türkçe harfler ve ₺).
  */
 @font-face {
   font-family: "Fraunces Gosterim";
@@ -67,14 +113,58 @@
     U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-/*
- * Başlık yazısı: tek kalınlık. font-synthesis kapalı: 600 istenen başlıkta sahte kalın üretilmez, sabit 400
- * çizilir. Fraunces ayarı sakin: SOFT 50 (yumuşak serif uçları), WONK 0 (eğik "wonky" harfler kapalı).
- */
+/* Başlık yazısı: tek kalınlık, sahte kalın yok. SOFT 50 (yumuşak serif uçları), WONK 0 (eğik harfler kapalı). */
 @utility yazi-gosterim {
   font-family: var(--font-display);
   font-synthesis: none;
   font-variation-settings: "SOFT" 50, "WONK" 0;
+  font-weight: 400;
+}
+
+/* Hareket yardımcıları (token'lı). hızlı: hover/odak; orta: segment göstergesi; yavaş: çubuklar. */
+@utility gecis-hizli {
+  transition-property: color, background-color, border-color, opacity, text-decoration-color;
+  transition-duration: var(--sure-hizli);
+  transition-timing-function: var(--egri);
+}
+@utility gecis-orta {
+  transition-property: transform, width, opacity;
+  transition-duration: var(--sure-orta);
+  transition-timing-function: var(--egri);
+}
+@utility gecis-yavas {
+  transition-property: width, left, opacity, flex-grow, clip-path;
+  transition-duration: var(--sure-yavas);
+  transition-timing-function: var(--egri);
+}
+/* Bağlantılı vurgulama: diğer dilim ve satırlar 150 ms soluklaşır; dilim payı değişirse genişlik yavaş */
+@utility gecis-vurgu {
+  transition-property: opacity, border-color, flex-grow, clip-path;
+  transition-duration: 150ms, 150ms, var(--sure-yavas), var(--sure-yavas);
+  transition-timing-function: var(--egri);
+}
+/* İçerik (yükleme sonrası, ipucu, dipnot) 120 ms soluklaşarak gelir; shimmer yok */
+@utility soluklas {
+  animation: soluklas var(--sure-hizli) var(--egri);
+}
+/* Ölçü değişince grafik: 180 ms opaklık */
+@utility soluklas-grafik {
+  animation: soluklas 180ms var(--egri);
+}
+@keyframes soluklas {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Plan dışı: açık nötr üzerine ince çapraz tarama (renk tek kodlama değil) */
+@utility tarali-plan {
+  background-color: var(--color-plan-disi);
+  background-image: repeating-linear-gradient(135deg, rgb(11 15 20 / 0.42) 0 1px, transparent 1px 5px);
+}
+/* Şelalede eksi adım: koyu nötr tarama, çerçeveli (geri adım) */
+@utility tarali-eksi {
+  background-image: repeating-linear-gradient(135deg, var(--color-selale-fiyat) 0 2px, transparent 2px 6px);
+  box-shadow: inset 0 0 0 1px var(--color-selale-fiyat);
 }
 
 @layer base {
@@ -87,6 +177,8 @@
     background-color: var(--color-zemin);
     color: var(--color-metin);
     font-family: var(--font-sans);
+    font-size: var(--text-govde);
+    line-height: var(--text-govde--line-height);
     font-variant-numeric: tabular-nums;
     /* En fazla iki kalınlık: 400 (gövde, etiket) ve 600 (rakam, başlık) */
     font-weight: 400;
@@ -98,31 +190,48 @@
   }
 }
 
-/* Açılır satır: 150 ms yükseklik geçişi (Radix ölçülen yüksekliği verir; ilk açılışta çalışmaz) */
-.acilir {
+/* Açılır grup (Varlıklar): grid satırı 0fr → 1fr, 200 ms; kapalıyken içerik inert */
+.acilir-izgara {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--sure-orta) var(--egri);
+}
+.acilir-izgara[data-acik="evet"] {
+  grid-template-rows: 1fr;
+}
+.acilir-izgara > * {
+  min-height: 0;
   overflow: hidden;
 }
-.acilir[data-state="open"] {
-  animation: acil 150ms ease-out;
+
+/* Sekme geçişi (View Transitions API): yalnızca içerik, 160 ms çapraz soluklaşma ve en fazla 4 px dikey */
+.gecis-icerik {
+  view-transition-name: icerik;
 }
-.acilir[data-state="closed"] {
-  animation: kapan 150ms ease-out;
+::view-transition-old(icerik) {
+  animation: vt-cik 160ms var(--egri) both;
 }
-@keyframes acil {
-  from { height: 0; }
-  to { height: var(--radix-collapsible-content-height); }
+::view-transition-new(icerik) {
+  animation: vt-gir 160ms var(--egri) both;
 }
-@keyframes kapan {
-  from { height: var(--radix-collapsible-content-height); }
-  to { height: 0; }
+@keyframes vt-cik {
+  to { opacity: 0; }
+}
+@keyframes vt-gir {
+  from { opacity: 0; transform: translateY(4px); }
 }
 
-/* Hareketi azalt: bütün geçişler ve animasyonlar kapanır */
+/* Hareketi azalt: bütün geçişler ve animasyonlar kapanır (View Transition JS'te atlanır) */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
-  *::after {
+  *::after,
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
     transition-duration: 0s !important;
+    transition-delay: 0s !important;
     animation-duration: 0s !important;
+    animation-delay: 0s !important;
   }
 }
