@@ -1,17 +1,21 @@
 /**
- * Aylık değer grafiği: toplam varlık (ince çizgi, ay sonu noktaları) ve yatırılan para (açılış bakiyesi + net yeni
- * para, soluk düz çizgi). İki çizgi arasındaki fark gözle okunur; ayrıca hesap yapılmaz. Nominal/Reel seçimine uyar.
- * Değer ekseni ₺0'dan başlamaz (çizgi grafiği; kısa geçmişte sıfır tabanı değişimi düzleştirirdi). Değeri olan iki
- * nokta yoksa grafik hiç çizilmez; yerine API'nin tek cümlesi gösterilir (GenelBakis).
- * Reel modda TÜFE'si yayımlanmamış nokta ÇİZİLMEZ (değeri yok); yerinde soluk dikey çizgi ve açıklama durur.
- * Nominal modda bugünkü (ay içi) nokta içi boştur. Recharts animasyonları her seride ve ipucunda kapalıdır.
+ * Aylık değer grafiği (tasarım turu 4): toplam varlık (2,5 px çizgi) ve yatırılan para (kesik ince çizgi). Lejant
+ * kutusu yok: çizgilerin ucunda doğrudan etiket. Yüzen ipucu yok: grafiğin üstündeki OKUMA SATIRI varsayılan
+ * olarak son noktayı gösterir; fare, parmak ya da ok tuşlarıyla gezinince ince dikey çizgi ve satır o ayın
+ * değerlerine geçer (anında). Olay notları API'den ("15 Kasım açılış").
+ * Değer ekseni ₺0'dan başlamaz. Reel modda TÜFE'si yayımlanmamış nokta çizilmez; yerinde soluk dikey çizgi.
+ * Recharts animasyonları kapalı; ölçü değişince kapsayıcı 180 ms soluklaşır (GenelBakis).
  */
-import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { type KeyboardEvent, useState } from "react";
+import {
+  CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
+} from "recharts";
 
 import type { AylikNokta } from "../api/istemci";
-import { ayKisa, kisaTl, sayi, tarih, tarihinAyi, tl } from "../bicim";
+import { ayKisa, kisaTl, sayi, tarihinAyi, tl, uzunTarih } from "../bicim";
+import type { Olcu } from "./Segmentler";
 
-export type Olcu = "nominal" | "reel";
+export type { Olcu };
 
 export interface GrafikNoktasi {
   tarih: string;
@@ -23,6 +27,7 @@ export interface GrafikNoktasi {
   /** Nominal: ay içi (bugün). Reel: TÜFE'si bekleniyor (değer yok). */
   ozel: boolean;
   ayIci: boolean;
+  olaylar: readonly string[];
 }
 
 /** API noktalarını çizim noktalarına çevirir (yalnızca seçim ve sayıya çevirme; hesap yok). */
@@ -32,38 +37,27 @@ export function grafikNoktalari(veri: readonly AylikNokta[], olcu: Olcu): Grafik
     const yatirilan = olcu === "nominal" ? n.yatirilan_tl : n.yatirilan_reel_tl;
     return {
       tarih: n.tarih,
-      etiket: n.ay_ici ? tarih(n.tarih).slice(0, 5) : ayKisa(n.tarih),
+      etiket: n.ay_ici ? `${n.tarih.slice(8, 10)}.${n.tarih.slice(5, 7)}` : ayKisa(n.tarih),
       deger: metin == null ? null : sayi(metin),
       degerMetni: metin,
       yatirilan: yatirilan == null ? null : sayi(yatirilan),
       yatirilanMetni: yatirilan,
       ozel: olcu === "nominal" ? n.ay_ici : n.reel_gecici,
       ayIci: n.ay_ici,
+      olaylar: n.olaylar,
     };
   });
 }
 
+/** Okuma satırının tarih parçası: "Ekim 2026 sonu" ya da "30 Kasım (bugün)". */
+export function noktaAdi(n: GrafikNoktasi): string {
+  return n.ayIci ? `${uzunTarih(n.tarih)} (bugün)` : `${tarihinAyi(n.tarih)} sonu`;
+}
+
 const CIZGI = "var(--color-metin)";
-const YATIRILAN = "var(--color-soluk)";
+const YATIRILAN = "var(--color-ikincil)";
 const AYRAC = "var(--color-ayrac)";
 const IKINCIL = "var(--color-ikincil)";
-
-interface NoktaOzellikleri {
-  cx?: number | undefined;
-  cy?: number | undefined;
-  payload?: GrafikNoktasi | undefined;
-  index?: number | undefined;
-}
-
-function nokta(yaricap: number) {
-  return function Nokta({ cx, cy, payload, index }: NoktaOzellikleri) {
-    if (cx == null || cy == null || payload == null || payload.deger == null) return <g key={`b${index}`} />;
-    return (
-      <circle key={`n${index}`} cx={cx} cy={cy} r={yaricap} stroke={CIZGI} strokeWidth={1.5}
-              fill={payload.ozel ? "var(--color-kart)" : CIZGI} data-ozel={payload.ozel ? "evet" : undefined} />
-    );
-  };
-}
 
 interface EtiketOzellikleri {
   x?: number | string | undefined;
@@ -71,92 +65,112 @@ interface EtiketOzellikleri {
   index?: number | undefined;
 }
 
-/** Son çizilen noktanın değeri çizginin ucunda küçük etiket. */
-function sonDegerEtiketi(data: readonly GrafikNoktasi[]) {
-  let son = -1;
-  data.forEach((n, i) => { if (n.deger != null) son = i; });
-  return function SonEtiket({ x, y, index }: EtiketOzellikleri) {
-    if (index !== son || typeof x !== "number" || typeof y !== "number") return <g key={`e${index}`} />;
+/** Çizginin son değerli noktasında, sağ boşlukta doğrudan etiket (lejant yerine). */
+function ucEtiketi(son: number, metin: string, renk: string, dy: number, testId: string) {
+  return function UcEtiketi({ x, y, index }: EtiketOzellikleri) {
+    if (index !== son || typeof x !== "number" || typeof y !== "number") return <g key={`${testId}${index}`} />;
     return (
-      <text key={`e${index}`} x={x - 8} y={y - 10} textAnchor="end" fontSize={12} fill={CIZGI}
-            data-testid="son-deger-etiketi">
-        {tl(data[son]?.degerMetni)}
+      <text key={`${testId}${index}`} x={x + 10} y={y + dy} fontSize={12} fill={renk} data-testid={testId}>
+        {metin}
       </text>
     );
   };
 }
 
-interface IpucuOzellikleri {
-  active?: boolean | undefined;
-  payload?: ReadonlyArray<{ payload?: GrafikNoktasi | undefined }> | undefined;
-  olcu: Olcu;
+function sonDegerli(data: readonly GrafikNoktasi[], alan: "deger" | "yatirilan"): number {
+  let son = -1;
+  data.forEach((n, i) => { if (n[alan] != null) son = i; });
+  return son;
 }
 
-function Ipucu({ active, payload, olcu }: IpucuOzellikleri) {
-  const n = payload?.[0]?.payload;
-  if (!active || !n) return null;
+function OkumaSatiri({ nokta, olcu }: { nokta: GrafikNoktasi; olcu: Olcu }) {
   return (
-    <div className="rounded-md border border-ayrac bg-yuzey px-3 py-2 text-xs">
-      <p className="text-ikincil">{n.ayIci ? `${tarih(n.tarih)} (bugün)` : `${tarihinAyi(n.tarih)} sonu`}</p>
-      {n.deger == null ? (
-        <p className="mt-1 text-ikincil">
-          {olcu === "reel" && n.ozel
-            ? "Reel değer yok: TÜFE'si henüz yayımlanmadı."
+    <p aria-live="polite" data-testid="okuma-satiri"
+       className="flex min-h-10 flex-wrap items-baseline gap-x-4 gap-y-1 text-govde">
+      <span className="text-ikincil" data-testid="okuma-tarihi">{noktaAdi(nokta)}</span>
+      {nokta.deger == null ? (
+        <span className="text-ikincil">
+          {olcu === "reel" && nokta.ozel ? "Reel değer yok: TÜFE'si henüz yayımlanmadı."
             : olcu === "reel" ? "Reel değer yok (veri eksik)." : "Değer bilinmiyor (fiyatı olmayan hesap var)."}
-        </p>
+        </span>
       ) : (
-        <dl className="mt-1 grid grid-cols-[auto_auto] gap-x-3 gap-y-0.5">
-          <dt className="text-ikincil">Toplam varlık</dt>
-          <dd className="text-right font-semibold">{tl(n.degerMetni)}</dd>
-          <dt className="text-ikincil">Yatırılan para</dt>
-          <dd className="text-right">{tl(n.yatirilanMetni)}</dd>
-        </dl>
+        <>
+          <span><span className="text-ikincil">Toplam varlık </span>
+            <span className="font-semibold">{tl(nokta.degerMetni)}</span></span>
+          {nokta.yatirilanMetni != null ? (
+            <span><span className="text-ikincil">Yatırılan para </span>{tl(nokta.yatirilanMetni)}</span>
+          ) : null}
+        </>
       )}
-      {n.ozel && olcu === "nominal" ? <p className="mt-1 text-ikincil">ay içi, ay sonu değil</p> : null}
-    </div>
+      {nokta.olaylar.map((o) => <span key={o} className="text-ikincil" data-testid="okuma-olayi">{o}</span>)}
+    </p>
   );
 }
 
 export function AylikGrafik({ veri, olcu }: { veri: readonly AylikNokta[]; olcu: Olcu }) {
   const data = grafikNoktalari(veri, olcu);
-  const cizilen = data.filter((n) => n.deger != null);
-  const ilk = cizilen[0];
-  const son = cizilen[cizilen.length - 1];
+  const son = sonDegerli(data, "deger");
+  const sonYatirilan = sonDegerli(data, "yatirilan");
+  const [secili, setSecili] = useState<number | null>(null);
+  const etkin = secili != null && secili < data.length ? secili : Math.max(son, 0);
+  const nokta = data[etkin];
   const bekleyenler = olcu === "reel" ? data.filter((n) => n.ozel && n.deger == null) : [];
-  // Ekran okuyucu için kısa metin karşılığı (değerler API'den, yalnızca biçimlenir)
-  const ozet = ilk && son
-    ? `Aylık değer grafiği, ${olcu}: ${tarihinAyi(ilk.tarih)} ile ${tarih(son.tarih)} arası ${cizilen.length} nokta; `
-      + `son değer ${tl(son.degerMetni)}, yatırılan para ${tl(son.yatirilanMetni)}.`
-    : "Aylık değer grafiği: çizilecek nokta yok.";
+  const etiketler = new Map(data.map((n) => [n.tarih, n.etiket]));
+  const sec = (durum: { activeTooltipIndex?: unknown }) => {
+    const i = Number(durum.activeTooltipIndex);
+    if (Number.isInteger(i) && i >= 0 && i < data.length) setSecili(i);
+  };
+  const tus = (olay: KeyboardEvent<HTMLDivElement>) => {
+    const hedefler: Record<string, number> = {
+      ArrowLeft: etkin - 1, ArrowRight: etkin + 1, Home: 0, End: data.length - 1,
+    };
+    const hedef = hedefler[olay.key];
+    if (hedef === undefined) return;
+    olay.preventDefault();
+    setSecili(Math.max(0, Math.min(hedef, data.length - 1)));
+  };
+  if (!nokta) return null;
   return (
-    <div data-testid="aylik-grafik" className="h-full min-h-60 w-full" role="img" aria-label={ozet}>
-      <ResponsiveContainer width="100%" height="100%">
-        {/* accessibilityLayer kapalı: kapsayıcı role="img" + aria-label özet verir; içte ayrıca odaklanılan
-            adsız bir SVG (role="application") olmaz */}
-        <LineChart data={data} margin={{ top: 24, right: 12, bottom: 0, left: 0 }} accessibilityLayer={false}>
-          <CartesianGrid vertical={false} stroke={AYRAC} strokeOpacity={0.6} strokeWidth={1} />
-          <XAxis dataKey="etiket" tickLine={false} axisLine={{ stroke: AYRAC }} interval="preserveStartEnd"
-                 tick={{ fill: IKINCIL, fontSize: 12 }} tickMargin={8} />
-          <YAxis tickFormatter={kisaTl} tickLine={false} axisLine={false} width={84} domain={["auto", "auto"]}
-                 tick={{ fill: IKINCIL, fontSize: 12 }} tickCount={4} />
-          {bekleyenler.map((n, i) => (
-            <ReferenceLine key={n.tarih} x={n.etiket} stroke="var(--color-soluk)" strokeWidth={1}
-                           ifOverflow="extendDomain"
-                           {...(i === bekleyenler.length - 1
-                             ? { label: { value: "TÜFE bekleniyor", position: "insideTopRight" as const,
-                                          fill: IKINCIL, fontSize: 12 } }
-                             : {})} />
-          ))}
-          <Tooltip isAnimationActive={false} cursor={{ stroke: AYRAC }}
-                   content={(p) => <Ipucu active={p.active} payload={p.payload as IpucuOzellikleri["payload"]}
-                                          olcu={olcu} />} />
-          <Line type="linear" dataKey="yatirilan" name="Yatırılan para" stroke={YATIRILAN} strokeWidth={1.5}
-                dot={false} activeDot={false} isAnimationActive={false} connectNulls={false} />
-          <Line type="linear" dataKey="deger" name="Toplam varlık" stroke={CIZGI} strokeWidth={1.5}
-                isAnimationActive={false} dot={nokta(3)} activeDot={nokta(4)} connectNulls={false}
-                label={sonDegerEtiketi(data)} />
-        </LineChart>
-      </ResponsiveContainer>
+    <div data-testid="aylik-grafik-kap" className="flex flex-1 flex-col">
+      <OkumaSatiri nokta={nokta} olcu={olcu} />
+      <div data-testid="aylik-grafik" tabIndex={0} role="group" onKeyDown={tus}
+           aria-label={`Aylık değer grafiği, ${olcu}: ${data.length} nokta. Ok tuşlarıyla aylar arasında gezinilir; `
+             + "değerler grafiğin üstündeki satırda."}
+           className="mt-2 h-64 w-full rounded-sm sm:h-72 lg:h-auto lg:min-h-[19rem] lg:flex-1">
+        <ResponsiveContainer width="100%" height="100%">
+          {/* accessibilityLayer kapalı: kapsayıcı gezinmeyi ve okuma satırını verir */}
+          <LineChart data={data} margin={{ top: 12, right: 104, bottom: 0, left: 0 }} accessibilityLayer={false}
+                     onMouseMove={sec} onClick={sec} onTouchMove={sec} onMouseLeave={() => setSecili(null)}>
+            <CartesianGrid vertical={false} stroke={AYRAC} strokeOpacity={0.6} strokeWidth={1} />
+            <XAxis dataKey="tarih" tickFormatter={(t: string) => etiketler.get(t) ?? ""} tickLine={false}
+                   axisLine={{ stroke: AYRAC }} interval="preserveStartEnd" tick={{ fill: IKINCIL, fontSize: 12 }}
+                   tickMargin={8} />
+            <YAxis tickFormatter={kisaTl} tickLine={false} axisLine={false} width={76} domain={["auto", "auto"]}
+                   tick={{ fill: IKINCIL, fontSize: 12 }} tickCount={4} />
+            {bekleyenler.map((n, i) => (
+              <ReferenceLine key={n.tarih} x={n.tarih} stroke="var(--color-soluk)" strokeWidth={1}
+                             ifOverflow="extendDomain" strokeDasharray="2 3"
+                             {...(i === bekleyenler.length - 1
+                               ? { label: { value: "TÜFE bekleniyor", position: "insideTopRight" as const,
+                                            fill: IKINCIL, fontSize: 12 } }
+                               : {})} />
+            ))}
+            {/* Okuma satırının noktası: ince dikey çizgi (yüzen ipucu yok) */}
+            <ReferenceLine x={nokta.tarih} stroke={IKINCIL} strokeWidth={1} data-testid="grafik-imleci" />
+            <Tooltip content={() => null} cursor={false} isAnimationActive={false} />
+            <Line type="linear" dataKey="yatirilan" name="Yatırılan para" stroke={YATIRILAN} strokeWidth={1.25}
+                  strokeDasharray="4 4" dot={false} activeDot={false} isAnimationActive={false} connectNulls={false}
+                  label={ucEtiketi(sonYatirilan, "Yatırılan para", YATIRILAN, 14, "uc-etiketi-yatirilan")} />
+            <Line type="linear" dataKey="deger" name="Toplam varlık" stroke={CIZGI} strokeWidth={2.5}
+                  dot={false} activeDot={false} isAnimationActive={false} connectNulls={false}
+                  label={ucEtiketi(son, "Toplam varlık", CIZGI, -4, "uc-etiketi-toplam")} />
+            {nokta.deger != null ? (
+              <ReferenceDot x={nokta.tarih} y={nokta.deger} r={4} fill="var(--color-zemin)" stroke={CIZGI}
+                            strokeWidth={2} />
+            ) : null}
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
     </div>
   );
 }
