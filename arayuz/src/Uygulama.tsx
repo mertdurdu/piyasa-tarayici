@@ -1,21 +1,81 @@
 /**
- * Kabuk (tasarım turu 2): sol menü gezinmedir. Üstte uygulama adı, "Genel Bakış" ve "Varlıklar" (seçili öğe
- * amber sol çizgiyle; Radix dikey sekmeler), altında küçük toplam, en altta durum satırı (veritabanı, salt
- * okuma, demo). Kova rakamları menüde yok (Dağılım bölümünde). Dar ekranda (< 1024 px) menü üst çubuk ve
- * açılır çekmecedir. Henüz yapılmamış bölümler menüde yok.
+ * Kabuk (tasarım turu 4): sol menü yok. 56 px üst çubuk: solda "Piyasa Tarayıcı" ve sayfa sekmeleri (Genel Bakış |
+ * Varlıklar; hap segment, seçili öğenin arkasında nötr yüzey dolgusu kayar; Radix sekmeler), sağda Nominal | Reel
+ * (bir boy küçük; reel seçiliyken yanında API'nin "Ekim 2026 TL'siyle" notu). ≥640 px'te çubuk yapışkan;
+ * sayfa kayınca zemin rengi ve alt ince çizgi belirir (IntersectionObserver). Dar ekranda iki satır (ad + ölçü /
+ * tam genişlik sekme hapı), yapışkan değil.
+ *
+ * Sekme ve ölçü URL hash'inde (#/varliklar?olcu=reel): yenileme ve geri tuşu aynı görünümü verir; localStorage
+ * yok. Sekme geçişi View Transitions ile (varsa). Durum satırı sayfa sonunda tek satır soluk altbilgi.
  */
 import * as Tabs from "@radix-ui/react-tabs";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
-import { genelBakisGetir, hataMetni, saglikGetir } from "./api/istemci";
-import { ay, tarih, tl } from "./bicim";
-import { OkIkonu, UyariIkonu } from "./bilesenler/Ikonlar";
+import { hataMetni, saglikGetir } from "./api/istemci";
+import { ay } from "./bicim";
+import { gecisle } from "./bilesenler/hareket";
+import { UyariIkonu } from "./bilesenler/Ikonlar";
+import { type Olcu, OlcuSecici, useKayanGosterge } from "./bilesenler/Segmentler";
 import { GenelBakis } from "./sayfalar/GenelBakis";
 import { Varliklar } from "./sayfalar/Varliklar";
 
-type Sayfa = "genel" | "varliklar";
-const SAYFA_ADLARI: Record<Sayfa, string> = { genel: "Genel Bakış", varliklar: "Varlıklar" };
+export type Sayfa = "genel" | "varliklar";
+const SAYFALAR: readonly { deger: Sayfa; ad: string }[] = [
+  { deger: "genel", ad: "Genel Bakış" },
+  { deger: "varliklar", ad: "Varlıklar" },
+];
+
+export interface Gorunum {
+  sayfa: Sayfa;
+  olcu: Olcu;
+}
+
+/** "#/varliklar?olcu=reel" -> { sayfa: "varliklar", olcu: "reel" }; tanınmayan parça varsayılana düşer. */
+export function hashOku(hash: string): Gorunum {
+  const eslesme = /^#\/([^?]*)(?:\?(.*))?$/.exec(hash);
+  const yol = eslesme?.[1] ?? "";
+  const parametreler = new URLSearchParams(eslesme?.[2] ?? "");
+  return { sayfa: yol === "varliklar" ? "varliklar" : "genel", olcu: parametreler.get("olcu") === "reel" ? "reel" : "nominal" };
+}
+
+/** { sayfa: "varliklar", olcu: "reel" } -> "#/varliklar?olcu=reel"; Genel Bakış nominal -> "#/". */
+export function hashYaz(g: Gorunum): string {
+  return `#/${g.sayfa === "varliklar" ? "varliklar" : ""}${g.olcu === "reel" ? "?olcu=reel" : ""}`;
+}
+
+function useGorunum(): [Gorunum, (yeni: Gorunum) => void] {
+  const [gorunum, setGorunum] = useState<Gorunum>(() => hashOku(window.location.hash));
+  const gecerli = useRef(gorunum);
+  useEffect(() => {
+    // Geri/ileri tuşu ve elle yazılan adres: hash'ten oku (sayfa değiştiyse geçişle)
+    const dinle = () => {
+      const yeni = hashOku(window.location.hash);
+      const eski = gecerli.current;
+      if (yeni.sayfa === eski.sayfa && yeni.olcu === eski.olcu) return;
+      // Geri tuşu hem popstate hem hashchange gönderir: ikincisi aynı görünümü yeniden başlatmasın
+      gecerli.current = yeni;
+      if (yeni.sayfa !== eski.sayfa) gecisle(() => setGorunum(yeni));
+      else setGorunum(yeni);
+    };
+    window.addEventListener("hashchange", dinle);
+    window.addEventListener("popstate", dinle);
+    return () => {
+      window.removeEventListener("hashchange", dinle);
+      window.removeEventListener("popstate", dinle);
+    };
+  }, []);
+  const degistir = (yeni: Gorunum) => {
+    const eski = gecerli.current;
+    if (yeni.sayfa === eski.sayfa && yeni.olcu === eski.olcu) return;
+    // pushState hashchange üretmez: durum burada güncellenir; geri tuşu popstate ile önceki görünüme döner
+    window.history.pushState(null, "", hashYaz(yeni));
+    gecerli.current = yeni;
+    if (yeni.sayfa !== eski.sayfa) gecisle(() => setGorunum(yeni));
+    else setGorunum(yeni);
+  };
+  return [gorunum, degistir];
+}
 
 function DurumSatiri() {
   const sorgu = useQuery({ queryKey: ["saglik"], queryFn: saglikGetir });
@@ -40,103 +100,94 @@ function DurumSatiri() {
     hata = !sorgu.data.salt_okuma;
   }
   return (
-    <div data-testid="durum-satiri" role="status" className={`text-xs ${hata ? "text-hata" : "text-ikincil"}`}>
-      {hata ? <UyariIkonu className="mb-1" /> : null}
-      <ul className="space-y-0.5">
-        {parcalar.map((p) => <li key={p}>{p}</li>)}
-      </ul>
-    </div>
+    <footer className="mx-auto w-full max-w-[1440px] px-5 pt-16 pb-8 sm:px-12">
+      <p data-testid="durum-satiri" role="status"
+         className={`flex flex-wrap items-center gap-x-2 border-t border-ayrac pt-4 text-etiket
+                     ${hata ? "text-hata" : "text-soluk"}`}>
+        {hata ? <UyariIkonu /> : null}
+        {parcalar.join(" · ")}
+      </p>
+    </footer>
   );
 }
 
-function useGenelBakis() {
-  return useQuery({ queryKey: ["genel-bakis", "ay"], queryFn: () => genelBakisGetir("ay") });
-}
-
-function MenuToplami() {
-  const sorgu = useGenelBakis();
-  if (!sorgu.data || sorgu.data.bos) return null;
+function HapSekmeler({ sayfa }: { sayfa: Sayfa }) {
+  const kap = useRef<HTMLDivElement>(null);
+  const gosterge = useKayanGosterge(kap, SAYFALAR.findIndex((s) => s.deger === sayfa));
   return (
-    <div className="px-3" data-testid="menu-toplam">
-      <p className="text-xs text-ikincil">Toplam</p>
-      <p className="mt-0.5 text-sm font-semibold">{tl(sorgu.data.toplam.deger_tl)}</p>
-      <p className="mt-0.5 text-xs text-ikincil">{tarih(sorgu.data.tarih)} fiyatlarıyla</p>
-    </div>
+    <Tabs.List ref={kap} aria-label="Sayfalar" data-testid="sayfa-sekmeleri"
+               className="relative order-3 flex w-full rounded-full border border-ayrac p-0.5 sm:order-none sm:w-auto">
+      <span aria-hidden="true" className="absolute inset-y-0.5 left-0 rounded-full bg-yuzey gecis-orta" style={gosterge} />
+      {SAYFALAR.map((s) => (
+        <Tabs.Trigger key={s.deger} value={s.deger} data-segment=""
+                      className="relative min-h-10 flex-1 rounded-full px-4 text-govde text-ikincil gecis-hizli
+                                 hover:text-metin data-[state=active]:text-metin sm:min-h-8 sm:flex-none">
+          {s.ad}
+        </Tabs.Trigger>
+      ))}
+    </Tabs.List>
   );
 }
 
-function DemoIsareti() {
+/** Reel seçiliyken API'nin notu ("Ekim 2026 TL'siyle"); yalnızca Genel Bakış'ta (Varlıklar tutarları nominaldir). */
+function ReelNotu({ olcu, sayfa }: { olcu: Olcu; sayfa: Sayfa }) {
   const sorgu = useQuery({ queryKey: ["saglik"], queryFn: saglikGetir });
-  return sorgu.data?.demo ? <span className="text-xs text-ikincil">demo</span> : null;
+  const not = sorgu.data?.reel_olcu_notu;
+  if (!not) return null;
+  const gorunur = olcu === "reel" && sayfa === "genel";
+  return (
+    <span data-testid="reel-olcu-notu" aria-hidden={!gorunur}
+          className={`hidden text-etiket text-ikincil transition-opacity duration-150 sm:inline
+                      ${gorunur ? "opacity-100" : "opacity-0"}`}>
+      {not}
+    </span>
+  );
 }
 
-const menuOgesi =
-  "block w-full border-l-2 border-transparent px-3 py-2 text-left text-sm text-ikincil transition-colors " +
-  "duration-150 hover:text-metin data-[state=active]:border-vurgu data-[state=active]:text-metin";
+function DarReelNotu({ olcu, sayfa }: { olcu: Olcu; sayfa: Sayfa }) {
+  const sorgu = useQuery({ queryKey: ["saglik"], queryFn: saglikGetir });
+  const not = sorgu.data?.reel_olcu_notu;
+  if (!not || olcu !== "reel" || sayfa !== "genel") return null;
+  return <p className="order-4 w-full text-etiket text-ikincil soluklas sm:hidden">{not}</p>;
+}
 
 export function Uygulama() {
-  const [sayfa, setSayfa] = useState<Sayfa>("genel");
-  const [menuAcik, setMenuAcik] = useState(false);
-  const menuDugmesi = useRef<HTMLButtonElement>(null);
-  // Çekmece Esc ile kapanır, odak menü düğmesine döner
+  const [gorunum, degistir] = useGorunum();
+  const nobetci = useRef<HTMLDivElement>(null);
+  const [kaydirildi, setKaydirildi] = useState(false);
+  // Sayfa kayınca çubuğun zemini ve alt çizgisi belirir
   useEffect(() => {
-    if (!menuAcik) return;
-    const tus = (olay: KeyboardEvent) => {
-      if (olay.key === "Escape") {
-        setMenuAcik(false);
-        menuDugmesi.current?.focus();
-      }
-    };
-    document.addEventListener("keydown", tus);
-    return () => document.removeEventListener("keydown", tus);
-  }, [menuAcik]);
+    const oge = nobetci.current;
+    if (!oge || typeof IntersectionObserver !== "function") return;
+    const gozlemci = new IntersectionObserver(([kayit]) => setKaydirildi(kayit ? !kayit.isIntersecting : false));
+    gozlemci.observe(oge);
+    return () => gozlemci.disconnect();
+  }, []);
   return (
-    <Tabs.Root value={sayfa} onValueChange={(v) => {
-      setSayfa(v as Sayfa);
-      // Dar ekranda seçim çekmeceyi kapatır; odak gizlenen sekmede kalmasın, menü düğmesine döner
-      // (geniş ekranda düğme görünmez, focus() etkisizdir ve odak sekmede kalır)
-      if (menuAcik) {
-        setMenuAcik(false);
-        // Fareyle seçimde tarayıcının mousedown odaklaması bitsin diye bir sonraki görevde
-        window.setTimeout(() => menuDugmesi.current?.focus(), 0);
-      }
-    }}
-               orientation="vertical" className="flex min-h-screen flex-col lg:flex-row">
-      {/* Dar ekran: üst çubuk; menü düğmesi çekmeceyi açar */}
-      <header className="flex items-center justify-between gap-4 border-b border-ayrac bg-kart px-4 py-3 lg:hidden">
-        <p className="flex items-baseline gap-2 text-sm font-semibold">Piyasa Tarayıcı <DemoIsareti /></p>
-        <button ref={menuDugmesi} type="button" aria-expanded={menuAcik} aria-controls="ana-menu"
-                aria-label={`Menü (${SAYFA_ADLARI[sayfa]})`} onClick={() => setMenuAcik(!menuAcik)}
-                className="flex items-center gap-1.5 text-sm text-ikincil transition-colors duration-150 hover:text-metin">
-          {SAYFA_ADLARI[sayfa]}
-          <OkIkonu asagi className={`transition-transform duration-150 ${menuAcik ? "rotate-180" : ""}`} />
-        </button>
-      </header>
-
-      {/* Geniş ekranda menü sabit ve tam yükseklik (kaydırırken yerinde kalır, zemini sayfa kısa olsa da kesilmez) */}
-      <nav id="ana-menu" aria-label="Ana menü"
-           className={`${menuAcik ? "block" : "hidden"} shrink-0 border-b border-ayrac bg-kart lg:fixed lg:inset-y-0
-                       lg:left-0 lg:block lg:w-60 lg:overflow-y-auto lg:border-r lg:border-b-0`}>
-        <div className="flex flex-col gap-8 px-3 py-4 lg:min-h-full lg:py-6">
-          <p className="hidden px-3 text-sm font-semibold lg:block">Piyasa Tarayıcı</p>
-          <Tabs.List aria-label="Bölümler" className="flex flex-col gap-1">
-            <Tabs.Trigger value="genel" className={menuOgesi}>Genel Bakış</Tabs.Trigger>
-            <Tabs.Trigger value="varliklar" className={menuOgesi}>Varlıklar</Tabs.Trigger>
-          </Tabs.List>
-          <MenuToplami />
-          <div className="mt-auto px-3"><DurumSatiri /></div>
+    <Tabs.Root value={gorunum.sayfa} onValueChange={(v) => degistir({ ...gorunum, sayfa: v as Sayfa })}
+               activationMode="manual" className="flex min-h-screen flex-col">
+      <div ref={nobetci} aria-hidden="true" className="h-px" />
+      <header data-testid="ust-cubuk" data-kaydirildi={kaydirildi ? "evet" : "hayir"}
+              className={`top-0 z-20 border-b transition-[background-color,border-color] duration-150 sm:sticky
+                          ${kaydirildi ? "border-ayrac bg-zemin" : "border-transparent bg-transparent"}`}>
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-6 gap-y-3 px-5 py-3 sm:h-14
+                        sm:flex-nowrap sm:px-12 sm:py-0">
+          <p className="text-govde font-semibold whitespace-nowrap">Piyasa Tarayıcı</p>
+          <HapSekmeler sayfa={gorunum.sayfa} />
+          <div className="ml-auto flex items-center gap-3">
+            <ReelNotu olcu={gorunum.olcu} sayfa={gorunum.sayfa} />
+            <OlcuSecici olcu={gorunum.olcu} degistir={(o) => degistir({ ...gorunum, olcu: o })} />
+          </div>
+          <DarReelNotu olcu={gorunum.olcu} sayfa={gorunum.sayfa} />
         </div>
-      </nav>
-
-      <div className="flex min-w-0 flex-1 flex-col lg:pl-60">
-        {/* İçerik en fazla 1600 px, menünün sağındaki alanda ortalı: geniş ekranda boşluk iki yana eşit dağılır,
-            tablo sütunları sonsuza uzamaz. Varlıklar sayfa başlığını kendisi gösterir. */}
-        <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-6 md:px-8 md:py-8">
-          {sayfa === "genel" ? <h1 className="sr-only">{SAYFA_ADLARI.genel}</h1> : null}
-          <Tabs.Content value="genel"><GenelBakis /></Tabs.Content>
-          <Tabs.Content value="varliklar"><Varliklar /></Tabs.Content>
-        </main>
-      </div>
+      </header>
+      {/* İçerik en fazla 1440 px, ortalı; sekme geçişi yalnızca bu alanda (view-transition-name) */}
+      <main className="gecis-icerik mx-auto w-full max-w-[1440px] flex-1 px-5 sm:px-12">
+        {gorunum.sayfa === "genel" ? <h1 className="sr-only">Genel Bakış</h1> : null}
+        <Tabs.Content value="genel" tabIndex={-1}><GenelBakis olcu={gorunum.olcu} /></Tabs.Content>
+        <Tabs.Content value="varliklar" tabIndex={-1}><Varliklar /></Tabs.Content>
+      </main>
+      <DurumSatiri />
     </Tabs.Root>
   );
 }
