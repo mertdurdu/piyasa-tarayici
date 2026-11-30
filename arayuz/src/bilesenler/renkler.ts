@@ -1,6 +1,7 @@
 /**
- * Sabit renkler (token sınıfları). Strateji ayağı kodu -> varlık rengi; tanımsız ayak ve plan dışı gri.
- * Dağılım çubuğunda strateji dışı kovalar nötr gri tonlarıdır (index.css: --color-kova-*).
+ * Sabit renkler (token sınıfları). Strateji ayağı kodu -> varlık rengi; tanımsız ayak plan dışı tonu.
+ * Kovalar (tasarım turu 4, karışım seti): acil durum lila, dağıtılmamış nakit koyu mavi, plan dışı açık nötr
+ * üzerine tarama. Dilimin üstüne yazılan yüzdenin rengi zemin kontrastına göre (koyu mavi üstünde açık metin).
  */
 const AYAK_ZEMIN: Record<string, string> = {
   gram_altin: "bg-altin",
@@ -16,10 +17,26 @@ export function ayakZemini(ayak: string | null | undefined): string {
 const KOVA_ZEMIN: Record<string, string> = {
   ACIL: "bg-kova-acil",
   DAGITILMAMIS: "bg-kova-nakit",
-  PLAN_DISI: "bg-plan-disi",
+  PLAN_DISI: "tarali-plan",
 };
 
-/** Strateji dışı kovanın çubuk rengi (strateji kendi ayak renkleriyle çizilir). */
+/** Strateji dışı kovanın şerit rengi (strateji kendi ayak renkleriyle çizilir); plan dışı taralı. */
 export function kovaZemini(kod: string): string {
-  return KOVA_ZEMIN[kod] ?? "bg-plan-disi";
+  return KOVA_ZEMIN[kod] ?? "tarali-plan";
+}
+
+const KOVA_METIN: Record<string, string> = {
+  ACIL: "text-kova-acil",
+  DAGITILMAMIS: "text-kova-nakit",
+  PLAN_DISI: "text-plan-disi",
+};
+
+/** Kova ikonunun rengi (metin rengi sınıfı). */
+export function kovaMetni(kod: string): string {
+  return KOVA_METIN[kod] ?? "text-plan-disi";
+}
+
+/** Şerit diliminin üstündeki yüzdenin rengi: koyu mavi nakitte açık metin, diğer bütün dolgularda koyu. */
+export function dilimYazisi(anahtar: string): string {
+  return anahtar === "kova-DAGITILMAMIS" ? "text-metin" : "text-zemin";
 }

@@ -18,11 +18,15 @@ import {
   Globe,
   Hexagon,
   Landmark,
+  LifeBuoy,
   type LucideIcon,
+  Shapes,
   TriangleAlert,
+  Wallet,
 } from "lucide-react";
 
 import { logolarGetir } from "../api/istemci";
+import { kovaMetni } from "./renkler";
 
 const CIZGI = 1.5;
 
@@ -97,15 +101,53 @@ export function basHarfler(ad: string): string {
 
 const SIMGE = "inline-flex size-5 shrink-0 items-center justify-center";
 
+/** Logo yokken kurum için baş harf rozeti: ince çerçeveli daire, nötr ton (tasarım turu 4). */
 export function KurumSimgesi({ kod, ad, logolar }: { kod: string; ad: string; logolar: Record<string, string> }) {
   const adres = logolar[kod];
   if (adres) {
-    return <img src={adres} alt="" className={`${SIMGE} rounded-sm object-contain`} data-testid={`logo-${kod}`} />;
+    return <img src={adres} alt="" className={`${SIMGE} rounded-full object-contain`} data-testid={`logo-${kod}`} />;
   }
   return (
     <span aria-hidden="true" data-testid={`rozet-${kod}`}
-          className={`${SIMGE} rounded-sm border border-ayrac text-[10px] leading-none text-ikincil`}>
+          className={`${SIMGE} rounded-full border border-soluk text-[9px] leading-none text-ikincil`}>
       {basHarfler(ad)}
+    </span>
+  );
+}
+
+const KOVA_IKONLARI: Record<string, { Ikon: LucideIcon; ad: string }> = {
+  ACIL: { Ikon: LifeBuoy, ad: "acil durum" },
+  DAGITILMAMIS: { Ikon: Wallet, ad: "nakit" },
+  PLAN_DISI: { Ikon: Shapes, ad: "plan dışı" },
+};
+
+/** Kova ikonu (renk karesi yerine), kova renginde: acil can simidi, nakit cüzdan, plan dışı nötr küme. */
+export function KovaIkonu({ kod }: { kod: string }) {
+  const { Ikon, ad } = KOVA_IKONLARI[kod] ?? { Ikon: Shapes, ad: "kova" };
+  return (
+    <span className={`${SIMGE} ${kovaMetni(kod)}`} data-testid={`kova-ikonu-${kod}`} title={ad}>
+      <Ikon size={16} strokeWidth={CIZGI} aria-hidden="true" />
+    </span>
+  );
+}
+
+const AYAK_IKONLARI: Record<string, LucideIcon> = {
+  gram_altin: Coins,
+  sp500: Globe,
+  bist100: ChartCandlestick,
+  tl_mevduat: Landmark,
+};
+
+/** Strateji ayağının tür ikonu, ayağın renginde (16 px). Yerel logo ayak koduyla eşleşirse o (ör. gram_altin). */
+export function AyakIkonu({ ayak, logolar }: { ayak: string; logolar: Record<string, string> }) {
+  const adres = logolar[ayak];
+  if (adres) {
+    return <img src={adres} alt="" className={`${SIMGE} object-contain`} data-testid={`logo-${ayak}`} />;
+  }
+  const Ikon = AYAK_IKONLARI[ayak] ?? ChartLine;
+  return (
+    <span className={`${SIMGE} ${AYAK_METNI[ayak] ?? "text-plan-disi"}`} data-testid={`ayak-ikonu-${ayak}`}>
+      <Ikon size={16} strokeWidth={CIZGI} aria-hidden="true" />
     </span>
   );
 }

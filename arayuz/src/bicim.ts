@@ -62,6 +62,40 @@ export function tarih(metin: string | null | undefined): string {
   return `${eslesme[3]}.${eslesme[2]}.${eslesme[1]}`;
 }
 
+/**
+ * Düzyazı tarihi (mikro tipografi: düzyazıda uzun, tablo ve listede sayısal tarih): "2026-11-29" -> "29 Kasım".
+ * referans verilirse ve yılı farklıysa yıl da yazılır: ("2025-12-31", "2026-11-29") -> "31 Aralık 2025".
+ * Ek gerektiren cümleler ("31 Ekim'den") API'den hazır gelir.
+ */
+export function uzunTarih(metin: string | null | undefined, referans?: string | null): string {
+  if (metin == null) return BOS;
+  const eslesme = /^(\d{4})-(\d{2})-(\d{2})$/.exec(metin);
+  const ayAdi = eslesme ? AYLAR[Number(eslesme[2]) - 1] : undefined;
+  if (!eslesme || ayAdi === undefined) throw new Error(`Geçersiz tarih: ${metin}`);
+  const yil = referans != null && referans.slice(0, 4) !== eslesme[1] ? ` ${eslesme[1]}` : "";
+  return `${Number(eslesme[3])} ${ayAdi}${yil}`;
+}
+
+export interface TlParcalari {
+  /** "−" ya da boş */
+  isaret: string;
+  /** "726.027" */
+  tam: string;
+  /** ",43" */
+  kurus: string;
+}
+
+/**
+ * Büyük toplam için TL parçaları (₺ ve kuruş küçük yazılır; ekran okuyucu tek sayıyı tl() ile okur):
+ * "726027.43" -> { isaret: "", tam: "726.027", kurus: ",43" }. Yalnızca biçim.
+ */
+export function tlParcalari(metin: string): TlParcalari {
+  const s = sayiyaCevir(metin);
+  const metinTr = isaretsizIkiOndalik.format(Math.abs(s));
+  const virgul = metinTr.lastIndexOf(",");
+  return { isaret: s < 0 ? EKSI : "", tam: metinTr.slice(0, virgul), kurus: metinTr.slice(virgul) };
+}
+
 /** "2026-10" -> "Ekim 2026" */
 export function ay(metin: string | null | undefined): string {
   if (metin == null) return BOS;

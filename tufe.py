@@ -22,6 +22,50 @@ KURAL_ETIKETI = (f"Reel değer, tarihin ayının TÜFE'siyle hesaplanır. TÜFE 
                  "yayımlanmış sayılır; TÜFE'si yayımlanmamış ay için reel değer gösterilmez.")
 
 
+# Düzyazıda uzun tarih ("31 Ekim'den"). Türkçe ekler sözcüğün okunuşuna göre: (ayrılma, yönelme, bulunma).
+AY_EKLERI = {
+    1: ("tan", "a", "ta"), 2: ("tan", "a", "ta"), 3: ("tan", "a", "ta"), 4: ("dan", "a", "da"),
+    5: ("tan", "a", "ta"), 6: ("dan", "a", "da"), 7: ("dan", "a", "da"), 8: ("tan", "a", "ta"),
+    9: ("den", "e", "de"), 10: ("den", "e", "de"), 11: ("dan", "a", "da"), 12: ("tan", "a", "ta"),
+}
+# Yılın son okunan sözcüğüne göre: birler basamağı, birler sıfırsa onlar basamağı (2020 "yirmi"), 2000 "bin"
+BIRLER_EKLERI = {
+    1: ("den", "e", "de"), 2: ("den", "ye", "de"), 3: ("ten", "e", "te"), 4: ("ten", "e", "te"),
+    5: ("ten", "e", "te"), 6: ("dan", "ya", "da"), 7: ("den", "ye", "de"), 8: ("den", "e", "de"),
+    9: ("dan", "a", "da"),
+}
+ONLAR_EKLERI = {
+    0: ("den", "e", "de"), 1: ("dan", "a", "da"), 2: ("den", "ye", "de"), 3: ("dan", "a", "da"),
+    4: ("tan", "a", "ta"), 5: ("den", "ye", "de"), 6: ("tan", "a", "ta"), 7: ("ten", "e", "te"),
+    8: ("den", "e", "de"), 9: ("dan", "a", "da"),
+}
+EK_SIRASI = {"den": 0, "e": 1, "de": 2}
+
+
+def uzun_tarih(gun, yil_goster=False):
+    """Düzyazı tarihi: "31 Ekim", yil_goster ise "31 Aralık 2025"."""
+    metin = f"{gun.day} {AY_ADLARI[gun.month - 1]}"
+    return f"{metin} {gun.year}" if yil_goster else metin
+
+
+def tarih_ekli(gun, ek, bugun):
+    """Uzun tarih ve Türkçe eki: ek "den" (ayrılma), "e" (yönelme) ya da "de" (bulunma).
+
+    Yıl, bugünün yılından farklıysa yazılır ve ek yıla gelir: "31 Ekim'den", "31 Aralık 2025'ten".
+    """
+    sira = EK_SIRASI[ek]
+    if gun.year != bugun.year:
+        birler, onlar = gun.year % 10, (gun.year // 10) % 10
+        ekler = BIRLER_EKLERI[birler] if birler else ONLAR_EKLERI[onlar]
+        return f"{uzun_tarih(gun, yil_goster=True)}'{ekler[sira]}"
+    return f"{uzun_tarih(gun)}'{AY_EKLERI[gun.month][sira]}"
+
+
+def duz_tarih(gun, bugun):
+    """Düzyazı tarihi, yıl yalnızca bugünün yılından farklıysa: "21 Ekim", "31 Aralık 2025"."""
+    return uzun_tarih(gun, yil_goster=gun.year != bugun.year)
+
+
 class TufeHatasi(ValueError):
     """TÜFE serisi kullanılamıyor (bozuk, sırasız ya da eksik değer)."""
 
@@ -92,7 +136,7 @@ def ay_adi(ay):
 
 
 def gecici_notu(tarih, hesap_tarihi):
-    """Reel değeri henüz olmayan (geçici) tarih için kısa açıklama, ör. "Kasım TÜFE'si 05.12'de".
+    """Reel değeri henüz olmayan (geçici) tarih için kısa açıklama, ör. "Kasım TÜFE'si 5 Aralık'ta".
 
     Yayın günü geçtiği halde TÜFE veride yoksa veri dosyasının güncellenmesi gerektiğini söyler.
     """
@@ -100,7 +144,7 @@ def gecici_notu(tarih, hesap_tarihi):
     yayin = yayin_tarihi(ay)
     if yayin <= pd.Timestamp(hesap_tarihi).normalize():
         return f"{ay_adi(ay)} TÜFE'si veride yok (EVDS verisini güncelleyin)"
-    return f"{ay_adi(ay)} TÜFE'si {yayin:%d.%m}'de"
+    return f"{ay_adi(ay)} TÜFE'si {tarih_ekli(yayin.date(), 'de', pd.Timestamp(hesap_tarihi).date())}"
 
 
 def son_yayimlanan_ay_sonu(tufe, hesap_tarihi):

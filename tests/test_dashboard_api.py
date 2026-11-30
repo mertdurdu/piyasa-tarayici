@@ -60,7 +60,7 @@ def test_genel_bakis(istemci):
     g = istemci.get("/api/genel-bakis").json()
     assert g["tarih"] == "2026-11-26"
     assert g["ana_mesaj"] == {"tur": "bilgi", "metin": "Bu ay yapacak bir şey yok, dengelemeye 35 gün kaldı.",
-                              "aciklama": None, "digerleri": []}
+                              "vurgu": "35 gün", "aciklama": None, "digerleri": []}
     assert g["toplam"]["etiket"] == "Bugünkü fiyatla değer (vergi ve masraf öncesi)"
     kovalar = {k["kod"]: k for k in g["kovalar"]}
     # Para planı sırası (ekranlarda ve API'de aynı)
@@ -94,16 +94,16 @@ def test_donem_degisimi_ve_gecici_reel(istemci, demo_yollari):
     assert D(donem["net_dis_akis_tl"]) * 100 == yatirma // 10**6
     assert donem["baslik"] == "Bu ay (31.10.2026 sonrası)" and donem["bitis_tarihi"] == "2026-11-26"
     # Kasım TÜFE'si yayımlanmadı: reel RAKAM YOK (son TÜFE ile bölmek Kasım enflasyonunu sıfır saymak olurdu)
-    assert donem["reel"] == {"yuzde": None, "gecici": True, "notu": "Kasım TÜFE'si 05.12'de"}
+    assert donem["reel"] == {"yuzde": None, "gecici": True, "notu": "Kasım TÜFE'si 5 Aralık'ta"}
     assert donem["nominal_yuzde"] is not None
     assert donem["yontem_kisa"] == "Yeni para hariç, yaklaşık."
     yil = istemci.get("/api/genel-bakis?donem=yil").json()["toplam"]["donem"]
     # Yıl başında (31.12.2025) değer yoktu; ilk kayıt 02.01.2026: değişim açılıştan bu yana (Parça 2b)
     assert (yil["baslangic_tarihi"], yil["acilistan"]) == ("2026-01-02", True)
     assert yil["baslik"] == "Açılıştan bu yana (02.01.2026 sonrası)"
-    assert yil["kapsam_notu"] == "Dönem başında (31.12.2025) değer yoktu."
+    assert yil["kapsam_notu"] == "Dönem başında (31 Aralık 2025) değer yoktu."
     assert yil["nominal_yuzde"] is not None and yil["nominal_notu"] is None
-    assert yil["reel"] == {"yuzde": None, "gecici": True, "notu": "Kasım TÜFE'si 05.12'de"}
+    assert yil["reel"] == {"yuzde": None, "gecici": True, "notu": "Kasım TÜFE'si 5 Aralık'ta"}
     assert donem["nominal_notu"] is None and donem["acilistan"] is False and donem["kapsam_notu"] is None
     assert istemci.get("/api/genel-bakis?donem=hafta").status_code == 422
 
@@ -158,7 +158,7 @@ def test_aylik_seri(istemci):
     assert ekim["yatirilan_reel_tl"] is not None
     # Kasım TÜFE'si yayımlanmadı: reel değer yok (çizilmez), geçici = bekleniyor
     assert kasim["reel_gecici"] is True and kasim["reel_tl"] is None and kasim["yatirilan_reel_tl"] is None
-    assert s["reel_bekleyen_notu"] == "Kasım TÜFE'si 05.12'de"
+    assert s["reel_bekleyen_notu"] == "Kasım TÜFE'si 5 Aralık'ta"
     assert all(not n["reel_gecici"] for n in noktalar[:-1])
     for n in noktalar:
         assert list(n["kovalar"]) == ["STRATEJI", "ACIL", "DAGITILMAMIS", "PLAN_DISI"]
@@ -295,7 +295,7 @@ def girdi(**ek):
 def test_mesaj_varsayilan_ve_aralik():
     assert api.ana_mesaj_uret(girdi()).metin == "Bu ay yapacak bir şey yok, dengelemeye 35 gün kaldı."
     aralik = api.ana_mesaj_uret(girdi(bugun=date(2026, 12, 10)))
-    assert aralik.tur == "bilgi" and aralik.metin == "Dengeleme ayı: yıllık dengeleme 31.12.2026'de, 21 gün kaldı."
+    assert aralik.tur == "bilgi" and aralik.metin == "Dengeleme ayı: yıllık dengeleme 31 Aralık'ta, 21 gün kaldı."
 
 
 def test_mesaj_oncelik_sirasi():
@@ -306,7 +306,7 @@ def test_mesaj_oncelik_sirasi():
     assert m.tur == "hata" and m.metin.startswith("Değeri bilinmeyen hesap var")
     sira = [m.metin, *m.digerleri]
     # Yedek uyarısı diğer mesajlar listesine girmez (Veri durumu'nda zaten yazar; tekrar olmasın)
-    beklenen_baslar = ["Değeri bilinmeyen", "35 günden eski fiyat: gram_altin (01.10.2026)", "katilma: vade 10 gün",
+    beklenen_baslar = ["Değeri bilinmeyen", "35 günden eski fiyat: gram_altin (1 Ekim)", "katilma: vade 10 gün",
                        "Fazla nakit", "Dengeleme ayı"]
     assert len(sira) == len(beklenen_baslar)
     for metin, bas in zip(sira, beklenen_baslar):
@@ -318,10 +318,10 @@ def test_mesaj_yedek_yalnizca_ana_mesaj_olabilir():
     # Üstündeki kurallardan hiçbiri yoksa ana mesaj; Aralık bilgisi diğer mesajlarda
     m = api.ana_mesaj_uret(girdi(bugun=date(2026, 12, 10), yedek_uyarisi=yedek))
     assert (m.tur, m.metin) == ("uyari", yedek)
-    assert m.digerleri == ["Dengeleme ayı: yıllık dengeleme 31.12.2026'de, 21 gün kaldı."]
+    assert m.digerleri == ["Dengeleme ayı: yıllık dengeleme 31 Aralık'ta, 21 gün kaldı."]
     # Vade mesajının önüne geçmez ve onun altında da tekrar edilmez
     m = api.ana_mesaj_uret(girdi(vadeler=[("Örnek Banka katılma hesabı", "2026-12-20", 24)], yedek_uyarisi=yedek))
-    assert m.metin == "Örnek Banka katılma hesabı: vade 24 gün sonra (20.12.2026) doluyor."
+    assert m.metin == "Örnek Banka katılma hesabı: vade 24 gün sonra (20 Aralık) doluyor."
     assert m.digerleri == []
     # Uyarı yoksa (değişiklik yok) mesaj da yok
     assert api.ana_mesaj_uret(girdi(yedek_uyarisi=None)).metin.startswith("Bu ay yapacak bir şey yok")
@@ -414,9 +414,9 @@ def test_donem_basi_tufe_de_beklenirse_iki_not(demo_yollari):
     # 3 Kasım: dönem başı (31 Ekim) için Ekim TÜFE'si de henüz yayımlanmadı (5 Kasım)
     g = istemci_yap(demo_yollari, bugun=lambda: date(2026, 11, 3)).get("/api/genel-bakis").json()
     reel = g["toplam"]["donem"]["reel"]
-    assert reel["notu"] == "Ekim TÜFE'si 05.11'de; Kasım TÜFE'si 05.12'de" and reel["yuzde"] is None
+    assert reel["notu"] == "Ekim TÜFE'si 5 Kasım'da; Kasım TÜFE'si 5 Aralık'ta" and reel["yuzde"] is None
     seri = istemci_yap(demo_yollari, bugun=lambda: date(2026, 11, 3)).get("/api/aylik-seri").json()
-    assert seri["reel_bekleyen_notu"] == "Ekim TÜFE'si 05.11'de; Kasım TÜFE'si 05.12'de"
+    assert seri["reel_bekleyen_notu"] == "Ekim TÜFE'si 5 Kasım'da; Kasım TÜFE'si 5 Aralık'ta"
     assert [n["tarih"] for n in seri["noktalar"] if n["reel_gecici"]] == ["2026-10-31", "2026-11-03"]
     # Reel dönem Eylül sonuna bağlanır (Ekim TÜFE'si henüz yok)
     assert g["toplam"]["reel_donem"]["bitis_tarihi"] == "2026-09-30"
@@ -431,7 +431,10 @@ def test_gecmis_tarihte_fiyat_yasi_degerleme_gunune_gore(istemci):
 
 def test_kural_metni_sabitten():
     assert api.DENGELEME_GUNU_METNI == "31.12"
-    assert api.KURAL_METINLERI[0].startswith("Sapma bandı yok; dengeleme yılda bir, 31.12'de")
+    assert api.KURAL_METINLERI[1].startswith("Sapma bandı yok; dengeleme yılda bir, 31.12'de")
+    # "kural 1" (en eksik ayak etiketi) ekrandaki numaralı listenin ilk maddesidir
+    assert api.KURAL_METINLERI[0].startswith("Her ayın yeni parası strateji portföyünde en eksik ayağa gider")
+    assert "kural 1" in api.EN_EKSIK_ETIKETI
 
 
 def test_telemetri_kapali(demo_yollari):

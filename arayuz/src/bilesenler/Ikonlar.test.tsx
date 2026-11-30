@@ -2,12 +2,13 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { render, screen } from "@testing-library/react";
 import { Banknote, ChartCandlestick, Coins, Cuboid, Globe, Hexagon, Landmark } from "lucide-react";
 import { describe, expect, it } from "vitest";
 
 import { aylikSeri } from "../test/veri";
 import { grafikNoktalari } from "./AylikGrafik";
-import { basHarfler, turGorunumu } from "./Ikonlar";
+import { AyakIkonu, basHarfler, KovaIkonu, KurumSimgesi, turGorunumu } from "./Ikonlar";
 
 describe("kurum rozeti", () => {
   it("baş harfler (parantez yok sayılır, tr-TR büyük harf)", () => {
@@ -71,5 +72,35 @@ describe("gümüş (Parça 2b)", () => {
     const gumus = turGorunumu({ varlik: "gram_gumus", tur: "metal" }, null);
     expect(gumus).toMatchObject({ Ikon: Cuboid, renk: "text-gumus", ad: "gümüş" });
     expect(gumus.Ikon).not.toBe(turGorunumu({ varlik: "gram_altin", tur: "metal" }, null).Ikon);
+  });
+});
+
+describe("tasarım turu 4: rozet ve kova/ayak ikonları", () => {
+  it("logo yokken baş harf rozeti ince çerçeveli daire, nötr ton", () => {
+    render(<KurumSimgesi kod="ornek" ad="Örnek Banka (uydurma)" logolar={{}} />);
+    const rozet = screen.getByTestId("rozet-ornek");
+    expect(rozet.textContent).toBe("ÖB");
+    expect(rozet.className).toContain("rounded-full");
+    expect(rozet.className).toContain("border");
+    expect(rozet.className).toContain("text-ikincil");
+  });
+
+  it("yerel logo varsa yalnızca yerel adresle yüklenir (kurum, varlık ve ayak)", () => {
+    const logolar = { ornek: "/yerel-logolar/ornek.svg", gram_altin: "/yerel-logolar/gram_altin.svg" };
+    render(<><KurumSimgesi kod="ornek" ad="Örnek" logolar={logolar} /><AyakIkonu ayak="gram_altin" logolar={logolar} /></>);
+    expect(screen.getByTestId("logo-ornek").getAttribute("src")).toBe("/yerel-logolar/ornek.svg");
+    expect(screen.getByTestId("logo-gram_altin").getAttribute("src")).toBe("/yerel-logolar/gram_altin.svg");
+  });
+
+  it("kova ikonları kova renginde (renk karesi değil); ayak ikonu ayağın renginde", () => {
+    render(<>{["ACIL", "DAGITILMAMIS", "PLAN_DISI"].map((k) => <KovaIkonu key={k} kod={k} />)}
+      <AyakIkonu ayak="bist100" logolar={{}} /></>);
+    expect(screen.getByTestId("kova-ikonu-ACIL").className).toContain("text-kova-acil");
+    expect(screen.getByTestId("kova-ikonu-DAGITILMAMIS").className).toContain("text-kova-nakit");
+    expect(screen.getByTestId("kova-ikonu-PLAN_DISI").className).toContain("text-plan-disi");
+    expect(screen.getByTestId("ayak-ikonu-bist100").className).toContain("text-bist100");
+    for (const k of ["ACIL", "DAGITILMAMIS", "PLAN_DISI"]) {
+      expect(screen.getByTestId(`kova-ikonu-${k}`).querySelector("svg")).not.toBeNull();
+    }
   });
 });

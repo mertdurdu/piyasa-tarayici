@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { useState } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { HAREKET_SURESI_MS } from "../bilesenler/hareket";
+import { girisBelleginiSifirla, HAREKET_SURESI_MS } from "../bilesenler/hareket";
+import type { Olcu } from "../bilesenler/Segmentler";
 import { hareketTercihi } from "../test/kurulum";
-import { aylikSeri, genelBakis, kurallar } from "../test/veri";
+import { adim, aylikSeri, genelBakis, kurallar } from "../test/veri";
 import { cizim, sahteFetch } from "../test/yardimci";
 import { GenelBakis } from "./GenelBakis";
 
@@ -23,419 +25,609 @@ function api(ozel: Record<string, Yanit> = {}) {
   return sahteFetch((yol) => {
     if (yol in ozel) return ozel[yol];
     if (yol.startsWith("/api/genel-bakis")) {
-      const donem = new URL(yol, "http://127.0.0.1").searchParams.get("donem") as "ay" | "ceyrek";
-      return { govde: genelBakis(donem) };
+      const donem = new URL(yol, "http://127.0.0.1").searchParams.get("donem") as "ay" | "ceyrek" | null;
+      return { govde: genelBakis(donem ?? "ay") };
     }
     if (yol === "/api/aylik-seri") return { govde: aylikSeri };
     if (yol === "/api/kurallar") return { govde: kurallar };
+    if (yol === "/api/logolar") return { govde: { dosyalar: {} } };
     return undefined;
   });
 }
 
-const rakamlar = () => Array.from(document.querySelectorAll<HTMLElement>("[data-rakam]"));
+/** Üst çubuktaki ölçü seçicinin yerine: düğmeyle ölçü değiştiren sarmalayıcı. */
+function Kap({ ilk = "nominal" }: { ilk?: Olcu }) {
+  const [olcu, setOlcu] = useState<Olcu>(ilk);
+  return (
+    <>
+      <button type="button" onClick={() => setOlcu(olcu === "nominal" ? "reel" : "nominal")}>ölçü değiştir</button>
+      <GenelBakis olcu={olcu} />
+    </>
+  );
+}
 
-describe("Genel Bakış", () => {
-  it("yüklenirken iskelet çizgiler, spinner yok", () => {
+const rakamlar = () => Array.from(document.querySelectorAll<HTMLElement>("[data-rakam]"));
+const TOPLAM = "₺716.816,27";
+
+beforeEach(() => girisBelleginiSifirla());
+
+describe("Genel Bakış: ilk ekran", () => {
+  it("yüklenirken sakin tek cümle; spinner ve iskelet yok", () => {
     api();
-    cizim(<GenelBakis />);
-    expect(screen.getAllByTestId("iskelet").length).toBeGreaterThan(0);
+    cizim(<Kap />);
+    expect(screen.getByTestId("yukleniyor").textContent).toBe("Özet yükleniyor.");
     expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.queryByTestId("iskelet")).toBeNull();
   });
 
-  it("açılışta rakam geçişi yok; ana mesaj API'den, dengeleme tarihi altında", async () => {
+  it("manşet API'den, tek amber vurgu; dengeleme uzun tarihle; açılışta rakam geçişi yok", async () => {
     api();
-    cizim(<GenelBakis />);
-    await screen.findByText("₺716.816,27");
-    expect(screen.getByTestId("ana-mesaj").textContent).toContain("Bu ay yapacak bir şey yok");
-    expect(screen.getByTestId("dengeleme-tarihi").textContent).toBe("Yıllık dengeleme: 31.12.2026");
-    expect(rakamlar().length).toBeGreaterThan(3);
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    expect(screen.getByTestId("manset").textContent).toBe("Bu ay yapacak bir şey yok, dengelemeye 34 gün kaldı.");
+    const vurgu = screen.getByTestId("manset-vurgu");
+    expect(vurgu.textContent).toBe("34 gün");
+    expect(vurgu.className).toContain("text-vurgu");
+    expect(document.querySelectorAll(".text-vurgu").length).toBe(1);
+    expect(screen.getByTestId("dengeleme-tarihi").textContent).toBe("Yıllık dengeleme: 31 Aralık");
+    expect(rakamlar().length).toBeGreaterThan(0);
     expect(rakamlar().every((r) => r.dataset.animated === "false")).toBe(true);
   });
 
-  it("dönem değişince geçiş açılır, süre dolunca kapanır", async () => {
+  it("toplam: ekran okuyucu tek sayıyı okur; ₺ ve kuruş ayrı (küçük); alt etiket uzun tarihle", async () => {
+    api();
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    const toplam = screen.getByTestId("toplam-deger");
+    expect(within(toplam).getByText(TOPLAM).className).toContain("sr-only");
+    const gorunen = Array.from(toplam.querySelectorAll("[aria-hidden='true']")).map((o) => o.textContent);
+    expect(gorunen).toEqual(["₺", "716.816", ",27"]);
+    expect(screen.getByTestId("toplam-etiketi").textContent)
+      .toBe("Bugünkü fiyatla değer (vergi ve masraf öncesi) · 27 Kasım fiyatlarıyla");
+  });
+
+  it("nominal: ana rakam, yanında reel nedeni (reel RAKAM yok); bağlam satırı", async () => {
+    api();
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    expect(screen.getByTestId("degisim-birincil").textContent).toBe("+%6,54");
+    expect(screen.getByTestId("reel-bekleniyor").textContent).toBe("nominal · reel: Kasım TÜFE'si 5 Aralık'ta");
+    expect(within(screen.getByTestId("degisim-ikincil")).queryByText(/%/)).toBeNull();
+    expect(screen.getByTestId("degisim-baglami").textContent).toBe("31 Ekim'den bugüne");
+  });
+
+  it("şelale: adımlar API sırasıyla, konum ve genişlik API yüzdesi, doğrudan etiketli; kırmızı/yeşil yok", async () => {
+    hareketTercihi.azaltilmis = true; // çubuklar ilk çizimde yerinde
+    api();
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    const selale = screen.getByTestId("selale");
+    expect(within(selale).getAllByRole("listitem").map((l) => l.dataset.testid))
+      .toEqual(["selale-baslangic", "selale-yeni_para", "selale-fiyat", "selale-bitis"]);
+    expect(screen.getByTestId("selale-yeni_para").textContent)
+      .toBe("Yeni eklenen para+₺31.500,00toplam değişimde %42,83");
+    const cubuk = screen.getByTestId("selale-cubuk-fiyat");
+    expect([cubuk.style.left, cubuk.style.width]).toEqual(["94.13%", "5.87%"]);
+    // Ara adım en az 4 px görünür; uçlar 2 px
+    expect(cubuk.className).toContain("min-w-1");
+    expect(screen.getByTestId("selale-cubuk-bitis").className).toContain("min-w-[2px]");
+    // Gerçek şelale: her adım önceki ara toplamın ucuna kesik çizgiyle bağlı (konum API'den); başlangıçta bağ yok
+    expect(screen.queryByTestId("selale-bag-baslangic")).toBeNull();
+    expect(screen.getByTestId("selale-bag-yeni_para").style.left).toBe("calc(89.74% - 0.5px)");
+    expect(screen.getByTestId("selale-bag-fiyat").style.left).toBe("calc(94.13% - 0.5px)");
+    expect(screen.getByTestId("selale-bag-bitis").style.left).toBe("calc(100% - 0.5px)");
+    // Pay yalnızca ara adımlarda (API); uçlarda yok
+    expect(screen.getByTestId("selale-pay-fiyat").textContent).toBe("toplam değişimde %57,17");
+    expect(screen.queryByTestId("selale-pay-bitis")).toBeNull();
+    expect(cubuk.className).toContain("bg-selale-fiyat");
+    expect(screen.getByTestId("selale-cubuk-baslangic").className).toContain("bg-selale-uc");
+    expect(selale.innerHTML).not.toMatch(/red|green|kirmizi|yesil|text-hata/);
+  });
+
+  it("hedeften fark işaretli, nötr renk; en eksik ayak etiketi API'nin ayağında", async () => {
+    api();
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    const farklar = screen.getAllByTestId("hedeften-fark");
+    expect(farklar.map((f) => f.textContent)).toEqual(["+1,58 puan · +₺8.276,34", "−2,47 puan · −₺12.974,06"]);
+    for (const f of farklar) expect(f.closest("p")?.className).toContain("text-ikincil");
+    expect(within(screen.getByTestId("ayak-tl_mevduat")).getByTestId("en-eksik").textContent)
+      .toBe("en eksik ayak · kural 1: yeni para buraya");
+    expect(within(screen.getByTestId("ayak-gram_altin")).queryByTestId("en-eksik")).toBeNull();
+  });
+
+  it("ayak çubuğu: ±5 bandı, hedefi aşan açık ton, eksik kısım çerçeveli; konumlar API'den", async () => {
+    hareketTercihi.azaltilmis = true;
+    api();
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    const altin = screen.getByTestId("ayak-cubugu-gram_altin");
+    const bant = within(altin).getByTestId("ayak-bandi");
+    expect([bant.style.left, bant.style.width]).toEqual(["40%", "20%"]);
+    expect(within(altin).getByTestId("ayak-fazla").style.width).toBe("3.16%");
+    expect(within(altin).queryByTestId("ayak-eksik")).toBeNull();
+    const tl = screen.getByTestId("ayak-cubugu-tl_mevduat");
+    expect(within(tl).getByTestId("ayak-eksik").className).toContain("border");
+    expect(within(tl).getByTestId("ayak-hedefi").style.left).toBe("calc(50% - 1px)");
+  });
+
+  it("henüz alınmamış ayak: tutar yerine 'henüz alınmadı', çerçeveli hedef alanı", async () => {
+    const veri = genelBakis();
+    const sp = { ...veri.strateji.ayaklar[1]!, ayak: "sp500", ad: "S&P 500", deger_tl: "0.00", agirlik_yuzde: "0.00",
+      alinmadi: true, cubuk: { ...veri.strateji.ayaklar[1]!.cubuk, dolu_genislik: "0.00", eksik_bas: "0.00",
+        eksik_genislik: "50.00" } };
+    veri.strateji.ayaklar.push(sp);
+    api({ "/api/genel-bakis": { govde: veri } });
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    const satir = screen.getByTestId("ayak-sp500");
+    expect(within(satir).getByTestId("ayak-tutari").textContent).toBe("henüz alınmadı");
+    expect(within(satir).getByTestId("ayak-eksik").style.width).toBe("50%");
+  });
+});
+
+describe("Genel Bakış: dönem segmenti", () => {
+  it("dönem verilmeden istenir (varsayılanı API seçer); seçili olan radyo, amber kayan alt çizgi", async () => {
+    const f = api();
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    expect(f.mock.calls.map((c) => String(c[0]))).toContain("/api/genel-bakis");
+    const grup = screen.getByRole("radiogroup", { name: "Dönem" });
+    expect(within(grup).getByRole("radio", { name: "Ay" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("donem-gostergesi").className).toContain("bg-vurgu");
+  });
+
+  it("dönem değişince rakam geçişi açılır, süre dolunca kapanır", async () => {
     api();
     const kullanici = userEvent.setup();
-    cizim(<GenelBakis />);
-    await screen.findByText("₺716.816,27");
-    await kullanici.click(screen.getByRole("button", { name: "Çeyrek" }));
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    await kullanici.click(screen.getByRole("radio", { name: "Çeyrek" }));
     const yeni = await screen.findByText("+%4,10");
     expect(yeni.dataset.animated).toBe("true");
+    expect(screen.getByRole("radio", { name: "Çeyrek" }).getAttribute("aria-checked")).toBe("true");
     await waitFor(() => expect(screen.getByText("+%4,10").dataset.animated).toBe("false"),
       { timeout: HAREKET_SURESI_MS + 1000 });
   });
 
-  it("nominal: içinde bulunulan ay için reel RAKAM yok, ne zaman geleceği yazar", async () => {
-    api();
-    cizim(<GenelBakis />);
-    await screen.findByText("₺716.816,27");
-    expect(screen.getByTestId("degisim-basligi").textContent).toBe("Bu ay (31.10.2026 sonrası)");
-    expect(screen.getByTestId("degisim-birincil").textContent).toBe("+%6,54");
-    expect(screen.getByTestId("reel-bekleniyor").textContent).toBe("reel: Kasım TÜFE'si 05.12'de");
-    // Reel için hiçbir yüzde yazılmaz (nominal tek rakam)
-    expect(within(screen.getByTestId("degisim-ikincil")).queryByText(/%/)).toBeNull();
+  it("dönem başı olmayan seçenek aria-disabled: seçilmez, nedeni ipucunda ve aria-describedby ile", async () => {
+    const f = api();
+    const kullanici = userEvent.setup();
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    const yil = screen.getByRole("radio", { name: "Yıl" });
+    expect(yil.getAttribute("aria-disabled")).toBe("true");
+    const neden = screen.getByTestId("donem-nedeni-yil");
+    expect(neden.textContent).toBe("31 Aralık 2025'te değer yoktu");
+    expect(yil.getAttribute("aria-describedby")).toBe(neden.id);
+    expect(neden.className).toContain("hidden");
+    await kullanici.hover(yil);
+    expect(neden.className).not.toContain("hidden");
+    await kullanici.click(yil);
+    expect(yil.getAttribute("aria-checked")).toBe("false");
+    expect(f.mock.calls.map((c) => String(c[0]))).not.toContain("/api/genel-bakis?donem=yil");
   });
 
-  it("reel: TÜFE'si yayımlanmış son aya bağlanır, etiketlenir; nominal yanında", async () => {
+  it("klavye: ok tuşları seçer, seçilemeyende yalnızca odaklanır; tek Tab durağı", async () => {
     api();
     const kullanici = userEvent.setup();
-    cizim(<GenelBakis />);
-    await screen.findByText("₺716.816,27");
-    await kullanici.click(screen.getByRole("button", { name: "Reel" }));
-    expect(screen.getByRole("button", { name: "Reel" }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByTestId("degisim-basligi").textContent).toBe("Ekim 2026 · TÜFE'si yayımlanmış son ay");
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    const radyolar = within(screen.getByRole("radiogroup", { name: "Dönem" })).getAllByRole("radio");
+    expect(radyolar.map((r) => r.tabIndex)).toEqual([0, -1, -1, -1]);
+    radyolar[0]!.focus();
+    await kullanici.keyboard("{ArrowRight}");
+    expect(document.activeElement).toBe(radyolar[1]);
+    await waitFor(() => expect(radyolar[1]!.getAttribute("aria-checked")).toBe("true"));
+    await kullanici.keyboard("{ArrowRight}");
+    // Yıl seçilemez: odak gelir, seçim Çeyrek'te kalır, neden görünür
+    expect(document.activeElement).toBe(radyolar[2]);
+    expect(radyolar[1]!.getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("donem-nedeni-yil").className).not.toContain("hidden");
+    await kullanici.keyboard("{End}");
+    expect(document.activeElement).toBe(radyolar[3]);
+    await waitFor(() => expect(radyolar[3]!.getAttribute("aria-checked")).toBe("true"));
+  });
+});
+
+describe("Genel Bakış: Nominal/Reel", () => {
+  it("reel DEĞİŞTİRİR: değişim (reel dönem, rakam geçişli), bağlam, şelale (reel TL, eksi adım taralı)", async () => {
+    hareketTercihi.azaltilmis = false;
+    api();
+    const kullanici = userEvent.setup();
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    await kullanici.click(screen.getByText("ölçü değiştir"));
     const birincil = screen.getByTestId("degisim-birincil");
     expect(birincil.textContent).toBe("−%1,21");
     expect(within(birincil).getByText("−%1,21").dataset.animated).toBe("true");
-    expect(screen.getByTestId("degisim-ikincil").textContent).toBe("nominal +%1,65");
-    // Çeyrek: aynı son ay sonuna kadar
-    await kullanici.click(screen.getByRole("button", { name: "Çeyrek" }));
-    await waitFor(() => expect(screen.getByTestId("degisim-basligi").textContent)
-      .toBe("2026 4. çeyrek, Ekim sonuna kadar · TÜFE'si yayımlanmış son ay"));
-    expect(screen.getByTestId("degisim-birincil").textContent).toBe("−%1,20");
+    expect(screen.getByTestId("degisim-ikincil").textContent).toBe("reel · nominal +%1,65");
+    expect(screen.getByTestId("degisim-baglami").textContent).toBe("30 Eylül'den 31 Ekim'e");
+    expect(screen.getByTestId("selale-baslangic").textContent).toContain("30 Eylül değeri, Ekim TL'siyle");
+    const fiyat = screen.getByTestId("selale-fiyat");
+    expect(fiyat.dataset.isaret).toBe("eksi");
+    expect(fiyat.textContent).toContain("−₺7.425,38");
+    expect(screen.getByTestId("selale-cubuk-fiyat").className).toContain("tarali-eksi");
   });
 
-  it("dönem başında değer yoksa nominalin nedeni TÜFE notuyla ezilmez", async () => {
-    const veri = genelBakis();
-    veri.toplam.donem.nominal_yuzde = null;
-    veri.toplam.donem.nominal_notu = "Dönem başında değer yok; yüzde hesaplanmaz.";
-    api({ "/api/genel-bakis?donem=ay": { govde: veri } });
-    cizim(<GenelBakis />);
-    await screen.findByText("₺716.816,27");
-    expect(screen.getByTestId("degisim-birincil").textContent).toBe("—");
-    expect(screen.getByTestId("birincil-notu").textContent).toBe("Dönem başında değer yok; yüzde hesaplanmaz.");
-    expect(screen.getByTestId("reel-bekleniyor").textContent).toBe("reel: Kasım TÜFE'si 05.12'de");
-  });
-
-  it("nominalde reel yoksa ve geçici değilse de nedeni yanında (\"reel —\" değil)", async () => {
-    const veri = genelBakis();
-    veri.toplam.donem.reel = { yuzde: null, gecici: false, notu: "TÜFE verisi yok; reel değer hesaplanamadı." };
-    api({ "/api/genel-bakis?donem=ay": { govde: veri } });
-    cizim(<GenelBakis />);
-    await screen.findByText("₺716.816,27");
-    expect(screen.getByTestId("reel-bekleniyor").textContent)
-      .toBe("reel: TÜFE verisi yok; reel değer hesaplanamadı.");
-  });
-
-  it("reel modda tutarlar nominal TL diye etiketlenir", async () => {
+  it("reel DEĞİŞTİRMEZ: toplam, dağılım şeridi, ayak ağırlıkları ve çubukları, kova tutarları", async () => {
+    hareketTercihi.azaltilmis = true;
     api();
     const kullanici = userEvent.setup();
-    cizim(<GenelBakis />);
-    await screen.findByText("₺716.816,27");
-    expect(screen.queryByTestId("tutarlar-nominal")).toBeNull();
-    await kullanici.click(screen.getByRole("button", { name: "Reel" }));
-    expect(screen.getByTestId("tutarlar-nominal").textContent).toBe("Tutarlar nominal TL");
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    const anlik = () => ({
+      toplam: screen.getByTestId("toplam-deger").textContent,
+      serit: screen.getAllByTestId(/^dilim-/).map((d) => `${d.dataset.testid}:${d.style.flexGrow}`).join("|"),
+      agirlik: screen.getAllByTestId("ayak-agirligi").map((a) => a.textContent).join("|"),
+      cubuk: screen.getAllByTestId("ayak-dolu").map((c) => c.style.width).join("|"),
+      kova: screen.getByTestId("kovalar").textContent,
+    });
+    const once = anlik();
+    await kullanici.click(screen.getByText("ölçü değiştir"));
+    expect(screen.getByTestId("degisim-birincil").textContent).toBe("−%1,21");
+    expect(anlik()).toEqual(once);
   });
 
-  it("reel dönem yoksa nedeni yazar", async () => {
+  it("reel dönem yoksa nedeni ve bugüne kadarki nominal", async () => {
     const veri = genelBakis();
     veri.toplam.reel_donem = null;
-    veri.toplam.reel_donem_notu = "TÜFE verisi yok; reel değer hesaplanamadı.";
-    api({ "/api/genel-bakis?donem=ay": { govde: veri } });
-    const kullanici = userEvent.setup();
-    cizim(<GenelBakis />);
-    await screen.findByText("₺716.816,27");
-    await kullanici.click(screen.getByRole("button", { name: "Reel" }));
-    expect(screen.getByTestId("degisim").textContent).toContain("TÜFE verisi yok; reel değer hesaplanamadı.");
-  });
-
-  it("reel dönem yokken de nominal satırı görünür (açılış TÜFE'si yayımlanmış son aydan sonra)", async () => {
-    const neden = "Reel değişim henüz yok: TÜFE'si yayımlanmış son ay Ekim 2026, ilk kayıt 16.11.2026. Kasım TÜFE'si 05.12'de.";
-    const veri = genelBakis("ay");
-    veri.toplam.donem = { ...veri.toplam.donem, baslik: "Açılıştan bu yana (16.11.2026 sonrası)", acilistan: true,
-      nominal_yuzde: "0.32", yaklasik_notu: "yaklaşık: Gram altın açılış değeri 21.11 fiyatıyla" };
-    veri.toplam.reel_donem = null;
-    veri.toplam.reel_donem_notu = neden;
-    api({ "/api/genel-bakis?donem=ay": { govde: veri } });
-    const kullanici = userEvent.setup();
-    cizim(<GenelBakis />);
-    await screen.findByText("₺716.816,27");
-    await kullanici.click(screen.getByRole("button", { name: "Reel" }));
-    // Reel rakam yok, nedeni birincil rakamın altında; nominal yanında; başlık bugüne kadarki dönem
-    expect(screen.getByTestId("degisim-birincil").textContent).toBe("—");
-    expect(screen.getByTestId("birincil-notu").textContent).toBe(neden);
-    expect(screen.getByTestId("degisim-ikincil").textContent).toBe("nominal +%0,32");
-    expect(screen.getByTestId("degisim-basligi").textContent).toBe("Açılıştan bu yana (16.11.2026 sonrası)");
-    expect(screen.getByTestId("yaklasik-notu").textContent).toBe("yaklaşık: Gram altın açılış değeri 21.11 fiyatıyla");
-    expect(screen.getByTestId("tutarlar-nominal")).toBeTruthy();
-  });
-
-  it("açılış değeri yaklaşıksa nominalde de görünür etiket", async () => {
-    const veri = genelBakis("ay");
-    veri.toplam.donem = { ...veri.toplam.donem, yaklasik_notu: "yaklaşık: Gram altın açılış değeri 21.11 fiyatıyla" };
-    api({ "/api/genel-bakis?donem=ay": { govde: veri } });
-    cizim(<GenelBakis />);
-    expect((await screen.findByTestId("yaklasik-notu")).textContent)
-      .toBe("yaklaşık: Gram altın açılış değeri 21.11 fiyatıyla");
-  });
-
-  it("yaklaşık etiketi yoksa satır da yok", async () => {
-    api();
-    cizim(<GenelBakis />);
-    await screen.findByText("₺716.816,27");
-    expect(screen.queryByTestId("yaklasik-notu")).toBeNull();
+    veri.toplam.reel_donem_notu = "Reel değişim henüz yok: ilk kayıt 15 Kasım. Kasım TÜFE'si 5 Aralık'ta.";
+    api({ "/api/genel-bakis": { govde: veri } });
+    cizim(<Kap ilk="reel" />);
+    await screen.findByTestId("toplam-deger");
+    expect(screen.getByTestId("birincil-notu").textContent).toBe(veri.toplam.reel_donem_notu);
+    expect(screen.getByTestId("degisim-ikincil").textContent).toBe("nominal +%6,54 · 31 Ekim'den bugüne");
+    expect(screen.queryByTestId("selale")).toBeNull();
   });
 
   it("prefers-reduced-motion açıkken seçim değişse de geçiş yok", async () => {
     hareketTercihi.azaltilmis = true;
     api();
     const kullanici = userEvent.setup();
-    cizim(<GenelBakis />);
-    await screen.findByText("₺716.816,27");
-    await kullanici.click(screen.getByRole("button", { name: "Çeyrek" }));
-    await screen.findByText("+%4,10");
-    await kullanici.click(screen.getByRole("button", { name: "Reel" }));
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    await kullanici.click(screen.getByText("ölçü değiştir"));
     expect(rakamlar().every((r) => r.dataset.animated === "false")).toBe(true);
-  });
-
-  it("değişim kırılımı sade metinlerle", async () => {
-    api();
-    cizim(<GenelBakis />);
-    await screen.findByText("₺716.816,27");
-    const degisim = screen.getByTestId("degisim");
-    for (const metin of ["Değerdeki değişim", "Yeni eklenen para", "Fiyat değişiminden (yaklaşık)"]) {
-      expect(within(degisim).getByText(metin)).toBeTruthy();
-    }
-    expect(within(degisim).queryByText(/net dış akış|Piyasa etkisi/)).toBeNull();
-  });
-
-  it("hedeften fark: işaretli, nötr renk (kırmızı/yeşil yok)", async () => {
-    api();
-    cizim(<GenelBakis />);
-    await screen.findByText("₺716.816,27");
-    const farklar = screen.getAllByTestId("hedeften-fark");
-    expect(farklar.map((f) => f.textContent)).toEqual([
-      "Hedeften fark +1,58 puan (+₺8.276,34)",
-      "Hedeften fark −2,47 puan (−₺12.974,06)",
-    ]);
-    for (const f of farklar) {
-      expect(f.className).toContain("text-ikincil");
-      expect(f.className).not.toMatch(/hata|yesil|green|red/);
-    }
-    // Ölçek ekseni: 0 · %25 · %50 (ayrı "çubuk ölçeği" notu yok)
-    expect(screen.getByTestId("ayak-olcegi").textContent).toBe("0%25%50");
-    expect(screen.queryByText(/çubuk ölçeği/)).toBeNull();
-  });
-
-  it("Dağılım: API'nin kova sırası, acil ilerlemesi, tampon notu", async () => {
-    api();
-    cizim(<GenelBakis />);
-    await screen.findByText("₺716.816,27");
-    const sutunlar = Array.from(document.querySelectorAll("[data-testid^='kova-']")).map((e) => e.getAttribute("data-testid"));
-    expect(sutunlar).toEqual(["kova-STRATEJI", "kova-ACIL", "kova-DAGITILMAMIS", "kova-PLAN_DISI"]);
-    const cubuk = screen.getByTestId("dagilim-cubugu");
-    expect(cubuk.getAttribute("aria-label")).toBe(
-      "Dağılım: Gram altın %19,44, TL mevduat %16,47, Acil durum %16,74, Dağıtılmamış nakit %4,19, Plan dışı %0,84. "
-      + "Ok tuşlarıyla dilimler arasında gezinilir.");
-    // Strateji ayak renkleriyle, diğer kovalar nötr grilerle; dilimler API sırasında
-    const dilimler = within(cubuk).getAllByRole("img");
-    expect(dilimler.map((d) => d.className.match(/bg-\S+/)?.[0]))
-      .toEqual(["bg-altin", "bg-tl", "bg-kova-acil", "bg-kova-nakit", "bg-plan-disi"]);
-    expect(screen.getByTestId("kova-ACIL").textContent).toContain("%80,00, ₺30.000,00 kaldı (hedef ₺150.000,00)");
-    // Hedef çubuğu: yüzey rengi iz + açık gri dolu kısım (amber değil), genişlik doluluk kadar
-    const acilCubuk = screen.getByTestId("acil-cubuk");
-    expect(acilCubuk.className).toContain("bg-yuzey");
-    const dolu = acilCubuk.firstElementChild as HTMLElement;
-    expect(dolu.className).toContain("bg-ikincil");
-    expect(dolu.className).not.toContain("vurgu");
-    expect(dolu.style.width).toBe("80%");
-    expect(screen.getByTestId("kova-DAGITILMAMIS").textContent).toContain("Tampon tanımlı değil");
-  });
-
-  it("Veri durumu: yedek, TÜFE ve fiyat tazeliği tek bölümde", async () => {
-    api();
-    cizim(<GenelBakis />);
-    await screen.findByText("₺716.816,27");
-    const bolum = screen.getByTestId("veri-durumu");
-    expect(bolum.textContent).toContain("Demo: yedek denetimi yapılmıyor.");
-    expect(bolum.textContent).toContain("son yayımlanan: Ekim 2026");
-    expect(within(bolum).getByTestId("tazelik").textContent).toContain("1 fiyat; hiçbiri 35 günden eski değil.");
-    expect(bolum.textContent).toContain("20.11.2026 · elle, banka alış");
-  });
-
-  it("Veri durumu: yedek uyarısı yalnızca burada (ana mesajın altında tekrar yok), API metniyle", async () => {
-    const veri = genelBakis("ay");
-    const metin = "Son yedek 21.11.2026 10:15; sonrasında veritabanında değişiklik var. 'python yedek_al.py' ile yedek alın.";
-    veri.son_yedek = { metin, uyari: true, zaman: "2026-11-21T10:15:00", degisiklik_var: true };
-    veri.ana_mesaj = { ...veri.ana_mesaj, tur: "uyari", metin: "Örnek Banka katılma hesabı: vade 22 gün sonra (21.12.2026) doluyor." };
-    api({ "/api/genel-bakis?donem=ay": { govde: veri } });
-    cizim(<GenelBakis />);
-    const satir = await screen.findByTestId("son-yedek");
-    expect(satir.textContent).toBe(metin);
-    expect(satir.querySelector("svg")).toBeTruthy();
-    expect(screen.getByTestId("ana-mesaj").textContent).not.toContain("yedek");
-  });
-
-  it("Veri durumu: son yedekten sonra değişiklik yoksa sakin satır (uyarı ikonu yok)", async () => {
-    const veri = genelBakis("ay");
-    veri.son_yedek = { metin: "Son yedek 21.11.2026 10:15, sonrasında değişiklik yok.", uyari: false,
-      zaman: "2026-11-21T10:15:00", degisiklik_var: false };
-    api({ "/api/genel-bakis?donem=ay": { govde: veri } });
-    cizim(<GenelBakis />);
-    const satir = await screen.findByTestId("son-yedek");
-    expect(satir.textContent).toBe("Son yedek 21.11.2026 10:15, sonrasında değişiklik yok.");
-    expect(satir.querySelector("svg")).toBeNull();
-  });
-
-  it("acil durum hedefi aşıldıysa çubuk tam dolu, fazlası metinde", async () => {
-    const veri = genelBakis();
-    veri.kovalar[1] = { ...veri.kovalar[1]!, deger_tl: "156375.00", doluluk_yuzde: "104.25", hedefe_kalan_tl: "0.00" };
-    api({ "/api/genel-bakis?donem=ay": { govde: veri } });
-    cizim(<GenelBakis />);
-    await screen.findByText("₺716.816,27");
-    expect((screen.getByTestId("acil-cubuk").firstElementChild as HTMLElement).style.width).toBe("100%");
-    expect(screen.getByTestId("kova-ACIL").textContent).toContain("Hedef ₺150.000,00: doldu, %104,25");
-  });
-
-  it("boş veritabanı tek cümle", async () => {
-    api({ "/api/genel-bakis?donem=ay": { govde: { ...genelBakis(), bos: true } } });
-    cizim(<GenelBakis />);
-    expect(await screen.findByText(/Veritabanında henüz işlem yok/)).toBeTruthy();
-    expect(screen.queryByTestId("toplam-kart")).toBeNull();
-  });
-
-  it("veritabanı kilitli (503): API'nin mesajı", async () => {
-    const mesaj = "Veritabanı şu an kilitli (bir yazma işlemi sürüyor olabilir); bitince sayfayı yenileyin.";
-    api({ "/api/genel-bakis?donem=ay": { durum: 503, govde: { detail: mesaj } } });
-    cizim(<GenelBakis />);
-    expect((await screen.findByRole("alert")).textContent).toBe(mesaj);
-  });
-
-  it("API'ye ulaşılamadı", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
-    cizim(<GenelBakis />);
-    expect((await screen.findByRole("alert")).textContent).toContain("API'ye ulaşılamadı");
-  });
-
-  it("bozuk yanıt 'ulaşılamadı' diye gösterilmez", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("bozuk", { status: 200 })));
-    cizim(<GenelBakis />);
-    expect((await screen.findByRole("alert")).textContent).toBe("API yanıtı okunamadı; sayfayı yenileyin.");
-  });
-
-  it("Kurallarım klavyeyle açılır", async () => {
-    api();
-    const kullanici = userEvent.setup();
-    cizim(<GenelBakis />);
-    await screen.findByText("₺716.816,27");
-    const tetik = screen.getByRole("button", { name: "Kurallarım" });
-    expect(tetik.getAttribute("aria-expanded")).toBe("false");
-    tetik.focus();
-    await kullanici.keyboard("{Enter}");
-    expect(tetik.getAttribute("aria-expanded")).toBe("true");
-    expect(await screen.findByText(/Sapma bandı yok/)).toBeTruthy();
-  });
-
-  it("'Nasıl hesaplanır' Kurallarım'ı açar ve yöntemi gösterir (uzun paragraf değişim bloğunda yok)", async () => {
-    api();
-    const kullanici = userEvent.setup();
-    cizim(<GenelBakis />);
-    await screen.findByText("₺716.816,27");
-    expect(screen.getByTestId("degisim").textContent).not.toContain("uzun açıklama");
-    await kullanici.click(screen.getByRole("button", { name: "Nasıl hesaplanır" }));
-    expect(screen.getByRole("button", { name: "Kurallarım" }).getAttribute("aria-expanded")).toBe("true");
-    expect((await screen.findByTestId("degisim-yontemi")).textContent).toBe(kurallar.degisim_yontemi);
   });
 });
 
-describe("Genel Bakış: kısa geçmiş (Parça 2b)", () => {
-  const bugunNoktasi = aylikSeri.noktalar[2]!;
-
-  it("ay sonu noktası yokken grafik çizilmez; API'nin cümlesi ve bugünkü değer", async () => {
-    const notu = "Aylık grafik ilk ay sonundan sonra oluşur (30.11).";
-    api({ "/api/aylik-seri": { govde: { ...aylikSeri, ay_sonu_sayisi: 0, grafik_notu: notu, reel_grafik_notu: notu,
-      noktalar: [bugunNoktasi] } } });
-    cizim(<GenelBakis />);
-    const yerine = await screen.findByTestId("grafik-yerine");
-    expect(yerine.textContent).toContain(notu);
-    expect(screen.getByTestId("grafik-yerine-bugun").textContent).toBe("Bugünkü değer · 27.11.2026 ₺716.816,27");
-    expect(screen.queryByTestId("aylik-grafik")).toBeNull();
-    expect(screen.queryByTestId("grafik-aciklamasi")).toBeNull();
+describe("Genel Bakış: durumlar", () => {
+  it("yeni fiyat yoksa büyük %0,00 yerine API cümlesi; şelalede fiyat adımı yok", async () => {
+    const veri = genelBakis();
+    Object.assign(veri.toplam.donem, {
+      nominal_yuzde: "0.00", piyasa_etkisi_tl: "0.00", yeni_fiyat_yok: true, acilistan: true,
+      yeni_fiyat_notu: "Açılıştan beri yeni fiyat girilmedi; fiyat değişimi ilk fiyat güncellemesinden sonra görünür.",
+      baglam: "15 Kasım açılışından bugüne",
+      selale: [adim("baslangic", "15 Kasım açılış değeri", "183232.28", "0.00", "82.64"),
+        adim("yeni_para", "Yeni eklenen para", "38500.00", "82.64", "17.36"),
+        adim("bitis", "Bugün", "221732.28", "0.00", "100.00")],
+    });
+    api({ "/api/genel-bakis": { govde: veri } });
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    expect(screen.getByTestId("yeni-fiyat-yok").textContent).toBe(veri.toplam.donem.yeni_fiyat_notu);
+    expect(screen.queryByTestId("degisim-birincil")).toBeNull();
+    expect(screen.getByTestId("degisim").textContent).not.toContain("%0,00");
+    expect(screen.queryByTestId("selale-fiyat")).toBeNull();
+    expect(screen.getByTestId("degisim-baglami").textContent).toBe("15 Kasım açılışından bugüne");
   });
 
-  it("hiç nokta yoksa da boş eksen çizilmez", async () => {
-    api({ "/api/aylik-seri": { govde: { ...aylikSeri, ay_sonu_sayisi: 0, grafik_notu: "Henüz işlem yok.",
-      reel_grafik_notu: "Henüz işlem yok.", noktalar: [] } } });
-    cizim(<GenelBakis />);
-    expect((await screen.findByTestId("grafik-yerine")).textContent).toContain("Henüz işlem yok.");
-    expect(screen.queryByTestId("grafik-yerine-bugun")).toBeNull();
-    expect(screen.queryByTestId("aylik-grafik")).toBeNull();
-  });
-
-  it("nominal çizilir, reelde tek nokta kalırsa reel grafik yerine cümle (bugünkü değer nominal diye etiketli)", async () => {
-    const reelNotu = "Reel grafik, TÜFE'si yayımlanmış en az iki nokta olunca çizilir. Aralık TÜFE'si 05.01'de.";
-    api({ "/api/aylik-seri": { govde: { ...aylikSeri, ay_sonu_sayisi: 1, reel_grafik_notu: reelNotu,
-      noktalar: aylikSeri.noktalar.slice(1) } } });
+  it("yaklaşık değer: ≈ ve bağlam; ayrıntı tıklanınca açılan dipnotta (okunur adla)", async () => {
+    const veri = genelBakis();
+    veri.toplam.donem.yaklasik_notu = "yaklaşık: Gram altın açılış değeri 19.11 fiyatıyla";
+    api({ "/api/genel-bakis": { govde: veri } });
     const kullanici = userEvent.setup();
-    cizim(<GenelBakis />);
-    expect(await screen.findByTestId("aylik-grafik")).toBeTruthy();
-    await kullanici.click(screen.getByRole("button", { name: "Reel" }));
-    expect((await screen.findByTestId("grafik-yerine")).textContent).toContain(reelNotu);
-    expect(screen.getByTestId("grafik-yerine-bugun").textContent).toContain("Bugünkü değer (nominal)");
-    expect(screen.queryByTestId("aylik-grafik")).toBeNull();
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    const dugme = screen.getByTestId("yaklasik-dugmesi");
+    expect(dugme.textContent).toContain("≈");
+    expect(dugme.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByTestId("yaklasik-notu").className).toContain("sr-only");
+    await kullanici.click(dugme);
+    expect(dugme.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByTestId("yaklasik-notu").className).not.toContain("sr-only");
+    expect(screen.getByTestId("yaklasik-notu").textContent).toBe("yaklaşık: Gram altın açılış değeri 19.11 fiyatıyla");
   });
 
-  it("yatırılan para çizgisi yoksa açıklamada yer almaz, nedeni API notuyla yazılır", async () => {
-    const notu = "Yatırılan para hesaplanamadı: açılış kaydının o gün ya da öncesine ait fiyatı yok (UYD (14.11.2026)).";
-    api({ "/api/aylik-seri": { govde: { ...aylikSeri, yatirilan_notu: notu,
-      noktalar: aylikSeri.noktalar.map((n) => ({ ...n, yatirilan_tl: null, yatirilan_reel_tl: null })) } } });
-    cizim(<GenelBakis />);
-    expect((await screen.findByTestId("yatirilan-notu")).textContent).toBe(notu);
-    expect(screen.getByTestId("grafik-aciklamasi").textContent).not.toContain("Yatırılan para");
+  it("boş veritabanı tek cümle", async () => {
+    const veri = genelBakis();
+    veri.bos = true;
+    api({ "/api/genel-bakis": { govde: veri } });
+    cizim(<Kap />);
+    expect(await screen.findByText(/Veritabanında henüz işlem yok/)).toBeTruthy();
   });
 
-  it("yatırılan para çizgisindeki açılış değeri yaklaşıksa grafiğin altında etiket", async () => {
-    const seri = { ...aylikSeri, yaklasik_notu: "yaklaşık: Gram altın açılış değeri 21.11 fiyatıyla" };
+  it("veritabanı kilitli (503): API'nin mesajı, ikonla", async () => {
+    api({ "/api/genel-bakis": { durum: 503, govde: { detail: "Veritabanı şu an kilitli." } } });
+    cizim(<Kap />);
+    const mesaj = await screen.findByRole("alert");
+    expect(mesaj.textContent).toBe("Veritabanı şu an kilitli.");
+    expect(mesaj.querySelector("svg")).not.toBeNull();
+  });
+
+  it("API'ye ulaşılamadı", async () => {
+    sahteFetch(() => { throw new TypeError("ağ"); });
+    cizim(<Kap />);
+    expect((await screen.findByRole("alert")).textContent).toContain("API'ye ulaşılamadı");
+  });
+});
+
+describe("Genel Bakış: dağılım ve bağlantılı vurgulama", () => {
+  it("şerit: strateji ayakları önce, sonra kovalar; plan dışı taralı; strateji/strateji dışı ayrımı API'den", async () => {
+    api();
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    expect(screen.getAllByTestId(/^dilim-/).map((d) => d.dataset.testid)).toEqual([
+      "dilim-ayak-gram_altin", "dilim-ayak-tl_mevduat", "dilim-kova-ACIL", "dilim-kova-DAGITILMAMIS",
+      "dilim-kova-PLAN_DISI"]);
+    expect(screen.getByTestId("dilim-kova-PLAN_DISI").className).toContain("tarali-plan");
+    expect(screen.getByTestId("dilim-kova-ACIL").className).toContain("bg-kova-acil");
+    expect(screen.getByTestId("dilim-kova-ACIL").className).toContain("ml-1");
+    expect(screen.getByTestId("dagilim-gruplari").textContent).toBe("Strateji portföyü %73,14Strateji dışı %26,86");
+  });
+
+  it("dilime gelince diğerleri soluklaşır ve ilgili satır vurgulanır; satıra gelince dilim", async () => {
+    api();
+    const kullanici = userEvent.setup();
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    await kullanici.hover(screen.getByTestId("dilim-ayak-gram_altin"));
+    expect(screen.getByTestId("ayak-gram_altin").dataset.vurgu).toBe("evet");
+    expect(screen.getByTestId("ayak-gram_altin").className).toContain("border-ikincil");
+    expect(screen.getByTestId("ayak-tl_mevduat").className).toContain("opacity-45");
+    expect(screen.getByTestId("dilim-kova-ACIL").className).toContain("opacity-35");
+    await kullanici.unhover(screen.getByTestId("dilim-ayak-gram_altin"));
+    expect(screen.getByTestId("ayak-tl_mevduat").className).not.toContain("opacity-45");
+    await kullanici.hover(screen.getByTestId("kova-ACIL"));
+    expect(screen.getByTestId("dilim-kova-ACIL").dataset.vurgu).toBe("evet");
+    expect(screen.getByTestId("dilim-ayak-gram_altin").className).toContain("opacity-35");
+  });
+
+  it("klavye odağı da vurgular; şerit tek Tab durağı, ok tuşlarıyla gezilir", async () => {
+    api();
+    const kullanici = userEvent.setup();
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    const dilimler = screen.getAllByTestId(/^dilim-/);
+    expect(dilimler.filter((d) => d.tabIndex === 0)).toHaveLength(1);
+    dilimler[0]!.focus();
+    await kullanici.keyboard("{ArrowRight}");
+    expect(document.activeElement).toBe(dilimler[1]);
+    expect(screen.getByTestId("ayak-tl_mevduat").dataset.vurgu).toBe("evet");
+  });
+
+  it("kovalar: renk karesi yerine kova renginde ikon; acil hedef çubuğu API genişliğiyle; tampon notu", async () => {
+    hareketTercihi.azaltilmis = true;
+    api();
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    expect(screen.getByTestId("kova-ikonu-ACIL").className).toContain("text-kova-acil");
+    expect(screen.getByTestId("kova-ikonu-DAGITILMAMIS").className).toContain("text-kova-nakit");
+    expect(screen.getByTestId("kova-ikonu-PLAN_DISI").className).toContain("text-plan-disi");
+    const acil = screen.getByTestId("kova-ACIL");
+    expect((within(acil).getByTestId("acil-cubuk").firstElementChild as HTMLElement).style.width).toBe("80%");
+    expect(acil.textContent).toContain("%80,00, ₺30.000,00 kaldı (hedef ₺150.000,00)");
+    expect(screen.getByTestId("kova-DAGITILMAMIS").textContent).toContain("Tampon tanımlı değil");
+  });
+});
+
+describe("Genel Bakış: grafik ve zaman şeridi", () => {
+  it("okuma satırı varsayılan son nokta; ok tuşlarıyla aylar arasında gezinir; yüzen ipucu yok", async () => {
+    api();
+    const kullanici = userEvent.setup();
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    const satir = await screen.findByTestId("okuma-satiri");
+    expect(satir.getAttribute("aria-live")).toBe("polite");
+    expect(satir.textContent).toBe("27 Kasım (bugün)Toplam varlık ₺716.816,27Yatırılan para ₺592.500,00");
+    screen.getByTestId("aylik-grafik").focus();
+    await kullanici.keyboard("{ArrowLeft}");
+    expect(screen.getByTestId("okuma-tarihi").textContent).toBe("Ekim 2026 sonu");
+    expect(screen.getByTestId("okuma-satiri").textContent).toContain("₺643.262,60");
+    await kullanici.keyboard("{Home}");
+    expect(screen.getByTestId("okuma-tarihi").textContent).toBe("Eylül 2026 sonu");
+    expect(document.querySelector(".recharts-tooltip-wrapper .recharts-default-tooltip")).toBeNull();
+  });
+
+  it("okuma satırında olay notu; reelde TÜFE'si beklenen noktada değer yok cümlesi", async () => {
+    const seri = structuredClone(aylikSeri);
+    seri.noktalar[0]!.olaylar = ["13 Eylül açılış"];
     api({ "/api/aylik-seri": { govde: seri } });
-    cizim(<GenelBakis />);
-    expect((await screen.findByTestId("grafik-yaklasik-notu")).textContent)
-      .toBe("yaklaşık: Gram altın açılış değeri 21.11 fiyatıyla");
+    const kullanici = userEvent.setup();
+    cizim(<Kap ilk="reel" />);
+    await screen.findByTestId("toplam-deger");
+    // Reelde varsayılan: değeri olan son nokta (Ekim sonu)
+    expect((await screen.findByTestId("okuma-tarihi")).textContent).toBe("Ekim 2026 sonu");
+    screen.getByTestId("aylik-grafik").focus();
+    await kullanici.keyboard("{End}");
+    expect(screen.getByTestId("okuma-satiri").textContent).toContain("Reel değer yok: TÜFE'si henüz yayımlanmadı.");
+    await kullanici.keyboard("{Home}");
+    expect(screen.getByTestId("okuma-olayi").textContent).toBe("13 Eylül açılış");
   });
 
-  it("açılıştan bu yana: kapsam notu görünür; açılış bakiyesi yeni para satırına girmez, ayrı satırda", async () => {
-    const veri = genelBakis("ay");
-    veri.toplam.donem = { ...veri.toplam.donem, baslik: "Açılıştan bu yana (14.11.2026 sonrası)", acilistan: true,
-      kapsam_notu: "Dönem başında (31.10.2026) değer yoktu.", yeni_para_tl: "38500.00", acilis_tl: "0.00",
-      net_dis_akis_tl: "38500.00" };
-    api({ "/api/genel-bakis?donem=ay": { govde: veri } });
-    cizim(<GenelBakis />);
-    expect((await screen.findByTestId("kapsam-notu")).textContent).toBe("Dönem başında (31.10.2026) değer yoktu.");
-    expect(screen.getByTestId("degisim-basligi").textContent).toContain("Açılıştan bu yana");
-    expect(screen.getByTestId("degisim").textContent).toContain("Yeni eklenen para₺38.500,00");
-    expect(screen.queryByTestId("acilis-satiri")).toBeNull();
+  it("kısa geçmiş: grafik yerine API cümlesi ve zaman şeridi (tarihler, konumlar API'den)", async () => {
+    const seri = structuredClone(aylikSeri);
+    seri.grafik_notu = "Aylık grafik ilk ay sonundan sonra oluşur (30.11).";
+    seri.reel_grafik_notu = seri.grafik_notu;
+    seri.noktalar = seri.noktalar.slice(-1);
+    seri.zaman_seridi = [
+      { turler: ["acilis"], tarih: "2026-11-15", etiket: "15 Kasım açılış", konum_yuzde: "0.00" },
+      { turler: ["bugun", "ilk_ay_sonu"], tarih: "2026-11-30", etiket: "bugün · 30 Kasım: aylık grafik bu gün başlar",
+        konum_yuzde: "32.61" },
+      { turler: ["dengeleme"], tarih: "2026-12-31", etiket: "31 Aralık dengeleme", konum_yuzde: "100.00" },
+    ];
+    api({ "/api/aylik-seri": { govde: seri } });
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    expect((await screen.findByTestId("grafik-yerine")).textContent).toContain(seri.grafik_notu);
+    expect(screen.queryByTestId("aylik-grafik")).toBeNull();
+    const serit = screen.getByTestId("zaman-seridi");
+    // Ekran okuyucu yalnızca etiket listesini okur; çizim (konumlar API'den) aria-hidden
+    expect(within(within(serit).getByRole("list", { name: "Zaman şeridi" })).getAllByRole("listitem")
+      .map((l) => l.textContent)).toEqual(seri.zaman_seridi?.map((i) => i.etiket));
+    expect(within(serit).getByTestId("zaman-cizgisi").getAttribute("aria-hidden")).toBe("true");
+    expect([...within(serit).getByTestId("zaman-cizgisi").querySelectorAll("li")]
+      .map((l) => [l.textContent, l.style.left])).toEqual([
+      ["15 Kasım açılış", "0%"], ["bugün · 30 Kasım: aylık grafik bu gün başlar", "32.61%"],
+      ["31 Aralık dengeleme", "100%"]]);
+  });
+});
+
+describe("Genel Bakış: Veri durumu, Kurallarım, metinler", () => {
+  it("Veri durumu çerçeveli; yedek, TÜFE ve fiyat tazeliği; fiyatı olmayan okunur adla", async () => {
+    const veri = genelBakis();
+    veri.tazelik.fiyatsiz = ["COINC"];
+    veri.tazelik.fiyatsiz_adlari = ["Örnek coin C (demo)"];
+    api({ "/api/genel-bakis": { govde: veri } });
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    const bolum = screen.getByTestId("veri-durumu");
+    expect(bolum.className).toContain("border");
+    expect(screen.getByTestId("son-yedek").textContent).toBe("Demo: yedek denetimi yapılmıyor.");
+    expect(screen.getByTestId("tazelik").textContent).toContain("Fiyatı olmayan: Örnek coin C (demo)");
+    expect(bolum.textContent).not.toContain("COINC");
+    expect(within(bolum).getByTestId("tur-gram_altin")).toBeTruthy();
   });
 
-  it("dönem içinde açılış varsa 'Açılış bakiyesi (yeni para değil)' ayrı satır", async () => {
-    const veri = genelBakis("ay");
-    veri.toplam.donem = { ...veri.toplam.donem, yeni_para_tl: "2500.00", acilis_tl: "40000.00",
-      net_dis_akis_tl: "42500.00" };
-    api({ "/api/genel-bakis?donem=ay": { govde: veri } });
-    cizim(<GenelBakis />);
-    expect((await screen.findByTestId("acilis-satiri")).textContent).toBe("Açılış bakiyesi (yeni para değil)");
-    const metin = screen.getByTestId("degisim").textContent ?? "";
-    expect(metin).toContain("Yeni eklenen para₺2.500,00");
-    expect(metin).toContain("Açılış bakiyesi (yeni para değil)₺40.000,00");
+  it("Kurallarım numaralı (kural 1 en eksik ayak kuralı); 'Nasıl hesaplanır' açar", async () => {
+    api();
+    const kullanici = userEvent.setup();
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    const dugme = screen.getByRole("button", { name: "Kurallarım" });
+    expect(dugme.getAttribute("aria-expanded")).toBe("false");
+    expect(document.getElementById("kurallarim-icerik")?.hasAttribute("inert")).toBe(true);
+    await kullanici.click(screen.getByRole("button", { name: "Nasıl hesaplanır" }));
+    await waitFor(() => expect(dugme.getAttribute("aria-expanded")).toBe("true"));
+    const maddeler = document.querySelectorAll("#kurallarim-icerik ol > li");
+    expect(maddeler[0]?.textContent).toMatch(/^Her ayın yeni parası strateji portföyünde en eksik ayağa/);
+    expect(screen.getByTestId("degisim-yontemi").textContent).toContain("Yeni para hariç");
   });
 
+  it("görünen metinde ham kod yok (ayak, kova, hesap kodları)", async () => {
+    api();
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    await screen.findByTestId("okuma-satiri");
+    const metin = document.body.textContent ?? "";
+    for (const kod of ["gram_altin", "tl_mevduat", "sp500", "bist100", "STRATEJI", "ACIL", "DAGITILMAMIS",
+      "PLAN_DISI", "fon_dze", "kt_altin"]) {
+      expect(metin.includes(kod), kod).toBe(false);
+    }
+  });
+
+  it("Tab sırası: manşetten sonra dönem, şelale yok sayılır, grafik odaklanır", async () => {
+    api();
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    await screen.findByTestId("aylik-grafik");
+    fireEvent.keyDown(screen.getByTestId("aylik-grafik"), { key: "ArrowLeft" });
+    expect(screen.getByTestId("okuma-tarihi").textContent).toBe("Ekim 2026 sonu");
+  });
+});
+
+describe("Genel Bakış: denetim düzeltmeleri", () => {
   it("iki ölçünün rakamı aynı nedenle yoksa neden bir kez yazılır", async () => {
+    const veri = genelBakis();
     const neden = "Değeri bilinmeyen hesap var; değişim hesaplanamadı.";
-    const veri = genelBakis("ay");
-    veri.toplam.donem = { ...veri.toplam.donem, nominal_yuzde: null, nominal_notu: neden,
-      reel: { yuzde: null, gecici: false, notu: neden } };
-    api({ "/api/genel-bakis?donem=ay": { govde: veri } });
-    cizim(<GenelBakis />);
-    expect((await screen.findByTestId("birincil-notu")).textContent).toBe(neden);
-    expect(screen.getByTestId("degisim-ikincil").textContent).toBe("reel —");
+    Object.assign(veri.toplam.donem, { nominal_yuzde: null, nominal_notu: neden, selale: null,
+      reel: { yuzde: null, gecici: false, notu: neden } });
+    api({ "/api/genel-bakis": { govde: veri } });
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    expect(screen.getByTestId("degisim-ikincil").textContent).toBe("nominal · reel —");
+    expect(screen.getByTestId("birincil-notu").textContent).toBe(neden);
     expect(screen.getByTestId("degisim").textContent?.split(neden).length).toBe(2);
   });
 
-  it("TÜFE dosyası güncel değilse Veri durumu'nda sakin not (uyarı ikonu yok)", async () => {
-    const veri = genelBakis("ay");
-    veri.tufe = { ...veri.tufe, guncel_degil_notu: "TÜFE dosyası güncel değil (son ay Ekim 2026): python evds_cek.py tufe" };
-    api({ "/api/genel-bakis?donem=ay": { govde: veri } });
-    cizim(<GenelBakis />);
-    const not = await screen.findByTestId("tufe-guncel-degil");
-    expect(not.textContent).toBe("TÜFE dosyası güncel değil (son ay Ekim 2026): python evds_cek.py tufe");
-    expect(not.className).toContain("text-ikincil");
-    expect(not.querySelector("svg")).toBeNull();
+  it("toplam bilinmiyorsa: büyük rakam yerine —, okunur adla neden; dağılım çizilmez", async () => {
+    const veri = genelBakis();
+    veri.toplam.deger_tl = null;
+    veri.toplam.eksik = ["coin_c"];
+    veri.toplam.eksik_adlari = ["Uydurma Kripto Borsası (demo) kripto hesabı"];
+    for (const k of veri.kovalar) k.toplam_icindeki_yuzde = null;
+    veri.dagilim_gruplari = [];
+    api({ "/api/genel-bakis": { govde: veri } });
+    cizim(<Kap />);
+    expect((await screen.findByTestId("toplam-deger")).textContent).toBe("—");
+    expect(screen.getByTestId("toplam-kart").textContent)
+      .toContain("Değeri bilinmeyen hesap var: Uydurma Kripto Borsası (demo) kripto hesabı.");
+    expect(screen.getByTestId("toplam-kart").textContent).not.toContain("coin_c");
+    expect(screen.getByText("Değeri bilinmeyen hesap olduğu için dağılım çizilmedi.")).toBeTruthy();
+    expect(screen.queryByTestId("dagilim-seridi")).toBeNull();
+  });
+
+  it("uzun manşet kırpılmaz: tam metin, bir kademe küçük yazı", async () => {
+    const veri = genelBakis();
+    veri.ana_mesaj = { tur: "uyari", vurgu: null, aciklama: null, digerleri: [],
+      metin: "Örnek Katılım Bankası B (demo) katılma hesabı (Acil durum): vade 22 gün sonra (22.12.2026) doluyor." };
+    api({ "/api/genel-bakis": { govde: veri } });
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    const manset = screen.getByTestId("manset");
+    expect(manset.textContent).toBe(veri.ana_mesaj.metin);
+    expect(manset.dataset.uzun).toBe("evet");
+    expect(manset.innerHTML).not.toContain("line-clamp");
+  });
+
+  it("uyarı manşeti bir kademe küçük, ikon satır başında; olağan bilgi mesajı tam boy (tür API'den)", async () => {
+    const veri = genelBakis();
+    veri.ana_mesaj = { tur: "uyari", vurgu: null, aciklama: null, digerleri: [],
+      metin: "35 günden eski fiyat: Gram gümüş (21 Ekim)." };
+    api({ "/api/genel-bakis": { govde: veri } });
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    const manset = screen.getByTestId("manset");
+    expect(manset.dataset.tur).toBe("uyari");
+    expect(manset.className).toContain("sm:text-manset-uyari");
+    expect(manset.className).not.toMatch(/sm:text-manset(\s|$)/);
+    expect(manset.firstElementChild?.tagName.toLowerCase()).toBe("svg");
+  });
+
+  it("bilgi manşeti tam boy", async () => {
+    api();
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    const manset = screen.getByTestId("manset");
+    expect(manset.dataset.tur).toBe("bilgi");
+    expect(manset.className).toMatch(/sm:text-manset(\s|$)/);
+  });
+
+  it("reelde yeni fiyat yok cümlesi kullanılmaz: TÜFE etkisi reel rakam ve şelaleyle görünür", async () => {
+    hareketTercihi.azaltilmis = true;
+    const veri = genelBakis();
+    veri.toplam.reel_donem!.yeni_fiyat_yok = true;
+    veri.toplam.reel_donem!.yeni_fiyat_notu = "30 Eylül'den beri yeni fiyat girilmedi; fiyat değişimi ilk fiyat güncellemesinden sonra görünür.";
+    api({ "/api/genel-bakis": { govde: veri } });
+    cizim(<Kap ilk="reel" />);
+    await screen.findByTestId("toplam-deger");
+    expect(screen.queryByTestId("yeni-fiyat-yok")).toBeNull();
+    expect(screen.getByTestId("degisim-birincil").textContent).toBe("−%1,21");
+    expect(screen.getByTestId("selale-fiyat").dataset.isaret).toBe("eksi");
+  });
+
+  it("eşit en eksik ayaklar: etiket satırlarda tekrar etmez, grubun altında bir kez (adlar API'de)", async () => {
+    const veri = genelBakis();
+    veri.strateji.en_eksik_ayaklar = ["gram_altin", "tl_mevduat"];
+    veri.strateji.en_eksik_etiketi = "Gram altın, TL mevduat eşit en eksik · kural 1: yeni para bunlara bölünür";
+    api({ "/api/genel-bakis": { govde: veri } });
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    expect(screen.getAllByTestId("en-eksik").map((e) => e.textContent))
+      .toEqual(["Gram altın, TL mevduat eşit en eksik · kural 1: yeni para bunlara bölünür"]);
+    expect(within(screen.getByTestId("ayak-gram_altin")).queryByTestId("en-eksik")).toBeNull();
+    expect(within(screen.getByTestId("ayak-tl_mevduat")).queryByTestId("en-eksik")).toBeNull();
+  });
+
+  it("dönem ipucu: Esc ile kapanır", async () => {
+    api();
+    const kullanici = userEvent.setup();
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    act(() => screen.getByRole("radio", { name: "Yıl" }).focus());
+    expect(screen.getByTestId("donem-nedeni-yil").className).not.toContain("hidden");
+    await kullanici.keyboard("{Escape}");
+    expect(screen.getByTestId("donem-nedeni-yil").className).toContain("hidden");
   });
 });

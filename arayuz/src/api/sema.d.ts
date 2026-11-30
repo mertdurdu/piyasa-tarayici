@@ -123,6 +123,8 @@ export interface components {
              * @enum {string}
              */
             tur: "hata" | "uyari" | "bilgi";
+            /** Vurgu */
+            vurgu: string | null;
         };
         /** AyakAgirligi */
         AyakAgirligi: {
@@ -130,8 +132,11 @@ export interface components {
             ad: string;
             /** Agirlik Yuzde */
             agirlik_yuzde: string;
+            /** Alinmadi */
+            alinmadi: boolean;
             /** Ayak */
             ayak: string;
+            cubuk: components["schemas"]["AyakCubugu"];
             /** Deger Tl */
             deger_tl: string;
             /** Fark Puan */
@@ -144,6 +149,31 @@ export interface components {
             hedefte: boolean;
             /** Toplam Icindeki Yuzde */
             toplam_icindeki_yuzde: string | null;
+        };
+        /**
+         * AyakCubugu
+         * @description Ayak çubuğunun çizim konumları, ölçeğin yüzdesi (0..100). Arayüz bölme yapmaz.
+         *
+         *     dolu: 0'dan min(ağırlık, hedef)'e (ayağın rengi). fazla: hedeften ağırlığa (hedefi aşan kısım, açık ton).
+         *     eksik: ağırlıktan hedefe (çerçeveli boş alan). bant: hedefin ±BANT_PUAN puanı (soluk nötr). Olmayan parça None.
+         */
+        AyakCubugu: {
+            /** Bant Bas */
+            bant_bas: string;
+            /** Bant Genislik */
+            bant_genislik: string;
+            /** Dolu Genislik */
+            dolu_genislik: string;
+            /** Eksik Bas */
+            eksik_bas: string | null;
+            /** Eksik Genislik */
+            eksik_genislik: string | null;
+            /** Fazla Bas */
+            fazla_bas: string | null;
+            /** Fazla Genislik */
+            fazla_genislik: string | null;
+            /** Hedef Konum */
+            hedef_konum: string;
         };
         /** AyakGrubu */
         AyakGrubu: {
@@ -168,6 +198,8 @@ export interface components {
             kovalar: {
                 [key: string]: string | null;
             };
+            /** Olaylar */
+            olaylar: string[];
             /** Reel Gecici */
             reel_gecici: boolean;
             /** Reel Tl */
@@ -201,6 +233,23 @@ export interface components {
             yaklasik_notu: string | null;
             /** Yatirilan Notu */
             yatirilan_notu: string | null;
+            /** Zaman Seridi */
+            zaman_seridi: components["schemas"]["ZamanIsareti"][] | null;
+        };
+        /**
+         * DagilimGrubu
+         * @description Dağılım şeridinin altındaki ayrım: strateji portföyü ve strateji dışı (diğer kovaların toplamı).
+         */
+        DagilimGrubu: {
+            /** Ad */
+            ad: string;
+            /**
+             * Kod
+             * @enum {string}
+             */
+            kod: "strateji" | "diger";
+            /** Yuzde */
+            yuzde: string;
         };
         /** Dengeleme */
         Dengeleme: {
@@ -215,6 +264,8 @@ export interface components {
             acilis_tl: string | null;
             /** Acilistan */
             acilistan: boolean;
+            /** Baglam */
+            baglam: string;
             /** Baslangic Tarihi */
             baslangic_tarihi: string;
             /** Baslik */
@@ -227,7 +278,7 @@ export interface components {
              * Donem
              * @enum {string}
              */
-            donem: "ay" | "ceyrek" | "yil";
+            donem: "ay" | "ceyrek" | "yil" | "acilis";
             /** Donem Adi */
             donem_adi: string;
             /** Kapsam Notu */
@@ -243,16 +294,38 @@ export interface components {
             /** Piyasa Etkisi Tl */
             piyasa_etkisi_tl: string | null;
             reel: components["schemas"]["ReelDegisim"];
+            /** Reel Selale */
+            reel_selale: components["schemas"]["SelaleAdimi"][] | null;
+            /** Selale */
+            selale: components["schemas"]["SelaleAdimi"][] | null;
             /** Son Deger Tl */
             son_deger_tl: string | null;
             /** Yaklasik Notu */
             yaklasik_notu: string | null;
+            /** Yeni Fiyat Notu */
+            yeni_fiyat_notu: string | null;
+            /** Yeni Fiyat Yok */
+            yeni_fiyat_yok: boolean;
             /** Yeni Para Tl */
             yeni_para_tl: string | null;
             /** Yontem */
             yontem: string;
             /** Yontem Kisa */
             yontem_kisa: string;
+        };
+        /** DonemSecenegi */
+        DonemSecenegi: {
+            /** Ad */
+            ad: string;
+            /**
+             * Donem
+             * @enum {string}
+             */
+            donem: "ay" | "ceyrek" | "yil" | "acilis";
+            /** Etkin */
+            etkin: boolean;
+            /** Neden */
+            neden: string | null;
         };
         /** FiyatBilgisi */
         FiyatBilgisi: {
@@ -274,9 +347,15 @@ export interface components {
             ana_mesaj: components["schemas"]["AnaMesaj"];
             /** Bos */
             bos: boolean;
+            /** Dagilim Gruplari */
+            dagilim_gruplari: components["schemas"]["DagilimGrubu"][];
             dengeleme: components["schemas"]["Dengeleme"];
+            /** Donemler */
+            donemler: components["schemas"]["DonemSecenegi"][];
             /** Kovalar */
             kovalar: components["schemas"]["Kova"][];
+            /** Reel Olcu Notu */
+            reel_olcu_notu: string | null;
             son_yedek: components["schemas"]["SonYedek"];
             strateji: components["schemas"]["StratejiDurumu"];
             tampon: components["schemas"]["Tampon"];
@@ -287,6 +366,11 @@ export interface components {
             tufe: components["schemas"]["TufeDurumu"];
             /** Uyarilar */
             uyarilar: string[];
+            /**
+             * Varsayilan Donem
+             * @enum {string}
+             */
+            varsayilan_donem: "ay" | "ceyrek" | "yil" | "acilis";
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -308,10 +392,14 @@ export interface components {
             maliyet: components["schemas"]["Maliyet"] | null;
             /** Miktar */
             miktar: string;
+            /** Okunur Ad */
+            okunur_ad: string;
             /** Sifir Bakiye */
             sifir_bakiye: boolean;
             /** Tur */
             tur: string;
+            /** Tur Adi */
+            tur_adi: string;
             /** Vadeler */
             vadeler: components["schemas"]["VadeBilgisi"][];
         };
@@ -321,10 +409,14 @@ export interface components {
             ad: string;
             /** Deger Tl */
             deger_tl: string | null;
+            /** Doluluk Cubuk Yuzde */
+            doluluk_cubuk_yuzde: string | null;
             /** Doluluk Yuzde */
             doluluk_yuzde: string | null;
             /** Eksik */
             eksik: string[];
+            /** Eksik Adlari */
+            eksik_adlari: string[];
             /** Hedef Tl */
             hedef_tl: string | null;
             /** Hedefe Kalan Tl */
@@ -391,6 +483,61 @@ export interface components {
              */
             durum: "bilinen" | "kismen" | "bilinmiyor";
         };
+        /**
+         * MaliyetFarki
+         * @description Varlıklar ekranındaki "maliyet → bugün" çubuğu (tasarım turu 4, V-C). Yalnızca maliyeti tamamen bilinen ve
+         *     değeri bilinen TL dışı varlıkta dolu.
+         */
+        MaliyetFarki: {
+            /** Ara Bas Yuzde */
+            ara_bas_yuzde: string;
+            /** Ara Genislik Yuzde */
+            ara_genislik_yuzde: string;
+            /** Deger Konum Yuzde */
+            deger_konum_yuzde: string;
+            /** Dolu Genislik Yuzde */
+            dolu_genislik_yuzde: string;
+            /** Fark Tl */
+            fark_tl: string;
+            /** Fark Yuzde */
+            fark_yuzde: string | null;
+            /** Maliyet Konum Yuzde */
+            maliyet_konum_yuzde: string;
+            /** Maliyet Tl */
+            maliyet_tl: string;
+            /**
+             * Yon
+             * @enum {string}
+             */
+            yon: "kar" | "zarar" | "esit";
+        };
+        /**
+         * MaliyetOzeti
+         * @description Sayfa başındaki "Toplam maliyet → bugün" satırı: yalnızca çubuklu (maliyeti tamamen bilinen) kalemler.
+         */
+        MaliyetOzeti: {
+            /** Bugun Tl */
+            bugun_tl: string;
+            /** Fark Tl */
+            fark_tl: string;
+            /** Fark Yuzde */
+            fark_yuzde: string | null;
+            /** Kalem Sayisi */
+            kalem_sayisi: number;
+            /** Kapsam Notu */
+            kapsam_notu: string;
+            /** Kapsam Yuzde */
+            kapsam_yuzde: string | null;
+            /** Maliyet Tl */
+            maliyet_tl: string;
+        };
+        /** OlcekIsareti */
+        OlcekIsareti: {
+            /** Deger Yuzde */
+            deger_yuzde: string;
+            /** Konum Yuzde */
+            konum_yuzde: string;
+        };
         /** ReelDegisim */
         ReelDegisim: {
             /** Gecici */
@@ -406,6 +553,8 @@ export interface components {
             demo: boolean;
             /** Hata */
             hata: string | null;
+            /** Reel Olcu Notu */
+            reel_olcu_notu: string | null;
             /** Salt Okuma */
             salt_okuma: boolean | null;
             /** Sema Surumu */
@@ -421,6 +570,34 @@ export interface components {
              * @enum {string}
              */
             veritabani: "hazir" | "yok" | "uyumsuz" | "okunamadi";
+        };
+        /**
+         * SelaleAdimi
+         * @description Ölçekli şelalenin bir satırı. Konum ve genişlik ölçeğin yüzdesidir (0..100); arayüz hesap yapmaz.
+         */
+        SelaleAdimi: {
+            /** Bas Yuzde */
+            bas_yuzde: string;
+            /** Deger Tl */
+            deger_tl: string;
+            /** Degisim Payi Yuzde */
+            degisim_payi_yuzde: string | null;
+            /** Etiket */
+            etiket: string;
+            /** Genislik Yuzde */
+            genislik_yuzde: string;
+            /**
+             * Isaret
+             * @enum {string}
+             */
+            isaret: "arti" | "eksi" | "yok";
+            /** Onceki Uc Yuzde */
+            onceki_uc_yuzde: string | null;
+            /**
+             * Tur
+             * @enum {string}
+             */
+            tur: "baslangic" | "yeni_para" | "acilis" | "fiyat" | "bitis";
         };
         /** SonYedek */
         SonYedek: {
@@ -441,10 +618,18 @@ export interface components {
             ayaklar: components["schemas"]["AyakAgirligi"][];
             /** Baslangic */
             baslangic: string | null;
+            /** En Eksik Ayak */
+            en_eksik_ayak: string | null;
+            /** En Eksik Ayaklar */
+            en_eksik_ayaklar: string[];
+            /** En Eksik Etiketi */
+            en_eksik_etiketi: string | null;
             /** Hesaplandi */
             hesaplandi: boolean;
             /** Kod */
             kod: string | null;
+            /** Olcek Isaretleri */
+            olcek_isaretleri: components["schemas"]["OlcekIsareti"][];
             /** Tanimli */
             tanimli: boolean;
         };
@@ -469,6 +654,8 @@ export interface components {
             eski_sayisi: number;
             /** Fiyatsiz */
             fiyatsiz: string[];
+            /** Fiyatsiz Adlari */
+            fiyatsiz_adlari: string[];
             /** Satirlar */
             satirlar: components["schemas"]["TazelikSatiri"][];
         };
@@ -477,6 +664,8 @@ export interface components {
             /** Ad */
             ad: string;
             fiyat: components["schemas"]["FiyatBilgisi"];
+            /** Tur */
+            tur: string;
             /** Varlik */
             varlik: string;
         };
@@ -487,6 +676,8 @@ export interface components {
             donem: components["schemas"]["DonemDegisimi"];
             /** Eksik */
             eksik: string[];
+            /** Eksik Adlari */
+            eksik_adlari: string[];
             /** Etiket */
             etiket: string;
             reel_donem: components["schemas"]["DonemDegisimi"] | null;
@@ -546,6 +737,9 @@ export interface components {
             /** Hesaplar */
             hesaplar: components["schemas"]["HesapSatiri"][];
             maliyet: components["schemas"]["Maliyet"] | null;
+            /** Maliyet Farki Notu */
+            maliyet_farki_notu: string | null;
+            maliyete_gore: components["schemas"]["MaliyetFarki"] | null;
             /** Miktar */
             miktar: string;
             /** Sifir Bakiye */
@@ -565,12 +759,29 @@ export interface components {
             etiket: string;
             /** Kovalar */
             kovalar: components["schemas"]["KovaGrubu"][];
+            maliyet_ozeti: components["schemas"]["MaliyetOzeti"] | null;
+            /** Maliyet Ozeti Notu */
+            maliyet_ozeti_notu: string | null;
             /** Tarih */
             tarih: string;
             /** Toplam Tl */
             toplam_tl: string | null;
             /** Vade Aciklama */
             vade_aciklama: string;
+        };
+        /**
+         * ZamanIsareti
+         * @description Kısa geçmişte grafik yerine zaman şeridinin bir işareti. Aynı güne düşen işaretler birleşir.
+         */
+        ZamanIsareti: {
+            /** Etiket */
+            etiket: string;
+            /** Konum Yuzde */
+            konum_yuzde: string;
+            /** Tarih */
+            tarih: string;
+            /** Turler */
+            turler: ("acilis" | "bugun" | "ilk_ay_sonu" | "vade" | "dengeleme")[];
         };
     };
     responses: never;
@@ -604,7 +815,7 @@ export interface operations {
     genel_bakis_api_genel_bakis_get: {
         parameters: {
             query?: {
-                donem?: "ay" | "ceyrek" | "yil";
+                donem?: ("ay" | "ceyrek" | "yil" | "acilis") | null;
             };
             header?: never;
             path?: never;
