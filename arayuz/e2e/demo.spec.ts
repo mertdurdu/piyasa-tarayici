@@ -1,33 +1,16 @@
 import { expect, type Page, test } from "@playwright/test";
 
+import { hamKodYok, izle, tasmaYok } from "./yardimci";
+
 /**
- * Uçtan uca test yalnızca uydurma demo verisiyle (baslat.py --demo). Her genişlikte iki sayfa: konsol hatası
- * yok, 127.0.0.1 dışına istek yok (fontlar dahil), demoda logo isteği yok, yatay taşma yok, html ve body zemini
- * koyu, içerik en fazla 1600 px, açılışta hiçbir animasyon yok (Recharts dahil), klavyeyle gezinme çalışır.
- * Sol menü dikey sekmelerdir; dar ekranda çekmecededir.
+ * Uçtan uca test yalnızca uydurma demo verisiyle (baslat.py --demo). Tasarım turu 4: üst çubuk (hap sekmeler,
+ * Nominal | Reel), URL hash, ilk ekran, ölçekli şelale, dağılım şeridi ve bağlantılı vurgulama, okuma satırı.
+ * Her genişlikte: konsol hatası yok (CSP ihlali dahil), 127.0.0.1 dışına istek yok (fontlar dahil), yatay taşma
+ * yok, html ve body zemini koyu, içerik en fazla 1440 px, görünen metinde ham kod yok.
  */
 
 const ZEMIN = "rgb(11, 15, 20)";
 
-function izle(page: Page) {
-  const hatalar: string[] = [];
-  const disIstekler: string[] = [];
-  const logoIstekleri: string[] = [];
-  const fontIstekleri: string[] = [];
-  page.on("console", (mesaj) => {
-    if (mesaj.type() === "error" || mesaj.type() === "warning") hatalar.push(`${mesaj.type()}: ${mesaj.text()}`);
-  });
-  page.on("pageerror", (hata) => hatalar.push(hata.message));
-  page.on("request", (istek) => {
-    const adres = new URL(istek.url());
-    if (adres.hostname !== "127.0.0.1") disIstekler.push(istek.url());
-    if (adres.pathname.startsWith("/yerel-logolar")) logoIstekleri.push(adres.pathname);
-    if (istek.resourceType() === "font") fontIstekleri.push(istek.url());
-  });
-  return { hatalar, disIstekler, logoIstekleri, fontIstekleri };
-}
-
-/** html ve body zemini koyu token (pencere ne kadar geniş olursa olsun açık şerit yok); içerik ≤ 1600 px. */
 async function zeminVeGenislik(page: Page) {
   const olcu = await page.evaluate(() => ({
     html: getComputedStyle(document.documentElement).backgroundColor,
@@ -36,7 +19,7 @@ async function zeminVeGenislik(page: Page) {
   }));
   expect(olcu.html).toBe(ZEMIN);
   expect(olcu.body).toBe(ZEMIN);
-  expect(olcu.icerik).toBeLessThanOrEqual(1600);
+  expect(olcu.icerik).toBeLessThanOrEqual(1440);
 }
 
 /** Sayfadaki (gölge DOM'lar dahil) çalışan animasyon ve geçiş sayısı. */
@@ -50,28 +33,9 @@ async function animasyonSayisi(page: Page) {
   });
 }
 
-async function tasmaYok(page: Page) {
-  expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth))
-    .toBe(false);
-}
-
-/** Dar ekranda menü çekmecededir: önce açılır (Esc ile kapandığı da denetlenir). */
 async function sayfayaGec(page: Page, ad: string) {
-  const menuDugmesi = page.locator("button[aria-controls='ana-menu']");
-  if (await menuDugmesi.isVisible()) {
-    await menuDugmesi.click();
-    await expect(menuDugmesi).toHaveAttribute("aria-expanded", "true");
-    await page.keyboard.press("Escape");
-    await expect(menuDugmesi).toHaveAttribute("aria-expanded", "false");
-    await expect(menuDugmesi).toBeFocused();
-    await menuDugmesi.click();
-    await page.getByRole("tab", { name: ad }).click();
-    // Seçimden sonra çekmece kapanır ve odak menü düğmesine döner (gizlenen sekmede kalmaz)
-    await expect(menuDugmesi).toHaveAttribute("aria-expanded", "false");
-    await expect(menuDugmesi).toBeFocused();
-    return;
-  }
   await page.getByRole("tab", { name: ad }).click();
+  await expect(page.getByRole("tab", { name: ad })).toHaveAttribute("aria-selected", "true");
 }
 
 test("demo verisi: API gerçek veriye bağlı değil, logo yok", async ({ page }) => {
@@ -80,43 +44,69 @@ test("demo verisi: API gerçek veriye bağlı değil, logo yok", async ({ page }
   expect(await (await page.request.get("/api/logolar")).json()).toEqual({ dosyalar: {} });
 });
 
-for (const genislik of [1440, 1280, 1920, 2560, 390]) {
+for (const genislik of [1440, 1280, 1920, 390]) {
   test(`Genel Bakış ve Varlıklar (${genislik} px)`, async ({ page }) => {
     await page.setViewportSize({ width: genislik, height: 900 });
     const { hatalar, disIstekler, logoIstekleri, fontIstekleri } = izle(page);
 
     await page.goto("/");
-    // Dar ekranda menü kapalı çekmecededir (gizli); seçili sekme yine Genel Bakış
-    await expect(page.getByRole("tab", { name: "Genel Bakış", includeHidden: true }))
-      .toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: "Genel Bakış" })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("durum-satiri")).toContainText("salt okuma");
     await expect(page.getByTestId("durum-satiri")).toContainText("DEMO");
-    await expect(page.getByTestId("ana-mesaj")).not.toBeEmpty();
+    await expect(page.getByTestId("manset")).not.toBeEmpty();
     await expect(page.getByTestId("toplam-deger")).toBeVisible();
-    // İki çizgi: toplam varlık ve yatırılan para
+    await expect(page.getByTestId("selale")).toBeVisible();
+    // İki çizgi: toplam varlık (düz) ve yatırılan para (kesik); çizim animasyonu yok
     await expect(page.locator(".recharts-line-curve")).toHaveCount(2);
-    await expect(page.getByTestId("dagilim-cubugu")).toBeVisible();
+    await expect(page.getByTestId("uc-etiketi-toplam")).toHaveText("Toplam varlık");
+    await expect(page.getByTestId("uc-etiketi-yatirilan")).toHaveText("Yatırılan para");
+    await expect(page.getByTestId("okuma-satiri")).toContainText(/\(bugün\)Toplam varlık ₺\d{1,3}(\.\d{3})*,\d{2}/);
+    await expect(page.getByTestId("dagilim-seridi")).toBeVisible();
     await page.waitForLoadState("networkidle");
+    await page.waitForTimeout(800);
 
-    // Açılışta animasyon yok: NumberFlow düz, Recharts çizgileri kesik çizgi animasyonsuz
+    // Açılış hareketi bittikten sonra çalışan animasyon yok; rakamlar (NumberFlow) açılışta düz
     expect(await animasyonSayisi(page)).toBe(0);
-    for (const cizgi of await page.locator(".recharts-line-curve").all()) {
-      await expect(cizgi).not.toHaveAttribute("stroke-dasharray", /.+/);
+
+    if (genislik === 1440) {
+      // İlk ekran: toplam, değişim ve grafik 900 px içinde
+      for (const id of ["toplam-deger", "degisim-birincil", "aylik-grafik"]) {
+        const kutu = await page.getByTestId(id).boundingBox();
+        expect(kutu, id).not.toBeNull();
+        expect(kutu!.y + kutu!.height, id).toBeLessThanOrEqual(900);
+      }
     }
-    // Bugünkü (ay içi) nokta içi boş; son değer çizginin ucunda
-    await expect(page.locator("circle[data-ozel='evet']").first()).toBeAttached();
-    // Demo tutarları güne bağlı: biçim denetlenir
-    await expect(page.getByTestId("son-deger-etiketi")).toHaveText(/^₺\d{1,3}(\.\d{3})*,\d{2}$/);
-    // Dağılım çubuğu: dar ekranda etiket satırı gizli, çubuk görünür; genişte geniş dilimin etiketi yazılı,
-    // dar dilimin (Plan dışı) etiketi yazılmaz
-    await expect(page.getByTestId("dagilim-cubugu")).toBeVisible();
+    if (genislik >= 1280) {
+      // Grafik sütunu sol sütunla hizalı: grafik alanı sütunun altına kadar iner (altında boşluk yok)
+      const fark = await page.getByTestId("grafik-alani").evaluate((o) =>
+        o.parentElement!.getBoundingClientRect().bottom - o.getBoundingClientRect().bottom);
+      expect(Math.abs(fark)).toBeLessThanOrEqual(1);
+      const grafikAlti = await page.getByTestId("aylik-grafik").evaluate((o) =>
+        o.closest("[data-testid='grafik-alani']")!.getBoundingClientRect().bottom - o.getBoundingClientRect().bottom);
+      expect(grafikAlti).toBeLessThanOrEqual(80);
+    }
+    // Olağan bilgi manşeti tam boy
+    await expect(page.getByTestId("manset")).toHaveAttribute("data-tur", "bilgi");
     if (genislik < 640) {
-      await expect(page.getByTestId("dagilim-etiketleri")).toBeHidden();
+      // Dar ekran: üst çubuk yapışkan değil; dokunma hedefleri ≥ 40 px
+      expect(await page.getByTestId("ust-cubuk").evaluate((o) => getComputedStyle(o).position)).toBe("static");
+      for (const hedef of [page.getByRole("tab", { name: "Varlıklar" }), page.getByRole("radio", { name: "Reel" }),
+        page.getByRole("radio", { name: "Çeyrek" })]) {
+        expect((await hedef.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+      }
+      await expect(page.getByTestId("dagilim-adlari")).toBeHidden();
     } else {
-      await expect(page.getByTestId("etiket-kova-ACIL")).toHaveAttribute("data-gizli", "hayir");
-      await expect(page.getByTestId("etiket-kova-PLAN_DISI")).toHaveAttribute("data-gizli", "evet");
+      expect(await page.getByTestId("ust-cubuk").evaluate((o) => getComputedStyle(o).position)).toBe("sticky");
+      await expect(page.getByTestId("ust-cubuk")).toHaveAttribute("data-kaydirildi", "hayir");
+      await page.mouse.wheel(0, 1200);
+      await expect(page.getByTestId("ust-cubuk")).toHaveAttribute("data-kaydirildi", "evet");
+      await page.mouse.wheel(0, -5000);
+      await expect(page.getByTestId("ust-cubuk")).toHaveAttribute("data-kaydirildi", "hayir");
+      // Geniş dilimde yüzde içinde yazılı, dar dilimde (plan dışı) yazılmaz
+      await expect(page.getByTestId("dilim-kova-ACIL").locator("[data-etiket]")).toHaveAttribute("data-gizli", "hayir");
+      await expect(page.getByTestId("dilim-kova-PLAN_DISI").locator("[data-etiket]")).toHaveAttribute("data-gizli", "evet");
     }
-    // Başlık yazı tipi yerel dosyadan yüklendi (font isteği yalnızca 127.0.0.1)
+    // Başlık yazı tipi yerel dosyadan yüklendi
     expect(await page.evaluate(async () => {
       await document.fonts.ready;
       const aile = getComputedStyle(document.querySelector("#dagilim-baslik")!).fontFamily.split(",")[0]!.trim()
@@ -126,22 +116,35 @@ for (const genislik of [1440, 1280, 1920, 2560, 390]) {
     expect(fontIstekleri.length).toBeGreaterThan(0);
     await zeminVeGenislik(page);
     await tasmaYok(page);
+    await hamKodYok(page);
 
     await sayfayaGec(page, "Varlıklar");
-    // Dar ekranda seçimden sonra çekmece kapanır
-    await expect(page.getByRole("tab", { name: "Varlıklar", includeHidden: true }))
-      .toHaveAttribute("aria-selected", "true");
-    await expect(page.getByRole("table")).toBeVisible();
-    await expect(page.getByTestId("fiyat-etiketi").first()).toBeAttached();
-    await expect(page.locator("[data-testid^='rozet-']").first()).toBeVisible();
-    // Bakiyesi sıfır hesap (demoda borsa_tl) gösterilmez; Türk lirasının kalan tek hesabı satırla birleşir
+    expect(page.url()).toContain("#/varliklar");
+    // V-C: tablo yok; kova bölümleri, maliyet → bugün çubukları, sayfa başında maliyet özeti
+    await expect(page.getByTestId("kova-STRATEJI")).toBeVisible();
+    await expect(page.getByRole("table")).toHaveCount(0);
+    await expect(page.getByTestId("varlik-toplam-deger").locator(".sr-only")).toHaveText(/^₺\d{1,3}(\.\d{3})*,\d{2}$/);
+    await expect(page.getByTestId("maliyet-ozeti")).toContainText(/^Toplam maliyet ₺/);
+    await expect(page.getByTestId("maliyet-kapsami")).toContainText("Kapsam: maliyeti bilinen 4 kalem");
+    await expect(page.getByTestId("varlik-DZE").getByTestId("maliyet-cubugu")).toHaveAttribute("data-yon", "kar");
+    await expect(page.getByTestId("varlik-BTC").getByTestId("maliyet-cubugu")).toHaveAttribute("data-yon", "zarar");
+    await expect(page.getByTestId("varlik-BTC").getByTestId("maliyet-zarar")).toBeVisible();
+    await expect(page.getByTestId("kova-ACIL").getByTestId("maliyet-farki-notu")).toHaveText("maliyet farkı yok (TL)");
+    // Logo yokken kurum rozeti satırlarda tekrar etmez
+    await expect(page.locator("[data-testid^='rozet-']")).toHaveCount(0);
     await expect(page.getByTestId("hesap-borsa_tl")).toHaveCount(0);
-    await expect(page.getByTestId("satir-borsa_tl")).toHaveCount(0);
     await expect(page.getByTestId("hesap-vadesiz")).toBeAttached();
-    await expect(page.getByTestId("tablo-notu")).toContainText("Bakiyesi sıfır hesaplar gösterilmez.");
+    await expect(page.getByTestId("sayfa-notu")).toContainText("Bakiyesi sıfır hesaplar gösterilmez.");
+    if (genislik >= 640) {
+      // Geniş ekranda fon adı kesilmez (tam ad); dar ekranda tek satıra kısalır, tam ad title'da
+      const ad = page.getByTestId("varlik-DZE").getByTestId("varlik-ikinci-ad");
+      await expect(ad).toHaveText("Deniz Portföy BIST 100 Endeksi Hisse Senedi Fonu");
+      expect(await ad.evaluate((o) => o.scrollWidth <= o.clientWidth)).toBe(true);
+    }
     await page.waitForLoadState("networkidle");
     await zeminVeGenislik(page);
     await tasmaYok(page);
+    await hamKodYok(page);
 
     expect(hatalar).toEqual([]);
     expect(disIstekler).toEqual([]);
@@ -149,79 +152,138 @@ for (const genislik of [1440, 1280, 1920, 2560, 390]) {
   });
 }
 
-test("reel: TÜFE'si yayımlanmış son aya bağlanır, yayımlanmamış nokta çizilmez", async ({ page }) => {
+test("reel: değişim, şelale ve grafik değişir; toplam ve dağılım değişmez; not üst çubukta", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const { hatalar } = izle(page);
   await page.goto("/");
   await expect(page.getByTestId("reel-bekleniyor")).toContainText("reel: ");
-  await page.getByRole("button", { name: "Reel" }).click();
-  await expect(page.getByTestId("degisim-basligi")).toContainText("TÜFE'si yayımlanmış son ay");
-  await expect(page.getByTestId("degisim-ikincil")).toContainText("nominal");
+  const once = {
+    toplam: await page.getByTestId("toplam-deger").innerText(),
+    serit: await page.getByTestId("dagilim-seridi").innerHTML(),
+    ayak: await page.getByTestId("strateji-ayaklari").innerText(),
+  };
+  await page.getByRole("radio", { name: "Reel" }).click();
+  expect(page.url()).toContain("#/?olcu=reel");
+  await expect(page.getByTestId("reel-olcu-notu")).toHaveText(/^[A-ZÇĞİÖŞÜ][a-zçğıöşü]+ \d{4} TL'siyle$/);
+  await expect(page.getByTestId("degisim-ikincil")).toContainText("reel · nominal");
+  await expect(page.getByTestId("selale-baslangic")).toContainText("TL'siyle");
   await expect(page.getByTestId("reel-bekleyen-aciklama")).toContainText("TÜFE bekleniyor:");
-  await expect(page.getByTestId("tutarlar-nominal")).toBeVisible();
   await expect(page.getByTestId("aylik-grafik").getByText("TÜFE bekleniyor", { exact: true })).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await page.getByTestId("toplam-deger").innerText()).toBe(once.toplam);
+  expect(await page.getByTestId("dagilim-seridi").innerHTML()).toBe(once.serit);
+  expect(await page.getByTestId("strateji-ayaklari").innerText()).toBe(once.ayak);
+  // Yenileme aynı görünümü verir
+  await page.reload();
+  await expect(page.getByRole("radio", { name: "Reel" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("degisim-ikincil")).toContainText("reel · nominal");
   expect(hatalar).toEqual([]);
 });
 
-test("klavyeyle gezinme: menü sekmeleri, seçiciler, açılır satır", async ({ page }) => {
+test("URL hash ve geri tuşu; sekme geçişi CSP'yi bozmaz", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { hatalar } = izle(page);
+  await page.goto("/#/varliklar?olcu=reel");
+  await expect(page.getByRole("heading", { level: 1, name: "Varlıklar" })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Reel" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("tab", { name: "Genel Bakış" }).click();
+  await expect(page.getByTestId("toplam-deger")).toBeVisible();
+  expect(page.url()).toMatch(/#\/\?olcu=reel$/);
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "Varlıklar" })).toBeVisible();
+  await page.goForward();
+  await expect(page.getByTestId("toplam-deger")).toBeVisible();
+  // View Transitions API bu tarayıcıda var ve CSP ihlali konsola düşmedi
+  expect(await page.evaluate(() => "startViewTransition" in document)).toBe(true);
+  expect(hatalar).toEqual([]);
+});
+
+test("klavye: sekmeler, ölçü, dönem, şerit, okuma satırı; Varlıklar başlıkları", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const { hatalar } = izle(page);
   await page.goto("/");
   await expect(page.getByTestId("toplam-deger")).toBeVisible();
 
-  // Dikey menü sekmeleri: ok tuşlarıyla geçiş (Radix)
-  const genel = page.getByRole("tab", { name: "Genel Bakış" });
-  await genel.focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(page.getByRole("tab", { name: "Varlıklar" })).toHaveAttribute("aria-selected", "true");
-  await page.keyboard.press("ArrowUp");
-  await expect(genel).toHaveAttribute("aria-selected", "true");
-
-  // Tab sırası: sekme → sekme paneli (Radix deseni) → dönem seçicileri; Enter seçer
-  await page.keyboard.press("Tab");
-  await expect(page.getByRole("tabpanel")).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(page.getByRole("button", { name: "Ay", exact: true })).toBeFocused();
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Enter");
-  await expect(page.getByRole("button", { name: "Çeyrek" })).toHaveAttribute("aria-pressed", "true");
-
-  // Dağılım çubuğu: tek Tab durağı, ok tuşları dilimler arasında gezer, odakta ipucu
-  const ilkDilim = page.getByTestId("dagilim-cubugu").getByRole("img").first();
-  await ilkDilim.focus();
-  await expect(page.getByTestId("dagilim-ipucu")).toBeVisible();
+  // Ölçü: radiogroup, ok tuşu seçer
+  await page.getByRole("radio", { name: "Nominal" }).focus();
   await page.keyboard.press("ArrowRight");
-  const ikinci = page.getByTestId("dagilim-cubugu").getByRole("img").nth(1);
-  await expect(ikinci).toBeFocused();
-  await expect(page.getByTestId("dagilim-ipucu")).toContainText("Toplam içinde");
+  await expect(page.getByRole("radio", { name: "Reel" })).toBeFocused();
+  await expect(page.getByRole("radio", { name: "Reel" })).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Home");
+  await expect(page.getByRole("radio", { name: "Nominal" })).toHaveAttribute("aria-checked", "true");
+
+  // Dönem: ok tuşu seçer
+  await page.getByRole("radio", { name: "Ay", exact: true }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("radio", { name: "Çeyrek" })).toHaveAttribute("aria-checked", "true");
+
+  // Okuma satırı: grafik odaklanır, sol ok bir önceki ay sonu
+  await page.getByTestId("aylik-grafik").focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.getByTestId("okuma-tarihi")).toHaveText(/^[A-ZÇĞİÖŞÜ][a-zçğıöşü]+ \d{4} sonu$/);
+
+  // Şerit: tek Tab durağı; odak ilgili ayak satırını vurgular
+  const ilkDilim = page.getByTestId("dagilim-seridi").getByRole("img").first();
+  await ilkDilim.focus();
+  await expect(page.getByTestId("ayak-gram_altin")).toHaveAttribute("data-vurgu", "evet");
   await page.keyboard.press("End");
   await expect(page.getByTestId("dilim-kova-PLAN_DISI")).toBeFocused();
-  await expect(page.getByTestId("dagilim-ipucu")).toContainText("Plan dışı");
+  await expect(page.getByTestId("kova-PLAN_DISI")).toHaveAttribute("data-vurgu", "evet");
 
-  // Varlıklar: kova satırı Enter ile kapanır ve açılır (demoda çok hesaplı görünür varlık yok: borsa_tl sıfır)
-  await page.getByRole("tab", { name: "Varlıklar" }).click();
-  const tetik = page.getByRole("button", { name: /Plan dışı/ });
-  await expect(tetik).toHaveAttribute("aria-expanded", "true");
-  await tetik.focus();
+  // Sekmeler: ok odağı taşır, Enter seçer
+  await page.getByRole("tab", { name: "Genel Bakış" }).focus();
+  await page.keyboard.press("ArrowRight");
+  // Radix odağı bir sonraki görevde taşır; elle etkinleştirme: ok yalnızca odaklar, Enter seçer
+  await expect(page.getByRole("tab", { name: "Varlıklar" })).toBeFocused();
+  await expect(page.getByRole("tab", { name: "Varlıklar" })).toHaveAttribute("aria-selected", "false");
   await page.keyboard.press("Enter");
-  await expect(tetik).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByTestId("satir-BTC")).toBeHidden();
-  await page.keyboard.press("Enter");
-  await expect(tetik).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByTestId("satir-BTC")).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Varlıklar" })).toHaveAttribute("aria-selected", "true");
+  // V-C: açılır grup yok; kova başlıkları bölüm başlığı, satırlar başlıklı makaleler (ekran okuyucu gezinmesi)
+  await expect(page.getByRole("heading", { level: 2, name: "Plan dışı" })).toBeVisible();
+  await expect(page.getByRole("article", { name: "Bitcoin (demo)" })).toBeVisible();
   expect(hatalar).toEqual([]);
 });
 
-test("hareket azaltılmışken seçim değişse de animasyon yok", async ({ page }) => {
+test("bağlantılı vurgulama: dilime gelince satır, satıra gelince dilim", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await page.getByTestId("dilim-ayak-bist100").hover();
+  await expect(page.getByTestId("ayak-bist100")).toHaveAttribute("data-vurgu", "evet");
+  await expect(page.getByTestId("dilim-ayak-sp500")).toHaveClass(/opacity-35/);
+  await page.getByTestId("kova-ACIL").hover();
+  await expect(page.getByTestId("dilim-kova-ACIL")).toHaveAttribute("data-vurgu", "evet");
+});
+
+test("hareket azaltılmışken açılışta ve seçim değişince animasyon yok, sekme geçişi atlanır", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(page.getByTestId("toplam-deger")).toBeVisible();
-  await page.getByRole("button", { name: "Yıl" }).click();
-  await page.waitForLoadState("networkidle");
-  // Mart'tan itibaren demo bu yılın ilk iş gününde başlar: yıl başında değer yok, değişim açılıştan bu yana
-  // (Parça 2b). Ocak ve Şubat'ta demo geçen yıl başlar ve başlık "Bu yıl" olur.
-  await expect(page.getByTestId("degisim-basligi")).toContainText(/Bu yıl|Açılıştan bu yana/);
-  await page.getByRole("button", { name: "Reel" }).click();
   expect(await animasyonSayisi(page)).toBe(0);
+  await page.getByRole("radio", { name: "Çeyrek" }).click();
+  await page.getByRole("radio", { name: "Reel" }).click();
+  await page.getByTestId("dilim-ayak-sp500").hover();
+  expect(await animasyonSayisi(page)).toBe(0);
+  await page.getByRole("tab", { name: "Varlıklar" }).click();
+  expect(await animasyonSayisi(page)).toBe(0);
+});
+
+test("yerel logo (yalnızca test: istek yakalanır, dosya yerel): Varlıklar, Dağılım ve Veri durumu", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { hatalar, disIstekler } = izle(page);
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="#9aa4af"/></svg>';
+  await page.route("**/api/logolar", (r) => r.fulfill({ json: { dosyalar: {
+    gram_altin: "/yerel-logolar/gram_altin.svg", ornekbanka: "/yerel-logolar/ornekbanka.svg" } } }));
+  await page.route("**/yerel-logolar/*.svg", (r) => r.fulfill({ body: svg, contentType: "image/svg+xml" }));
+  await page.goto("/");
+  await expect(page.getByTestId("strateji-ayaklari").getByTestId("logo-gram_altin")).toBeVisible();
+  await expect(page.getByTestId("veri-durumu").getByTestId("logo-gram_altin")).toBeVisible();
+  await page.getByRole("tab", { name: "Varlıklar" }).click();
+  await expect(page.getByTestId("kova-STRATEJI").getByTestId("logo-gram_altin").first()).toBeVisible();
+  await expect(page.getByTestId("kova-STRATEJI").getByTestId("logo-ornekbanka").first()).toBeVisible();
+  // Görüntü gerçekten yüklendi (kırık görsel değil)
+  expect(await page.getByTestId("kova-STRATEJI").getByTestId("logo-ornekbanka").first()
+    .evaluate((o) => (o as HTMLImageElement).naturalWidth > 0)).toBe(true);
+  expect(hatalar).toEqual([]);
+  expect(disIstekler).toEqual([]);
 });

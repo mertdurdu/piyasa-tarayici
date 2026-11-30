@@ -34,9 +34,11 @@ def D(metin):
     return Decimal(metin)
 
 
-def kisa_olustur(klasor, bugun=KISA_BUGUN, coinc_fiyat_gunu=None, tampon=True, ek_fiyatlar=()):
-    """Kısa senaryo; coinc_fiyat_gunu verilirse fiyatı eksik varlığa (COINC) o tarihli elle fiyat eklenir.
+def kisa_olustur(klasor, bugun=KISA_BUGUN, coinc_fiyat_gunu=None, tampon=True, ek_fiyatlar=(), coinc_fiyatsiz=False):
+    """Kısa senaryo (tampon varsayılan olarak tanımlı; senaryonun kendisinde tanımsız).
 
+    coinc_fiyatsiz: COINC'in (açılış günü) fiyatı silinir; varlığın hiç fiyatı yoktur (toplam bilinmiyor).
+    coinc_fiyat_gunu: COINC'in fiyatı silinip o tarihli elle fiyat (₺2) girilir.
     ek_fiyatlar: [(varlık kodu, gün, TL fiyatı)] uydurma elle fiyatlar.
     """
     klasor.mkdir(parents=True, exist_ok=True)
@@ -44,9 +46,13 @@ def kisa_olustur(klasor, bugun=KISA_BUGUN, coinc_fiyat_gunu=None, tampon=True, e
     fiyatlar = list(ek_fiyatlar)
     if coinc_fiyat_gunu is not None:
         fiyatlar.append((demo_veri.KISA_FIYATSIZ, coinc_fiyat_gunu, 2))
-    if fiyatlar:
+    if fiyatlar or coinc_fiyatsiz or coinc_fiyat_gunu is not None:
         b = vt.baglan(yollar.vt_yolu)
         try:
+            if coinc_fiyatsiz or coinc_fiyat_gunu is not None:
+                for (fiyat_id,) in b.execute("SELECT f.id FROM fiyatlar f JOIN varliklar v ON v.id = f.varlik_id "
+                                             "WHERE v.kod = ?", (demo_veri.KISA_FIYATSIZ,)).fetchall():
+                    pk.fiyat_sil(b, fiyat_id)
             for varlik, gun, fiyat in fiyatlar:
                 pk.fiyat_ekle(b, varlik, gun.isoformat(), int(fiyat * 10**8), bugun=bugun)
         finally:
@@ -63,15 +69,14 @@ def istemci_yap(yollar, bugun=KISA_BUGUN, **ek):
 
 @pytest.fixture(scope="module")
 def kisa(tmp_path_factory):
-    """Senaryonun kendisi: COINC'in fiyatı yok (toplam bilinmiyor)."""
-    return kisa_olustur(tmp_path_factory.mktemp("kisa"))
+    """Senaryo, COINC'in fiyatı silinmiş: fiyatı olmayan varlık (toplam bilinmiyor) kenar durumu."""
+    return kisa_olustur(tmp_path_factory.mktemp("kisa"), coinc_fiyatsiz=True)
 
 
 @pytest.fixture(scope="module")
 def kisa_fiyatli(tmp_path_factory):
-    """Aynı senaryo, COINC'e açılış günü tarihli fiyat eklenmiş (bütün değerler biliniyor)."""
-    ilk = KISA_BUGUN - timedelta(days=demo_veri.KISA_ACILIS_GUN_ONCE)
-    return kisa_olustur(tmp_path_factory.mktemp("kisa_fiyatli"), coinc_fiyat_gunu=ilk)
+    """Senaryonun kendisi (COINC'in açılış günü fiyatı var; bütün değerler biliniyor)."""
+    return kisa_olustur(tmp_path_factory.mktemp("kisa_fiyatli"))
 
 
 def _durum(yollar, bugun):
@@ -94,7 +99,8 @@ def test_kisa_yalnizca_verilen_bos_klasore_yazar(tmp_path):
     yollar = demo_veri.demo_olustur(str(hedef), bugun=KISA_BUGUN, senaryo="kisa")
     assert sorted(os.listdir(hedef)) == ["demo.db", "tufe_demo.csv"]
     assert sorted(os.listdir(tmp_path)) == ["demo", "komsu.txt"]
-    assert yollar.senaryo == "kisa" and yollar.tampon_kurus == demo_veri.KISA_TAMPON_KURUS
+    # Senaryonun kendisinde tampon tanımlı değil (ilk gerçek açılışın durumu)
+    assert yollar.senaryo == "kisa" and yollar.tampon_kurus is None
     assert not os.path.exists(config.VERITABANI_YOLU)
     with pytest.raises(ValueError):
         demo_veri.demo_olustur(str(hedef), bugun=KISA_BUGUN, senaryo="kisa")  # artık boş değil
@@ -123,14 +129,15 @@ def test_tamponsuz_demo(tmp_path):
 
 
 def test_kisa_senaryo_durumu(kisa):
-    """Senaryonun istenen parçaları: tek ACILIS (maliyet bilinmiyor), bir YATIRMA, birkaç ALIS; hesap yapısı."""
+    """Senaryonun istenen parçaları: tek ACILIS (maliyet bilinmiyor), bir YATIRMA, bir AKTARIM; alım yok;
+    strateji portföyünde yalnızca gram altın dolu; hesap yapısı."""
     b = vt.baglan(kisa.vt_yolu)
     try:
         turler = [r[0] for r in b.execute("SELECT tur FROM islemler ORDER BY tarih, id")]
     finally:
         b.close()
     assert turler.count("ACILIS") == 1 and turler[0] == "ACILIS"
-    assert turler.count("YATIRMA") == 1 and turler.count("ALIS") >= 2
+    assert turler.count("YATIRMA") == 1 and turler.count("AKTARIM") == 1 and turler.count("ALIS") == 0
     d = _durum(kisa, KISA_BUGUN)
     hesaplar = {h["kod"]: h for h in d["hesaplar"]}
     # İki bankada kovasız vadesiz hesap (dağıtılmamış nakit)
@@ -141,10 +148,12 @@ def test_kisa_senaryo_durumu(kisa):
     assert hesaplar["acil_bos_a"]["miktar_e8"] == 0 and hesaplar["acil_bos_b"]["miktar_e8"] == 0
     assert [v["hesap"] for v in d["vadeler"]] == ["acil_vadeli"]
     assert d["vadeler"][0]["kalan_gun"] == demo_veri.KISA_VADE_KALAN_GUN
-    # Açılış bakiyelerinin maliyeti bilinmiyor; sonradan alınan kısmın maliyeti biliniyor
+    # Açılış bakiyelerinin maliyeti bilinmiyor
     assert hesaplar["coin_a"]["maliyet"]["bilinen_kurus"] == 0 and hesaplar["coin_a"]["maliyet"]["bilinmeyen_miktar_e8"]
-    tmg = hesaplar["fon_tmg"]["maliyet"]
-    assert tmg["bilinen_kurus"] == 1_200_000 and tmg["bilinmeyen_miktar_e8"] == 3150 * vt.OLCEK
+    # Strateji portföyünde yalnızca altın dolu; diğer ayakların hesabı var, bakiyesi yok
+    strateji_dolu = sorted(h["kod"] for h in d["hesaplar"] if h["kova"] == durum.STRATEJI and h["miktar_e8"])
+    assert strateji_dolu == ["altin"]
+    assert all(hesaplar[k]["miktar_e8"] == 0 for k in ("strateji_tl", "fon_tmg", "fon_dze"))
     # Plan dışı: gümüş ve üç coin; strateji: P10'un dört ayağı
     plan_disi = sorted(h["varlik"] for h in d["hesaplar"] if h["kova"] == "PLAN_DISI")
     assert plan_disi == ["COINA", "COINB", "COINC", "gram_gumus"]
@@ -205,17 +214,17 @@ def test_donem_basinda_deger_yoksa_acilistan(kisa_fiyatli, donem):
     bas = api.donem_baslangici(KISA_BUGUN, donem)
     assert d["acilistan"] is True and d["baslangic_tarihi"] == ilk.isoformat()
     assert d["baslik"] == f"Açılıştan bu yana ({ilk:%d.%m.%Y} sonrası)"
-    assert d["kapsam_notu"] == f"Dönem başında ({bas:%d.%m.%Y}) değer yoktu."
+    assert d["kapsam_notu"] == f"Dönem başında ({api.duz_tarih(bas, KISA_BUGUN)}) değer yoktu."
     # Açılış bakiyesi açılış gününün değerinde kalır: ne yeni para ne getiri. Sonraki tek dış akış YATIRMA.
     assert (d["yeni_para_tl"], d["acilis_tl"], d["net_dis_akis_tl"]) == ("38500.00", "0.00", "38500.00")
     assert D(d["degisim_tl"]) == D(d["net_dis_akis_tl"]) + D(d["piyasa_etkisi_tl"])
     assert d["nominal_yuzde"] == api.yuzde(D(d["piyasa_etkisi_tl"]) / D(d["onceki_deger_tl"]))
     # Kasım TÜFE'si yayımlanmadı: reel rakam yok, nedeni yazılı
-    assert d["reel"] == {"yuzde": None, "gecici": True, "notu": "Kasım TÜFE'si 05.12'de"}
+    assert d["reel"] == {"yuzde": None, "gecici": True, "notu": "Kasım TÜFE'si 5 Aralık'ta"}
     # TÜFE'si yayımlanmış son ay (Ekim) açılıştan önce: reel dönem yok, nedeni yazılı
     assert t["reel_donem"] is None
     assert t["reel_donem_notu"] == ("Reel değişim henüz yok: TÜFE'si yayımlanmış son ay Ekim 2026, ilk kayıt "
-                                    f"{ilk:%d.%m.%Y}. Kasım TÜFE'si 05.12'de.")
+                                    f"{api.uzun_tarih(ilk)}. Kasım TÜFE'si 5 Aralık'ta.")
 
 
 def test_reel_donem_acilistan_ay_sonu_sonrasi(tmp_path):
@@ -229,7 +238,7 @@ def test_reel_donem_acilistan_ay_sonu_sonrasi(tmp_path):
     assert rd["baslik"] == f"Kasım 2026, açılıştan ({ilk:%d.%m.%Y}) sonra"
     # Aynı ayın TÜFE'si iki uçta: reel değişim nominalle aynı (dönem eşleme kuralı); ekranda bunu söyleyen not
     assert rd["reel"]["yuzde"] == rd["nominal_yuzde"] is not None
-    assert rd["kapsam_notu"] == "Dönem başında (31.10.2026) değer yoktu." + api.AYNI_AY_REEL_NOTU
+    assert rd["kapsam_notu"] == "Dönem başında (31 Ekim) değer yoktu." + api.AYNI_AY_REEL_NOTU
     # Çeyrek: dönem başı 30.09; açılış yine Kasım içinde, dönem sonu Kasım: aynı not
     rc = istemci_yap(y, bugun=KISA_BUGUN_2).get("/api/genel-bakis?donem=ceyrek").json()["toplam"]["reel_donem"]
     assert rc["kapsam_notu"].endswith(api.AYNI_AY_REEL_NOTU)
@@ -246,7 +255,7 @@ def test_reel_donem_notu_gereken_ayi_soyler(tmp_path, uretim_gunu, bugun, ilk):
     assert uretim_gunu - timedelta(days=demo_veri.KISA_ACILIS_GUN_ONCE) == ilk
     t = istemci_yap(y, bugun=bugun).get("/api/genel-bakis").json()["toplam"]
     assert t["reel_donem"] is None
-    assert t["reel_donem_notu"].endswith(f"ilk kayıt {ilk:%d.%m.%Y}. Aralık TÜFE'si 05.01'de.")
+    assert t["reel_donem_notu"].endswith(f"ilk kayıt {api.duz_tarih(ilk, bugun)}. Aralık TÜFE'si 5 Ocak 2027'de.")
 
 
 def test_ilk_kayit_bugunse_yuzde_yok(tmp_path):
@@ -296,7 +305,8 @@ def test_acilis_yeni_para_sayilmaz(demo_yollari, tmp_path):
 
 
 def test_acilis_fiyati_yoksa_notlar_varligi_soyler(tmp_path):
-    """COINC'in fiyatı yalnızca bugün girilmiş: bugünkü toplam biliniyor, açılış günündeki değeri bilinmiyor."""
+    """COINC'in fiyatı yalnızca bugün girilmiş: bugünkü toplam biliniyor, açılış günündeki değeri bilinmiyor.
+    Notlarda ham kod yok: hesap okunur adla, varlık adıyla."""
     y = kisa_olustur(tmp_path / "k", coinc_fiyat_gunu=KISA_BUGUN)
     ilk = KISA_BUGUN - timedelta(days=demo_veri.KISA_ACILIS_GUN_ONCE)
     istemci = istemci_yap(y)
@@ -305,12 +315,14 @@ def test_acilis_fiyati_yoksa_notlar_varligi_soyler(tmp_path):
     d = g["toplam"]["donem"]
     assert d["nominal_yuzde"] is None
     # COINC'in ilk fiyatı açılıştan 15 gün sonra (7 günden geç): yaklaşık kural da çalışmaz, nedeni yazılı
-    assert d["nominal_notu"] == (f"{ilk:%d.%m.%Y} tarihinde değeri bilinmeyen hesap var (coin_c; açılış günü ya da "
-                                 "öncesinde fiyat yok, sonraki 7 gün içinde de yok); değişim hesaplanamadı.")
+    assert d["nominal_notu"] == (f"{api.tarih_ekli(ilk, 'de', KISA_BUGUN)} değeri bilinmeyen hesap var (Uydurma Kripto Borsası "
+                                 "(demo) kripto hesabı (Örnek coin C (demo)); açılış günü ya da öncesinde fiyat yok, "
+                                 "sonraki 7 gün içinde de yok); değişim hesaplanamadı.")
     assert d["yaklasik_notu"] is None
     s = istemci.get("/api/aylik-seri").json()
     assert s["yatirilan_notu"] == ("Yatırılan para hesaplanamadı: açılış değeri bilinmiyor (açılış günü ya da "
-                                   f"öncesinde fiyat yok, sonraki 7 gün içinde de yok): COINC ({ilk:%d.%m.%Y}).")
+                                   f"öncesinde fiyat yok, sonraki 7 gün içinde de yok): Örnek coin C (demo) "
+                                   f"({api.uzun_tarih(ilk)}).")
     assert s["yaklasik_notu"] is None
     assert all(n["yatirilan_tl"] is None for n in s["noktalar"])
 
@@ -330,7 +342,7 @@ def test_yatirilan_notu_fiyatlar_tamsa_yok(kisa_fiyatli, demo_yollari):
 def test_grafik_notu_ay_sonu_yokken(kisa, kisa_fiyatli):
     for y in (kisa, kisa_fiyatli):
         s = istemci_yap(y).get("/api/aylik-seri").json()
-        assert s["grafik_notu"] == s["reel_grafik_notu"] == "Aylık grafik ilk ay sonundan sonra oluşur (30.11)."
+        assert s["grafik_notu"] == s["reel_grafik_notu"] == "Aylık grafik ilk ay sonundan sonra oluşur (30 Kasım)."
     # Bugünkü değer noktada (grafik yerine gösterilir); fiyatlı kopyada biliniyor
     son = istemci_yap(kisa_fiyatli).get("/api/aylik-seri").json()["noktalar"][-1]
     assert son["ay_ici"] and son["toplam_tl"] is not None
@@ -343,9 +355,9 @@ def test_grafik_notu_bir_ay_sonu(tmp_path):
     # Nominal: ay sonu + bugün = iki nokta, çizilir. Reel: yalnızca 30.11'in reel değeri var, çizilmez.
     assert s["grafik_notu"] is None
     assert s["reel_grafik_notu"] == ("Reel grafik, TÜFE'si yayımlanmış en az iki nokta olunca çizilir. "
-                                     "Aralık TÜFE'si 05.01'de.")
+                                     "Aralık TÜFE'si 5 Ocak 2027'de.")
     # Fiyatı eksik varlık varken iki nokta da değersiz: grafik yerine neden
-    y2 = kisa_olustur(tmp_path / "e", bugun=KISA_BUGUN_2)
+    y2 = kisa_olustur(tmp_path / "e", bugun=KISA_BUGUN_2, coinc_fiyatsiz=True)
     s2 = istemci_yap(y2, bugun=KISA_BUGUN_2).get("/api/aylik-seri").json()
     assert s2["grafik_notu"] == "Aylık grafik çizilemiyor: değeri bilinmeyen hesap var (fiyat yok)."
 

@@ -60,7 +60,9 @@ def test_boslukta_reel_yok():
 
 
 def test_gecici_notu():
-    assert tufe.gecici_notu("2026-11-26", "2026-11-26") == "Kasım TÜFE'si 05.12'de"
+    assert tufe.gecici_notu("2026-11-26", "2026-11-26") == "Kasım TÜFE'si 5 Aralık'ta"
+    # Yayın günü yeni yılda: yıl yazılır ve ek yıla gelir
+    assert tufe.gecici_notu("2026-12-10", "2026-12-10") == "Aralık TÜFE'si 5 Ocak 2027'de"
     assert "veride yok" in tufe.gecici_notu("2026-10-20", "2026-11-10")
 
 

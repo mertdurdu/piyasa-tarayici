@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  ay, ayKisa, isaretliTl, kisaTl, miktar, puan, sayi, tarih, tarihinAyi, tazelikEtiketi, tl, varlikFiyati,
+  ay, ayKisa, isaretliTl, kisaTl, miktar, puan, sayi, tarih, tarihinAyi, tazelikEtiketi, tl, tlParcalari, uzunTarih,
+  varlikFiyati,
   varlikMiktari, yuzde,
 } from "./bicim";
 
@@ -97,5 +98,22 @@ describe("grafik ve tablo biçimleri", () => {
     expect(isaretliTl("0.00")).toBe("₺0,00");
     expect(sayi("6.54")).toBe(6.54);
     expect(() => sayi("6,54")).toThrow();
+  });
+});
+
+describe("tasarım turu 4: mikro tipografi", () => {
+  it("düzyazıda uzun tarih; yıl yalnızca referanstan farklıysa", () => {
+    expect(uzunTarih("2026-11-29")).toBe("29 Kasım");
+    expect(uzunTarih("2026-01-05")).toBe("5 Ocak");
+    expect(uzunTarih("2026-12-31", "2026-11-29")).toBe("31 Aralık");
+    expect(uzunTarih("2025-12-31", "2026-11-29")).toBe("31 Aralık 2025");
+    expect(uzunTarih(null)).toBe("—");
+    expect(() => uzunTarih("29.11.2026")).toThrow();
+  });
+
+  it("toplam parçaları: tam kısım binlik noktalı, kuruş virgüllü; eksi gerçek eksi işareti", () => {
+    expect(tlParcalari("726027.43")).toEqual({ isaret: "", tam: "726.027", kurus: ",43" });
+    expect(tlParcalari("5.00")).toEqual({ isaret: "", tam: "5", kurus: ",00" });
+    expect(tlParcalari("-1234567.8")).toEqual({ isaret: "−", tam: "1.234.567", kurus: ",80" });
   });
 });

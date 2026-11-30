@@ -74,13 +74,21 @@ def test_okunur_ad_ayni_adda_ayirt_edilir():
 
 
 def test_ana_mesajda_hesap_kodu_yok(tmp_path):
-    """Kısa senaryo, bütün fiyatlar var: ana mesaj vade (okunur adla); hiçbir mesajda ham hesap kodu yok."""
+    """Kısa senaryo, bütün fiyatlar var: ana mesaj vade (okunur adla); hiçbir mesajda ham hesap kodu yok. Aynı
+    bankada ikinci bir dolu katılma hesabı varsa (strateji TL'sine bakiye girilmiş) kova adı ayraçta."""
     y = kisa_olustur(tmp_path / "k", coinc_fiyat_gunu=KISA_BUGUN)
+    b = vt.baglan(y.vt_yolu)
+    try:
+        pk.islem_kaydet(b, (KISA_BUGUN - timedelta(days=2)).isoformat(), "YATIRMA",
+                        [Bacak("strateji_tl", 5_000 * 100 * vt.KURUS_BASINA_MIKTAR)], karar_kaynagi=demo_veri.KARAR,
+                        bugun=KISA_BUGUN)
+    finally:
+        b.close()
     m = istemci_yap(y).get("/api/genel-bakis").json()["ana_mesaj"]
     bitis = KISA_BUGUN + timedelta(days=demo_veri.KISA_VADE_KALAN_GUN)
     # Aynı bankada iki dolu katılma hesabı (acil ve strateji): kova adı ayraçta
     vade = (f"Örnek Katılım Bankası B (demo) katılma hesabı (Acil durum): vade {demo_veri.KISA_VADE_KALAN_GUN} gün "
-            f"sonra ({bitis:%d.%m.%Y}) doluyor.")
+            f"sonra ({api.duz_tarih(bitis, KISA_BUGUN)}) doluyor.")
     hepsi = [m["metin"], *m["digerleri"]]
     assert vade in hepsi
     assert any(t.startswith("35 günden eski fiyat: Gram gümüş (") for t in hepsi)
@@ -274,7 +282,7 @@ def test_yedinci_gun_fiyati_yaklasik_acilis_degeri(demo_yollari, tmp_path):
     assert d["acilistan"] is True
     # Başlangıç: 1.000 + 10 × 4.000 (7. günün fiyatı, 8. gününki değil) + 100 × 50
     assert d["onceki_deger_tl"] == "46000.00"
-    assert d["yaklasik_notu"] == f"yaklaşık: Gram altın açılış değeri {gun(7):%d.%m} fiyatıyla"
+    assert d["yaklasik_notu"] == f"yaklaşık: Gram altın açılış değeri {api.uzun_tarih(gun(7))} fiyatıyla"
     # Bugün: 1.000 + 41.000 + 5.200; dış akış yok
     assert (d["son_deger_tl"], d["degisim_tl"], d["piyasa_etkisi_tl"]) == ("47200.00", "1200.00", "1200.00")
     assert d["nominal_yuzde"] == "2.61" and d["nominal_notu"] is None
@@ -285,8 +293,9 @@ def test_sekizinci_gun_fiyati_hesaplanamadi(demo_yollari, tmp_path):
     c = istemci(demo_yollari, yol)
     d = c.get("/api/genel-bakis?donem=ay").json()["toplam"]["donem"]
     assert d["nominal_yuzde"] is None and d["degisim_tl"] is None and d["yaklasik_notu"] is None
-    assert d["nominal_notu"] == (f"{ACILIS:%d.%m.%Y} tarihinde değeri bilinmeyen hesap var (altin; açılış günü ya da "
-                                 "öncesinde fiyat yok, sonraki 7 gün içinde de yok); değişim hesaplanamadı.")
+    assert d["nominal_notu"] == (f"{api.tarih_ekli(ACILIS, 'de', DEMO_BUGUN)} değeri bilinmeyen hesap var (Örnek Banka (uydurma) altın "
+                                 "hesabı; açılış günü ya da öncesinde fiyat yok, sonraki 7 gün içinde de yok); "
+                                 "değişim hesaplanamadı.")
     s = c.get("/api/aylik-seri").json()
     assert s["yatirilan_notu"].startswith("Yatırılan para hesaplanamadı: açılış değeri bilinmiyor")
     assert s["yaklasik_notu"] is None
@@ -297,8 +306,8 @@ def test_birden_cok_varlik_yaklasik(demo_yollari, tmp_path):
     c = istemci(demo_yollari, yol)
     d = c.get("/api/genel-bakis?donem=ay").json()["toplam"]["donem"]
     assert d["onceki_deger_tl"] == "46000.00"
-    assert d["yaklasik_notu"] == (f"yaklaşık: Gram altın açılış değeri {gun(3):%d.%m} fiyatıyla; "
-                                  f"Gram gümüş açılış değeri {gun(5):%d.%m} fiyatıyla")
+    assert d["yaklasik_notu"] == (f"yaklaşık: Gram altın açılış değeri {api.uzun_tarih(gun(3))} fiyatıyla; "
+                                  f"Gram gümüş açılış değeri {api.uzun_tarih(gun(5))} fiyatıyla")
     # Yatırılan para çizgisi de aynı açılış değeriyle başlar (XIRR da bunu kullanacak)
     s = c.get("/api/aylik-seri").json()
     assert s["yatirilan_notu"] is None and s["noktalar"][-1]["yatirilan_tl"] == "46000.00"
@@ -323,7 +332,7 @@ def test_donem_icindeki_acilis_dis_akisi_yaklasik(demo_yollari, tmp_path):
     d = istemci(demo_yollari, yol).get("/api/genel-bakis?donem=ay").json()["toplam"]["donem"]
     assert d["acilistan"] is False
     assert (d["onceki_deger_tl"], d["acilis_tl"], d["yeni_para_tl"]) == ("5000.00", "46000.00", "0.00")
-    assert d["yaklasik_notu"] == f"yaklaşık: Gram altın açılış değeri {gun(4):%d.%m} fiyatıyla"
+    assert d["yaklasik_notu"] == f"yaklaşık: Gram altın açılış değeri {api.uzun_tarih(gun(4))} fiyatıyla"
     assert d["piyasa_etkisi_tl"] == "1200.00"
 
 
@@ -347,8 +356,8 @@ def test_kisa_senaryo_altin_ilk_fiyati_alti_gun_sonra(tmp_path):
     assert d["baslik"] == f"Açılıştan bu yana ({ilk:%d.%m.%Y} sonrası)"
     assert d["nominal_yuzde"] is not None and d["degisim_tl"] is not None
     ilk_fiyat = ilk + timedelta(days=demo_veri.KISA_ALTIN_ILK_FIYAT_GUN)
-    assert d["yaklasik_notu"] == f"yaklaşık: Gram altın açılış değeri {ilk_fiyat:%d.%m} fiyatıyla"
-    assert d["reel"] == {"yuzde": None, "gecici": True, "notu": "Kasım TÜFE'si 05.12'de"}
+    assert d["yaklasik_notu"] == f"yaklaşık: Gram altın açılış değeri {api.uzun_tarih(ilk_fiyat)} fiyatıyla"
+    assert d["reel"] == {"yuzde": None, "gecici": True, "notu": "Kasım TÜFE'si 5 Aralık'ta"}
     assert t["reel_donem"] is None and t["reel_donem_notu"].startswith("Reel değişim henüz yok")
 
 
@@ -368,18 +377,18 @@ def test_neden_metni_pencere_acikken_fiyat_girilirse_hesaplanir_der(demo_yollari
     s = istemci(demo_yollari, yol).get("/api/aylik-seri").json()
     son = acilis + timedelta(days=7)
     assert s["yatirilan_notu"] == ("Yatırılan para hesaplanamadı: açılış değeri bilinmiyor (açılış günü ya da öncesinde "
-                                   f"fiyat yok; açılıştan sonraki 7 gün içinde (en geç {son:%d.%m.%Y}) fiyat girilirse "
-                                   f"yaklaşık hesaplanır): gram_altin ({acilis:%d.%m.%Y}).")
+                                   f"fiyat yok; açılıştan sonraki 7 gün içinde (en geç {api.duz_tarih(son, DEMO_BUGUN)}) fiyat girilirse "
+                                   f"yaklaşık hesaplanır): Gram altın ({api.duz_tarih(acilis, DEMO_BUGUN)}).")
 
 
 def test_neden_metni_uc_durum():
     bugun = date(2026, 11, 26)
     acik = api.acilis_fiyatsiz_nedeni(["2026-11-23"], bugun, bugun)
-    assert acik.endswith("(en geç 30.11.2026) fiyat girilirse yaklaşık hesaplanır")
+    assert acik.endswith("(en geç 30 Kasım) fiyat girilirse yaklaşık hesaplanır")
     assert api.acilis_fiyatsiz_nedeni(["2026-11-10"], bugun, bugun) == (
         "açılış günü ya da öncesinde fiyat yok, sonraki 7 gün içinde de yok")
     assert api.acilis_fiyatsiz_nedeni(["2026-10-28"], date(2026, 10, 31), bugun) == (
-        "açılış günü ya da öncesinde fiyat yok, dönem sonuna (31.10.2026) kadar da yok")
+        "açılış günü ya da öncesinde fiyat yok, dönem sonuna (31 Ekim) kadar da yok")
 
 
 def test_yaklasik_fiyat_donem_sonunu_asmaz(tmp_path):
