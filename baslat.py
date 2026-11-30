@@ -175,7 +175,7 @@ def main(argv=None):
             eski_demolari_temizle()
             demo_klasoru = tempfile.mkdtemp(prefix=DEMO_ONEKI)
             yollar = demo_veri.demo_olustur(demo_klasoru, senaryo=args.senaryo or "varsayilan",
-                                            tampon=not args.tamponsuz)
+                                            tampon=False if args.tamponsuz else None)
             ayar = api.Ayar(vt_yolu=yollar.vt_yolu, tufe_yolu=yollar.tufe_yolu, tampon_kurus=yollar.tampon_kurus,
                             demo=True, gelistirme=args.gelistirme)
         else:

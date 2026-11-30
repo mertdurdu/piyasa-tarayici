@@ -33,11 +33,23 @@
             ],
             "title": "Tur",
             "type": "string"
+          },
+          "vurgu": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vurgu"
           }
         },
         "required": [
           "tur",
           "metin",
+          "vurgu",
           "aciklama",
           "digerleri"
         ],
@@ -54,9 +66,16 @@
             "title": "Agirlik Yuzde",
             "type": "string"
           },
+          "alinmadi": {
+            "title": "Alinmadi",
+            "type": "boolean"
+          },
           "ayak": {
             "title": "Ayak",
             "type": "string"
+          },
+          "cubuk": {
+            "$ref": "#/components/schemas/AyakCubugu"
           },
           "deger_tl": {
             "title": "Deger Tl",
@@ -99,9 +118,88 @@
           "hedef_yuzde",
           "fark_puan",
           "fark_tl",
-          "hedefte"
+          "hedefte",
+          "alinmadi",
+          "cubuk"
         ],
         "title": "AyakAgirligi",
+        "type": "object"
+      },
+      "AyakCubugu": {
+        "description": "Ayak çubuğunun çizim konumları, ölçeğin yüzdesi (0..100). Arayüz bölme yapmaz.\n\ndolu: 0'dan min(ağırlık, hedef)'e (ayağın rengi). fazla: hedeften ağırlığa (hedefi aşan kısım, açık ton).\neksik: ağırlıktan hedefe (çerçeveli boş alan). bant: hedefin ±BANT_PUAN puanı (soluk nötr). Olmayan parça None.",
+        "properties": {
+          "bant_bas": {
+            "title": "Bant Bas",
+            "type": "string"
+          },
+          "bant_genislik": {
+            "title": "Bant Genislik",
+            "type": "string"
+          },
+          "dolu_genislik": {
+            "title": "Dolu Genislik",
+            "type": "string"
+          },
+          "eksik_bas": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eksik Bas"
+          },
+          "eksik_genislik": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eksik Genislik"
+          },
+          "fazla_bas": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fazla Bas"
+          },
+          "fazla_genislik": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fazla Genislik"
+          },
+          "hedef_konum": {
+            "title": "Hedef Konum",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dolu_genislik",
+          "fazla_bas",
+          "fazla_genislik",
+          "eksik_bas",
+          "eksik_genislik",
+          "hedef_konum",
+          "bant_bas",
+          "bant_genislik"
+        ],
+        "title": "AyakCubugu",
         "type": "object"
       },
       "AyakGrubu": {
@@ -186,6 +284,13 @@
             "title": "Kovalar",
             "type": "object"
           },
+          "olaylar": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Olaylar",
+            "type": "array"
+          },
           "reel_gecici": {
             "title": "Reel Gecici",
             "type": "boolean"
@@ -247,7 +352,8 @@
           "yatirilan_tl",
           "reel_tl",
           "yatirilan_reel_tl",
-          "reel_gecici"
+          "reel_gecici",
+          "olaylar"
         ],
         "title": "AylikNokta",
         "type": "object"
@@ -327,6 +433,20 @@
               }
             ],
             "title": "Yatirilan Notu"
+          },
+          "zaman_seridi": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ZamanIsareti"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zaman Seridi"
           }
         },
         "required": [
@@ -338,9 +458,38 @@
           "yaklasik_notu",
           "grafik_notu",
           "reel_grafik_notu",
+          "zaman_seridi",
           "noktalar"
         ],
         "title": "AylikSeri",
+        "type": "object"
+      },
+      "DagilimGrubu": {
+        "description": "Dağılım şeridinin altındaki ayrım: strateji portföyü ve strateji dışı (diğer kovaların toplamı).",
+        "properties": {
+          "ad": {
+            "title": "Ad",
+            "type": "string"
+          },
+          "kod": {
+            "enum": [
+              "strateji",
+              "diger"
+            ],
+            "title": "Kod",
+            "type": "string"
+          },
+          "yuzde": {
+            "title": "Yuzde",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kod",
+          "ad",
+          "yuzde"
+        ],
+        "title": "DagilimGrubu",
         "type": "object"
       },
       "Dengeleme": {
@@ -378,6 +527,10 @@
             "title": "Acilistan",
             "type": "boolean"
           },
+          "baglam": {
+            "title": "Baglam",
+            "type": "string"
+          },
           "baslangic_tarihi": {
             "title": "Baslangic Tarihi",
             "type": "string"
@@ -405,7 +558,8 @@
             "enum": [
               "ay",
               "ceyrek",
-              "yil"
+              "yil",
+              "acilis"
             ],
             "title": "Donem",
             "type": "string"
@@ -483,6 +637,34 @@
           "reel": {
             "$ref": "#/components/schemas/ReelDegisim"
           },
+          "reel_selale": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SelaleAdimi"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reel Selale"
+          },
+          "selale": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SelaleAdimi"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selale"
+          },
           "son_deger_tl": {
             "anyOf": [
               {
@@ -504,6 +686,21 @@
               }
             ],
             "title": "Yaklasik Notu"
+          },
+          "yeni_fiyat_notu": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yeni Fiyat Notu"
+          },
+          "yeni_fiyat_yok": {
+            "title": "Yeni Fiyat Yok",
+            "type": "boolean"
           },
           "yeni_para_tl": {
             "anyOf": [
@@ -545,9 +742,55 @@
           "yaklasik_notu",
           "reel",
           "yontem",
-          "yontem_kisa"
+          "yontem_kisa",
+          "baglam",
+          "yeni_fiyat_yok",
+          "yeni_fiyat_notu",
+          "selale",
+          "reel_selale"
         ],
         "title": "DonemDegisimi",
+        "type": "object"
+      },
+      "DonemSecenegi": {
+        "properties": {
+          "ad": {
+            "title": "Ad",
+            "type": "string"
+          },
+          "donem": {
+            "enum": [
+              "ay",
+              "ceyrek",
+              "yil",
+              "acilis"
+            ],
+            "title": "Donem",
+            "type": "string"
+          },
+          "etkin": {
+            "title": "Etkin",
+            "type": "boolean"
+          },
+          "neden": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Neden"
+          }
+        },
+        "required": [
+          "donem",
+          "ad",
+          "etkin",
+          "neden"
+        ],
+        "title": "DonemSecenegi",
         "type": "object"
       },
       "FiyatBilgisi": {
@@ -597,8 +840,22 @@
             "title": "Bos",
             "type": "boolean"
           },
+          "dagilim_gruplari": {
+            "items": {
+              "$ref": "#/components/schemas/DagilimGrubu"
+            },
+            "title": "Dagilim Gruplari",
+            "type": "array"
+          },
           "dengeleme": {
             "$ref": "#/components/schemas/Dengeleme"
+          },
+          "donemler": {
+            "items": {
+              "$ref": "#/components/schemas/DonemSecenegi"
+            },
+            "title": "Donemler",
+            "type": "array"
           },
           "kovalar": {
             "items": {
@@ -606,6 +863,17 @@
             },
             "title": "Kovalar",
             "type": "array"
+          },
+          "reel_olcu_notu": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reel Olcu Notu"
           },
           "son_yedek": {
             "$ref": "#/components/schemas/SonYedek"
@@ -635,6 +903,16 @@
             },
             "title": "Uyarilar",
             "type": "array"
+          },
+          "varsayilan_donem": {
+            "enum": [
+              "ay",
+              "ceyrek",
+              "yil",
+              "acilis"
+            ],
+            "title": "Varsayilan Donem",
+            "type": "string"
           }
         },
         "required": [
@@ -649,7 +927,11 @@
           "tampon",
           "uyarilar",
           "son_yedek",
-          "tufe"
+          "tufe",
+          "donemler",
+          "varsayilan_donem",
+          "reel_olcu_notu",
+          "dagilim_gruplari"
         ],
         "title": "GenelBakis",
         "type": "object"
@@ -717,12 +999,20 @@
             "title": "Miktar",
             "type": "string"
           },
+          "okunur_ad": {
+            "title": "Okunur Ad",
+            "type": "string"
+          },
           "sifir_bakiye": {
             "title": "Sifir Bakiye",
             "type": "boolean"
           },
           "tur": {
             "title": "Tur",
+            "type": "string"
+          },
+          "tur_adi": {
+            "title": "Tur Adi",
             "type": "string"
           },
           "vadeler": {
@@ -738,6 +1028,8 @@
           "tur",
           "kurum",
           "kurum_ad",
+          "okunur_ad",
+          "tur_adi",
           "miktar",
           "deger_tl",
           "maliyet",
@@ -765,6 +1057,17 @@
             ],
             "title": "Deger Tl"
           },
+          "doluluk_cubuk_yuzde": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doluluk Cubuk Yuzde"
+          },
           "doluluk_yuzde": {
             "anyOf": [
               {
@@ -781,6 +1084,13 @@
               "type": "string"
             },
             "title": "Eksik",
+            "type": "array"
+          },
+          "eksik_adlari": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Eksik Adlari",
             "type": "array"
           },
           "hedef_tl": {
@@ -826,9 +1136,11 @@
           "ad",
           "deger_tl",
           "eksik",
+          "eksik_adlari",
           "hedef_tl",
           "doluluk_yuzde",
           "hedefe_kalan_tl",
+          "doluluk_cubuk_yuzde",
           "toplam_icindeki_yuzde"
         ],
         "title": "Kova",
@@ -1008,6 +1320,148 @@
         "title": "Maliyet",
         "type": "object"
       },
+      "MaliyetFarki": {
+        "description": "Varlıklar ekranındaki \"maliyet → bugün\" çubuğu (tasarım turu 4, V-C). Yalnızca maliyeti tamamen bilinen ve\ndeğeri bilinen TL dışı varlıkta dolu.",
+        "properties": {
+          "ara_bas_yuzde": {
+            "title": "Ara Bas Yuzde",
+            "type": "string"
+          },
+          "ara_genislik_yuzde": {
+            "title": "Ara Genislik Yuzde",
+            "type": "string"
+          },
+          "deger_konum_yuzde": {
+            "title": "Deger Konum Yuzde",
+            "type": "string"
+          },
+          "dolu_genislik_yuzde": {
+            "title": "Dolu Genislik Yuzde",
+            "type": "string"
+          },
+          "fark_tl": {
+            "title": "Fark Tl",
+            "type": "string"
+          },
+          "fark_yuzde": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fark Yuzde"
+          },
+          "maliyet_konum_yuzde": {
+            "title": "Maliyet Konum Yuzde",
+            "type": "string"
+          },
+          "maliyet_tl": {
+            "title": "Maliyet Tl",
+            "type": "string"
+          },
+          "yon": {
+            "enum": [
+              "kar",
+              "zarar",
+              "esit"
+            ],
+            "title": "Yon",
+            "type": "string"
+          }
+        },
+        "required": [
+          "maliyet_tl",
+          "fark_tl",
+          "fark_yuzde",
+          "maliyet_konum_yuzde",
+          "deger_konum_yuzde",
+          "yon",
+          "dolu_genislik_yuzde",
+          "ara_bas_yuzde",
+          "ara_genislik_yuzde"
+        ],
+        "title": "MaliyetFarki",
+        "type": "object"
+      },
+      "MaliyetOzeti": {
+        "description": "Sayfa başındaki \"Toplam maliyet → bugün\" satırı: yalnızca çubuklu (maliyeti tamamen bilinen) kalemler.",
+        "properties": {
+          "bugun_tl": {
+            "title": "Bugun Tl",
+            "type": "string"
+          },
+          "fark_tl": {
+            "title": "Fark Tl",
+            "type": "string"
+          },
+          "fark_yuzde": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fark Yuzde"
+          },
+          "kalem_sayisi": {
+            "title": "Kalem Sayisi",
+            "type": "integer"
+          },
+          "kapsam_notu": {
+            "title": "Kapsam Notu",
+            "type": "string"
+          },
+          "kapsam_yuzde": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kapsam Yuzde"
+          },
+          "maliyet_tl": {
+            "title": "Maliyet Tl",
+            "type": "string"
+          }
+        },
+        "required": [
+          "maliyet_tl",
+          "bugun_tl",
+          "fark_tl",
+          "fark_yuzde",
+          "kalem_sayisi",
+          "kapsam_yuzde",
+          "kapsam_notu"
+        ],
+        "title": "MaliyetOzeti",
+        "type": "object"
+      },
+      "OlcekIsareti": {
+        "properties": {
+          "deger_yuzde": {
+            "title": "Deger Yuzde",
+            "type": "string"
+          },
+          "konum_yuzde": {
+            "title": "Konum Yuzde",
+            "type": "string"
+          }
+        },
+        "required": [
+          "konum_yuzde",
+          "deger_yuzde"
+        ],
+        "title": "OlcekIsareti",
+        "type": "object"
+      },
       "ReelDegisim": {
         "properties": {
           "gecici": {
@@ -1061,6 +1515,17 @@
               }
             ],
             "title": "Hata"
+          },
+          "reel_olcu_notu": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reel Olcu Notu"
           },
           "salt_okuma": {
             "anyOf": [
@@ -1122,9 +1587,85 @@
           "salt_okuma",
           "sema_surumu",
           "tufe_son_ay",
+          "reel_olcu_notu",
           "hata"
         ],
         "title": "Saglik",
+        "type": "object"
+      },
+      "SelaleAdimi": {
+        "description": "Ölçekli şelalenin bir satırı. Konum ve genişlik ölçeğin yüzdesidir (0..100); arayüz hesap yapmaz.",
+        "properties": {
+          "bas_yuzde": {
+            "title": "Bas Yuzde",
+            "type": "string"
+          },
+          "deger_tl": {
+            "title": "Deger Tl",
+            "type": "string"
+          },
+          "degisim_payi_yuzde": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Degisim Payi Yuzde"
+          },
+          "etiket": {
+            "title": "Etiket",
+            "type": "string"
+          },
+          "genislik_yuzde": {
+            "title": "Genislik Yuzde",
+            "type": "string"
+          },
+          "isaret": {
+            "enum": [
+              "arti",
+              "eksi",
+              "yok"
+            ],
+            "title": "Isaret",
+            "type": "string"
+          },
+          "onceki_uc_yuzde": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onceki Uc Yuzde"
+          },
+          "tur": {
+            "enum": [
+              "baslangic",
+              "yeni_para",
+              "acilis",
+              "fiyat",
+              "bitis"
+            ],
+            "title": "Tur",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tur",
+          "etiket",
+          "deger_tl",
+          "isaret",
+          "bas_yuzde",
+          "genislik_yuzde",
+          "onceki_uc_yuzde",
+          "degisim_payi_yuzde"
+        ],
+        "title": "SelaleAdimi",
         "type": "object"
       },
       "SonYedek": {
@@ -1200,6 +1741,35 @@
             ],
             "title": "Baslangic"
           },
+          "en_eksik_ayak": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "En Eksik Ayak"
+          },
+          "en_eksik_ayaklar": {
+            "items": {
+              "type": "string"
+            },
+            "title": "En Eksik Ayaklar",
+            "type": "array"
+          },
+          "en_eksik_etiketi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "En Eksik Etiketi"
+          },
           "hesaplandi": {
             "title": "Hesaplandi",
             "type": "boolean"
@@ -1215,6 +1785,13 @@
             ],
             "title": "Kod"
           },
+          "olcek_isaretleri": {
+            "items": {
+              "$ref": "#/components/schemas/OlcekIsareti"
+            },
+            "title": "Olcek Isaretleri",
+            "type": "array"
+          },
           "tanimli": {
             "title": "Tanimli",
             "type": "boolean"
@@ -1226,7 +1803,11 @@
           "ad",
           "baslangic",
           "hesaplandi",
-          "ayaklar"
+          "ayaklar",
+          "en_eksik_ayak",
+          "en_eksik_ayaklar",
+          "en_eksik_etiketi",
+          "olcek_isaretleri"
         ],
         "title": "StratejiDurumu",
         "type": "object"
@@ -1308,6 +1889,13 @@
             "title": "Fiyatsiz",
             "type": "array"
           },
+          "fiyatsiz_adlari": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fiyatsiz Adlari",
+            "type": "array"
+          },
           "satirlar": {
             "items": {
               "$ref": "#/components/schemas/TazelikSatiri"
@@ -1321,6 +1909,7 @@
           "eski_sayisi",
           "en_eski_tarih",
           "fiyatsiz",
+          "fiyatsiz_adlari",
           "satirlar"
         ],
         "title": "Tazelik",
@@ -1335,6 +1924,10 @@
           "fiyat": {
             "$ref": "#/components/schemas/FiyatBilgisi"
           },
+          "tur": {
+            "title": "Tur",
+            "type": "string"
+          },
           "varlik": {
             "title": "Varlik",
             "type": "string"
@@ -1343,6 +1936,7 @@
         "required": [
           "varlik",
           "ad",
+          "tur",
           "fiyat"
         ],
         "title": "TazelikSatiri",
@@ -1369,6 +1963,13 @@
               "type": "string"
             },
             "title": "Eksik",
+            "type": "array"
+          },
+          "eksik_adlari": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Eksik Adlari",
             "type": "array"
           },
           "etiket": {
@@ -1400,6 +2001,7 @@
         "required": [
           "deger_tl",
           "eksik",
+          "eksik_adlari",
           "etiket",
           "donem",
           "reel_donem",
@@ -1607,6 +2209,27 @@
               }
             ]
           },
+          "maliyet_farki_notu": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maliyet Farki Notu"
+          },
+          "maliyete_gore": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MaliyetFarki"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "miktar": {
             "title": "Miktar",
             "type": "string"
@@ -1636,7 +2259,9 @@
           "maliyet",
           "agirlik_yuzde",
           "sifir_bakiye",
-          "hesaplar"
+          "hesaplar",
+          "maliyete_gore",
+          "maliyet_farki_notu"
         ],
         "title": "VarlikSatiri",
         "type": "object"
@@ -1661,6 +2286,27 @@
             },
             "title": "Kovalar",
             "type": "array"
+          },
+          "maliyet_ozeti": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MaliyetOzeti"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maliyet_ozeti_notu": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maliyet Ozeti Notu"
           },
           "tarih": {
             "title": "Tarih",
@@ -1689,9 +2335,50 @@
           "agirlik_aciklama",
           "vade_aciklama",
           "toplam_tl",
+          "maliyet_ozeti",
+          "maliyet_ozeti_notu",
           "kovalar"
         ],
         "title": "Varliklar",
+        "type": "object"
+      },
+      "ZamanIsareti": {
+        "description": "Kısa geçmişte grafik yerine zaman şeridinin bir işareti. Aynı güne düşen işaretler birleşir.",
+        "properties": {
+          "etiket": {
+            "title": "Etiket",
+            "type": "string"
+          },
+          "konum_yuzde": {
+            "title": "Konum Yuzde",
+            "type": "string"
+          },
+          "tarih": {
+            "title": "Tarih",
+            "type": "string"
+          },
+          "turler": {
+            "items": {
+              "enum": [
+                "acilis",
+                "bugun",
+                "ilk_ay_sonu",
+                "vade",
+                "dengeleme"
+              ],
+              "type": "string"
+            },
+            "title": "Turler",
+            "type": "array"
+          }
+        },
+        "required": [
+          "turler",
+          "tarih",
+          "etiket",
+          "konum_yuzde"
+        ],
+        "title": "ZamanIsareti",
         "type": "object"
       }
     }
@@ -1729,14 +2416,21 @@
             "name": "donem",
             "required": false,
             "schema": {
-              "default": "ay",
-              "enum": [
-                "ay",
-                "ceyrek",
-                "yil"
+              "anyOf": [
+                {
+                  "enum": [
+                    "ay",
+                    "ceyrek",
+                    "yil",
+                    "acilis"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
               ],
-              "title": "Donem",
-              "type": "string"
+              "title": "Donem"
             }
           }
         ],

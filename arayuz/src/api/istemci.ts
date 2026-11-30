@@ -20,6 +20,13 @@ export type Maliyet = Sema["Maliyet"];
 export type VadeBilgisi = Sema["VadeBilgisi"];
 export type DonemDegisimi = Sema["DonemDegisimi"];
 export type Logolar = Sema["Logolar"];
+export type SelaleAdimi = Sema["SelaleAdimi"];
+export type DonemSecenegi = Sema["DonemSecenegi"];
+export type DagilimGrubu = Sema["DagilimGrubu"];
+export type ZamanIsareti = Sema["ZamanIsareti"];
+export type AyakCubugu = Sema["AyakCubugu"];
+export type OlcekIsareti = Sema["OlcekIsareti"];
+export type TazelikSatiri = Sema["TazelikSatiri"];
 
 export class ApiHatasi extends Error {
   constructor(public readonly durum: number, mesaj: string) {
@@ -44,10 +51,11 @@ async function getir<T>(yol: string): Promise<T> {
 
 export const saglikGetir = () => getir<Saglik>("/api/saglik");
 
-export type Donem = "ay" | "ceyrek" | "yil";
+export type Donem = DonemSecenegi["donem"];
 
-export const genelBakisGetir = (donem: Donem) =>
-  getir<GenelBakis>(`/api/genel-bakis?donem=${encodeURIComponent(donem)}`);
+/** Dönem verilmezse API varsayılanı seçer (kısa geçmişte "Açılıştan beri"); seçilen dönem yanıtta yazar. */
+export const genelBakisGetir = (donem?: Donem | null) =>
+  getir<GenelBakis>(donem ? `/api/genel-bakis?donem=${encodeURIComponent(donem)}` : "/api/genel-bakis");
 export const aylikSeriGetir = () => getir<AylikSeri>("/api/aylik-seri");
 export const varliklarGetir = () => getir<Varliklar>("/api/varliklar");
 export const kurallarGetir = () => getir<Kurallar>("/api/kurallar");

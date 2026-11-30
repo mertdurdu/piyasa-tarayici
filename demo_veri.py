@@ -10,11 +10,13 @@ ve klasör boş değilse durur. Kayıtlar komut satırının kullandığı doğr
 
 İki senaryo var:
 - "varsayilan": yılbaşından bugüne aylık birikim (11 ay sonu noktası, bütün fiyatlar var).
-- "kisa": ilk gerçek açılışın DURUMUNU (rakamlarını değil) taklit eder: açılış bugünden 15 gün önce tek
-  ACILIS işlemiyle (maliyeti bilinmeyen bakiyeler), ardından bir YATIRMA ve birkaç ALIS; iki bankada
-  kovasız vadesiz hesap, iki boş acil hesabı, acil kovasında vadeli katılma hesabı, plan dışında gümüş ve üç
-  uydurma coin, bir varlığın fiyatı hiç yok, gümüşün fiyatı 35 günden eski. Gram altının ilk fiyatı açılıştan
-  6 gün sonra (açılış değeri yaklaşık), bir coin'in fiyatı ₺1'in altında. Ay sonu noktası en fazla bir.
+- "kisa": ilk gerçek açılışın DURUMUNU (rakamlarını değil) taklit eder (tasarım turu 4'te kullanıcının tarifiyle
+  güncellendi): açılış bugünden 15 gün önce tek ACILIS işlemiyle (maliyeti bilinmeyen bakiyeler), ardından bir
+  YATIRMA ve hesaplar arası bir AKTARIM. Strateji portföyünde yalnızca gram altın dolu (diğer üç ayağın hesabı
+  var, bakiyesi yok). Açılıştan beri hiçbir eldeki varlığa yeni fiyat girilmedi (fiyat etkisi tam sıfır). Tampon
+  tanımlı değil. İki bankada kovasız vadesiz hesap, iki boş acil hesabı, acil kovasında vadeli katılma hesabı,
+  plan dışında gümüş ve üç uydurma coin; gümüşün fiyatı 35 günden eski. Gram altının tek fiyatı açılıştan 6 gün
+  sonra (açılış değeri yaklaşık), bir coin'in fiyatı ₺1'in altında. Ay sonu noktası en fazla bir.
 
 Kullanım: baslat.py --demo [--senaryo kisa] [--tamponsuz] (geçici klasör açar, çıkışta siler). Testler de bu
 modülü kullanır.
@@ -52,19 +54,20 @@ FIYAT_MODELI = {
 
 SENARYOLAR = ("varsayilan", "kisa")
 
-# Kısa senaryo: açılış bugünden bu kadar gün önce; uydurma tampon (20.000 TL) ve acil durum hedefi (120.000 TL)
+# Kısa senaryo: açılış bugünden bu kadar gün önce; acil durum hedefi (120.000 TL). Tampon varsayılan olarak tanımsız;
+# demo_olustur(tampon=True) ile uydurma 20.000 TL (testler için).
 KISA_TOHUM = 20261129
 KISA_ACILIS_GUN_ONCE = 15
 KISA_TAMPON_KURUS = 2_000_000
 KISA_ACIL_HEDEF_KURUS = 12_000_000
 # Vadeli katılma hesabının bitişi (bugünden gün sonra; 30 günlük uyarı eşiğinin içinde)
 KISA_VADE_KALAN_GUN = 22
-# Fiyatı hiç girilmemiş varlık ve fiyatı 35 günden eski varlık
+# Testlerin fiyatını silip "fiyatı yok" durumunu kurduğu varlık ve fiyatı 35 günden eski varlık
 KISA_FIYATSIZ = "COINC"
 KISA_ESKI_FIYATLI = "gram_gumus"
 KISA_ESKI_FIYAT_GUN = 40
-# Gram altının ilk fiyatı açılıştan bu kadar gün sonra (banka geçmiş fiyat vermez; açılış değeri yaklaşık,
-# config.ACILIS_YAKLASIK_FIYAT_GUN içinde). Altın alımı da o gün.
+# Gram altının (tek) fiyatı açılıştan bu kadar gün sonra (banka geçmiş fiyat vermez; açılış değeri yaklaşık,
+# config.ACILIS_YAKLASIK_FIYAT_GUN içinde). Sonrasında yeni fiyat yok.
 KISA_ALTIN_ILK_FIYAT_GUN = 6
 # Fiyatı ₺1'in altında olan coin (fiyat hassasiyeti: 4 anlamlı basamak)
 KISA_KUCUK_FIYATLI = "COINB"
@@ -160,10 +163,11 @@ def _ayaga_yatir(b, tarih, ayak, tutar_kurus, bugun):
         _alis(b, tarih, hesap, "vadesiz", varlik, tutar_kurus, bugun)
 
 
-def demo_olustur(klasor, bugun=None, tohum=None, senaryo="varsayilan", tampon=True):
+def demo_olustur(klasor, bugun=None, tohum=None, senaryo="varsayilan", tampon=None):
     """Boş klasörde uydurma veritabanı ve TÜFE dosyası üretir; yollarını döndürür.
 
-    senaryo: SENARYOLAR'dan biri. tampon=False ise tampon tanımlı değildir (tampon_kurus None).
+    senaryo: SENARYOLAR'dan biri. tampon: None senaryonun varsayılanı (varsayılan senaryoda tanımlı, kısada
+    tanımsız), True tanımlı, False tanımsız (tampon_kurus None).
     """
     bugun = bugun or date.today()
     if senaryo not in SENARYOLAR:
@@ -186,6 +190,8 @@ def demo_olustur(klasor, bugun=None, tohum=None, senaryo="varsayilan", tampon=Tr
             _varsayilan_olustur(b, rastgele, bugun)
     finally:
         b.close()
+    if tampon is None:
+        tampon = not kisa
     tampon_kurus = (KISA_TAMPON_KURUS if kisa else DEMO_TAMPON_KURUS) if tampon else None
     return DemoYollari(vt_yolu=vt_yolu, tufe_yolu=tufe_yolu, tampon_kurus=tampon_kurus, senaryo=senaryo)
 
@@ -285,15 +291,16 @@ KISA_HESAPLAR = [
     ("coin_c", "ornekborsa", "COINC", "PLAN_DISI", "kripto"),
 ]
 # Açılış bakiyeleri: TL hesaplarında TL, diğerlerinde birim (gram, pay, adet). Maliyet girilmez (bilinmiyor).
+# Strateji portföyünde yalnızca altın: strateji TL, TMG ve DZE hesaplarının bakiyesi yok ("henüz alınmadı").
 KISA_ACILIS = {
-    "vadesiz_a": 41_250, "vadesiz_b": 8_400, "acil_vadeli": 60_000, "strateji_tl": 24_000,
-    "altin": 9.5, "fon_tmg": 3_150, "fon_dze": 5_400, "gumus": 180,
+    "vadesiz_a": 41_250, "vadesiz_b": 8_400, "acil_vadeli": 60_000,
+    "altin": 9.5, "gumus": 180,
     "coin_a": 0.004, "coin_b": 5_200, "coin_c": 320,
 }
 # Fiyat yürüyüşü (günlük): başlangıç TL, günlük oynaklık
 KISA_FIYAT_MODELI = {
     "gram_altin": (4_350.0, 0.009), "gram_gumus": (52.0, 0.012), "TMG": (3.85, 0.010), "DZE": (2.10, 0.014),
-    "COINA": (3_850_000.0, 0.030), "COINB": (0.6131, 0.035),
+    "COINA": (3_850_000.0, 0.030), "COINB": (0.6131, 0.035), "COINC": (2.0, 0.030),
 }
 
 
@@ -308,7 +315,7 @@ def _gunluk_seri(rastgele, bas, bit, baslangic, oynaklik):
 
 
 def _kisa_olustur(b, rastgele, bugun):
-    """İlk gerçek açılışın durumu: tek ACILIS, bir YATIRMA, birkaç ALIS; ay sonu noktası en fazla bir."""
+    """İlk gerçek açılışın durumu: tek ACILIS, bir YATIRMA, bir AKTARIM; açılıştan sonra yeni fiyat yok."""
     ilk = bugun - timedelta(days=KISA_ACILIS_GUN_ONCE)
     pk.kurum_ekle(b, "ornekbanka_a", "Örnek Banka A (demo)")
     pk.kurum_ekle(b, "ornekbanka_b", "Örnek Katılım Bankası B (demo)")
@@ -321,8 +328,9 @@ def _kisa_olustur(b, rastgele, bugun):
         pk.hesap_ekle(b, kod, kurum, varlik, kova, tur, ilk.isoformat(), bugun=bugun)
     pk.kova_hedef_belirle(b, "ACIL", KISA_ACIL_HEDEF_KURUS)
 
-    # Fiyatlar. Fonlar: TEFAS dosyası, iş günleri, dünkü güne kadar. Altın ve coin'ler elle, ara ara.
-    # Gümüş: tek elle fiyat, 35 günden eski. COINC: hiç fiyat yok.
+    # Fiyatlar. Fonlar: TEFAS dosyası, iş günleri, dünkü güne kadar (elde fon yok; fiyatları değeri etkilemez).
+    # Coin'ler açılış günü elle; altın açılıştan 6 gün sonra (tek fiyat); gümüş tek elle fiyat, 35 günden eski.
+    # Eldeki varlıkların hiçbirine açılıştan sonra yeni fiyat girilmez.
     eski_gun = bugun - timedelta(days=KISA_ESKI_FIYAT_GUN)
     seriler = {kod: _gunluk_seri(rastgele, eski_gun, bugun, bas, oyn) for kod, (bas, oyn) in KISA_FIYAT_MODELI.items()}
     for kod in ("TMG", "DZE"):
@@ -333,9 +341,10 @@ def _kisa_olustur(b, rastgele, bugun):
             for t, f in seriler[kod].items() if ilk - timedelta(days=5) <= t < bugun and t.weekday() < 5
         ], bugun=bugun)
     elle_gunleri = {
-        "gram_altin": [ilk + timedelta(days=KISA_ALTIN_ILK_FIYAT_GUN), bugun - timedelta(days=2)],
-        "COINA": [ilk, bugun - timedelta(days=1)],
-        "COINB": [ilk, bugun - timedelta(days=6)],
+        "gram_altin": [ilk + timedelta(days=KISA_ALTIN_ILK_FIYAT_GUN)],
+        "COINA": [ilk],
+        "COINB": [ilk],
+        KISA_FIYATSIZ: [ilk],
         KISA_ESKI_FIYATLI: [eski_gun],
     }
     for kod, gunler in elle_gunleri.items():
@@ -354,16 +363,11 @@ def _kisa_olustur(b, rastgele, bugun):
             bacaklar.append(Bacak(kod, int(round(miktar * vt.OLCEK)), None))
     pk.islem_kaydet(b, ilk.isoformat(), "ACILIS", bacaklar, bugun=bugun)
 
-    # Açılıştan sonra: bir maaş yatırması, ardından fon ve altın alımları (bunların maliyeti bilinir). Altın, ilk
-    # fiyatının girildiği gün alınır.
+    # Açılıştan sonra: bir maaş yatırması ve iki vadesiz hesap arasında aktarım (alım yok)
     yatirma_gunu = ilk + timedelta(days=3)
-    alis_gunu = ilk + timedelta(days=4)
     pk.islem_kaydet(b, yatirma_gunu.isoformat(), "YATIRMA", [Bacak("vadesiz_a", _kurus(38_500) * TL_ADIM)],
                     karar_kaynagi=KARAR, bugun=bugun)
-    _alis(b, alis_gunu, "fon_tmg", "vadesiz_a", "TMG", _kurus(12_000), bugun)
-    _alis(b, alis_gunu, "fon_dze", "vadesiz_a", "DZE", _kurus(6_500), bugun)
-    _aktar(b, alis_gunu, "vadesiz_a", "vadesiz_b", _kurus(9_000), bugun)
-    _alis(b, ilk + timedelta(days=KISA_ALTIN_ILK_FIYAT_GUN), "altin", "vadesiz_b", "gram_altin", _kurus(9_000), bugun)
+    _aktar(b, ilk + timedelta(days=4), "vadesiz_a", "vadesiz_b", _kurus(9_000), bugun)
 
     # Acil durum kovasında vadeli katılma: açılış gününde başladı, bitişi KISA_VADE_KALAN_GUN gün sonra
     pk.vade_ac(b, "acil_vadeli", ilk.isoformat(), (bugun + timedelta(days=KISA_VADE_KALAN_GUN)).isoformat(),
