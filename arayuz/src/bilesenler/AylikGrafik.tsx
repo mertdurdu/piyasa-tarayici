@@ -3,7 +3,10 @@
  * kutusu yok: çizgilerin ucunda doğrudan etiket. Yüzen ipucu yok: grafiğin üstündeki OKUMA SATIRI varsayılan
  * olarak son noktayı gösterir; fare, parmak ya da ok tuşlarıyla gezinince ince dikey çizgi ve satır o ayın
  * değerlerine geçer (anında). Olay notları API'den ("15 Kasım açılış").
- * Değer ekseni ₺0'dan başlamaz. Reel modda TÜFE'si yayımlanmamış nokta çizilmez; yerinde soluk dikey çizgi.
+ * Değer ekseni ₺0'dan başlamaz. Reel modda TÜFE'si yayımlanmamış nokta çizilmez; yerinde soluk kesik dikey çizgi
+ * (anlamı grafiğin altındaki notta; grafiğin içinde yazı yok).
+ * Uç etiketleri SON KATEGORİNİN x'inden 10 px sağda, y son değerli noktada: imleç ve bekleyen çizgi en fazla son
+ * kategoride olduğundan hiçbir dikey çizgi etiketi kesmez (nominalde son değerli nokta son kategoridir, yer aynı).
  * Recharts animasyonları kapalı; ölçü değişince kapsayıcı 180 ms soluklaşır (GenelBakis).
  */
 import { type KeyboardEvent, useState } from "react";
@@ -59,18 +62,20 @@ const YATIRILAN = "var(--color-ikincil)";
 const AYRAC = "var(--color-ayrac)";
 const IKINCIL = "var(--color-ikincil)";
 
-interface EtiketOzellikleri {
-  x?: number | string | undefined;
-  y?: number | string | undefined;
-  index?: number | undefined;
+interface UcOzellikleri {
+  cx?: number | undefined;
+  cy?: number | undefined;
 }
 
-/** Çizginin son değerli noktasında, sağ boşlukta doğrudan etiket (lejant yerine). */
-function ucEtiketi(son: number, metin: string, renk: string, dy: number, testId: string) {
-  return function UcEtiketi({ x, y, index }: EtiketOzellikleri) {
-    if (index !== son || typeof x !== "number" || typeof y !== "number") return <g key={`${testId}${index}`} />;
+/**
+ * Doğrudan etiket (lejant yerine): x son kategori + 10 px, y çizginin son değerli noktası. ReferenceDot (r = 0)
+ * konumu verir; şekil yalnızca yazıdır.
+ */
+function ucEtiketi(metin: string, renk: string, dy: number, testId: string) {
+  return function UcEtiketi({ cx, cy }: UcOzellikleri) {
+    if (typeof cx !== "number" || typeof cy !== "number") return <g />;
     return (
-      <text key={`${testId}${index}`} x={x + 10} y={y + dy} fontSize={12} fill={renk} data-testid={testId}>
+      <text x={cx + 10} y={cy + dy} fontSize={12} fill={renk} data-testid={testId}>
         {metin}
       </text>
     );
@@ -116,6 +121,9 @@ export function AylikGrafik({ veri, olcu }: { veri: readonly AylikNokta[]; olcu:
   const nokta = data[etkin];
   const bekleyenler = olcu === "reel" ? data.filter((n) => n.ozel && n.deger == null) : [];
   const etiketler = new Map(data.map((n) => [n.tarih, n.etiket]));
+  const sonKategori = data[data.length - 1]?.tarih;
+  const sonDeger = son >= 0 ? data[son]?.deger : null;
+  const sonYatirilanDeger = sonYatirilan >= 0 ? data[sonYatirilan]?.yatirilan : null;
   const sec = (durum: { activeTooltipIndex?: unknown }) => {
     const i = Number(durum.activeTooltipIndex);
     if (Number.isInteger(i) && i >= 0 && i < data.length) setSecili(i);
@@ -147,23 +155,25 @@ export function AylikGrafik({ veri, olcu }: { veri: readonly AylikNokta[]; olcu:
                    tickMargin={8} />
             <YAxis tickFormatter={kisaTl} tickLine={false} axisLine={false} width={76} domain={["auto", "auto"]}
                    tick={{ fill: IKINCIL, fontSize: 12 }} tickCount={4} />
-            {bekleyenler.map((n, i) => (
+            {bekleyenler.map((n) => (
               <ReferenceLine key={n.tarih} x={n.tarih} stroke="var(--color-soluk)" strokeWidth={1}
-                             ifOverflow="extendDomain" strokeDasharray="2 3"
-                             {...(i === bekleyenler.length - 1
-                               ? { label: { value: "TÜFE bekleniyor", position: "insideTopRight" as const,
-                                            fill: IKINCIL, fontSize: 12 } }
-                               : {})} />
+                             ifOverflow="extendDomain" strokeDasharray="2 3" data-testid="bekleyen-cizgi" />
             ))}
             {/* Okuma satırının noktası: ince dikey çizgi (yüzen ipucu yok) */}
             <ReferenceLine x={nokta.tarih} stroke={IKINCIL} strokeWidth={1} data-testid="grafik-imleci" />
             <Tooltip content={() => null} cursor={false} isAnimationActive={false} />
             <Line type="linear" dataKey="yatirilan" name="Yatırılan para" stroke={YATIRILAN} strokeWidth={1.25}
-                  strokeDasharray="4 4" dot={false} activeDot={false} isAnimationActive={false} connectNulls={false}
-                  label={ucEtiketi(sonYatirilan, "Yatırılan para", YATIRILAN, 14, "uc-etiketi-yatirilan")} />
+                  strokeDasharray="4 4" dot={false} activeDot={false} isAnimationActive={false} connectNulls={false} />
             <Line type="linear" dataKey="deger" name="Toplam varlık" stroke={CIZGI} strokeWidth={2.5}
-                  dot={false} activeDot={false} isAnimationActive={false} connectNulls={false}
-                  label={ucEtiketi(son, "Toplam varlık", CIZGI, -4, "uc-etiketi-toplam")} />
+                  dot={false} activeDot={false} isAnimationActive={false} connectNulls={false} />
+            {sonKategori != null && sonYatirilanDeger != null ? (
+              <ReferenceDot x={sonKategori} y={sonYatirilanDeger} r={0}
+                            shape={ucEtiketi("Yatırılan para", YATIRILAN, 14, "uc-etiketi-yatirilan")} />
+            ) : null}
+            {sonKategori != null && sonDeger != null ? (
+              <ReferenceDot x={sonKategori} y={sonDeger} r={0}
+                            shape={ucEtiketi("Toplam varlık", CIZGI, -4, "uc-etiketi-toplam")} />
+            ) : null}
             {nokta.deger != null ? (
               <ReferenceDot x={nokta.tarih} y={nokta.deger} r={4} fill="var(--color-zemin)" stroke={CIZGI}
                             strokeWidth={2} />

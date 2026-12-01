@@ -4,7 +4,7 @@ import pandas as pd
 
 import portfoy_backtest as pb
 import tl_mevduat as tm
-from config import MEVDUAT_KODU, MEVDUAT_STOPAJ_ORANI, PORTFOYLER, evds_dosya_yolu, tl_dosya_yolu
+from config import MEVDUAT_KODU, MEVDUAT_STOPAJ_ORANI, PORTFOYLER, TUFE_YAYIN_GUNU, evds_dosya_yolu, tl_dosya_yolu
 
 TOLERANS = 1e-9
 ELLE_AY_BASI = pd.Timestamp("2024-03-01")
@@ -51,36 +51,56 @@ def elle_mevduat():
     return (not tamam_ay) + (not tamam_ara)
 
 
-def elle_tufe(tufe, tarih):
-    """Tarihe en yakın ay sonunun TÜFE'sini ham aylık seriden elle bulur."""
-    ay = (tarih - pd.Timedelta(days=15)).to_period("M").start_time
-    return tufe[min(ay, tufe.index[-1])], min(ay, tufe.index[-1])
+def elle_yayimlanmis_son_ay(tufe, hesap):
+    """Ham aylık TÜFE'de (ay başı tarihli) hesap gününde yayımlanmış son ayın başını elle bulur.
+
+    Bağımsız yazım (tufe.py kullanılmaz): ayın TÜFE'si, ay sonu + TUFE_YAYIN_GUNU gün ≤ hesap ise yayımlanmış.
+    """
+    yayimlanan = [ay for ay in tufe.index if ay + pd.DateOffset(months=1) - pd.Timedelta(days=1)
+                  + pd.Timedelta(days=TUFE_YAYIN_GUNU) <= hesap]
+    return max(yayimlanan)
 
 
 def elle_reel():
-    """Bir portföyün reel CAGR'sini ve bir yılın reel getirisini elle hesaplar."""
+    """Bir portföyün reel CAGR'sini ve bir yılın reel getirisini tek kuralın bağımsız yazımıyla hesaplar.
+
+    Hesap tarihi eğrinin son günüdür; reel dönem, TÜFE'si o gün yayımlanmış son ayın son portföy gününde biter.
+    Her değer kendi ayının TÜFE'siyle bölünür.
+    """
     print()
-    print(f"2) Elle reel getiri: {ELLE_PORTFOY}, yıllık dengeleme, filtresiz")
+    print(f"2) Elle reel getiri (bağımsız yazım): {ELLE_PORTFOY}, yıllık dengeleme, filtresiz")
     tufe = ham_seri("tufe")
     kolon = f"{ELLE_PORTFOY}|yok|yillik"
-    egri = pd.read_csv(pb.egri_dosyasi("2006"), index_col="Date", parse_dates=True)[kolon].dropna()
+    tam_egri = pd.read_csv(pb.egri_dosyasi("2006"), index_col="Date", parse_dates=True)[kolon].dropna()
     sonuc = pd.read_csv(pb.SONUC_DOSYASI, keep_default_na=False, na_values=[""])
     satir = sonuc[(sonuc.calisma == "2006") & (sonuc.portfoy == ELLE_PORTFOY) & (sonuc.filtre == "yok")
                   & (sonuc.dengeleme == "yillik") & (sonuc.donem == "tam")].iloc[0]
 
-    tufe_ilk, ay_ilk = elle_tufe(tufe, egri.index[0])
-    tufe_son, ay_son = elle_tufe(tufe, egri.index[-1])
+    hesap = tam_egri.index[-1]
+    son_ay = elle_yayimlanmis_son_ay(tufe, hesap)
+    egri = tam_egri[tam_egri.index < son_ay + pd.DateOffset(months=1)]
+    ay_ilk = pd.Timestamp(egri.index[0].year, egri.index[0].month, 1)
+    ay_son = pd.Timestamp(egri.index[-1].year, egri.index[-1].month, 1)
+    tufe_ilk, tufe_son = tufe[ay_ilk], tufe[ay_son]
     yil = (egri.index[-1] - egri.index[0]).days / 365.25
     nominal = (egri.iloc[-1] / egri.iloc[0]) ** (1 / yil) - 1
     enflasyon = (tufe_son / tufe_ilk) ** (1 / yil) - 1
     reel = (1 + nominal) / (1 + enflasyon) - 1
-    print(f"   Dönem {egri.index[0].date()} - {egri.index[-1].date()} ({yil:.4f} yıl), değer {egri.iloc[0]:.6f} > {egri.iloc[-1]:.6f}")
+    print(f"   Hesap tarihi {hesap.date()} (eğrinin son günü), yayımlanmış son TÜFE ayı {son_ay:%m.%Y}")
+    print(f"   Reel dönem {egri.index[0].date()} - {egri.index[-1].date()} ({yil:.4f} yıl), değer {egri.iloc[0]:.6f} > {egri.iloc[-1]:.6f}")
     print(f"   TÜFE {ay_ilk:%m.%Y} = {tufe_ilk}, {ay_son:%m.%Y} = {tufe_son}")
-    print(f"   Nominal %{nominal * 100:.4f}, enflasyon %{enflasyon * 100:.4f}, reel %{reel * 100:.4f}")
+    print(f"   Reel dönem nominal %{nominal * 100:.4f}, enflasyon %{enflasyon * 100:.4f}, reel %{reel * 100:.4f}")
+    tamam_tarih = (pd.Timestamp(satir["reel_hesap_tarihi"]) == hesap
+                   and pd.Timestamp(satir["reel_son_gun"]) == egri.index[-1])
     tamam_reel = abs(reel * 100 - satir["reel_cagr_yuzde"]) < 1e-6
     tamam_enf = abs(enflasyon * 100 - satir["yillik_enflasyon_yuzde"]) < 1e-6
+    tamam_nom = abs(nominal * 100 - satir["reel_donem_nominal_cagr_yuzde"]) < 1e-6
+    print(f"   [{durum(tamam_tarih)}] Hesap tarihi ve reel son gün: elle {hesap.date()}, {egri.index[-1].date()}; "
+          f"sonuç dosyası {satir['reel_hesap_tarihi']}, {satir['reel_son_gun']}")
     print(f"   [{durum(tamam_reel)}] Reel CAGR: elle {reel * 100:.6f}, sonuç dosyası {satir['reel_cagr_yuzde']:.6f}")
     print(f"   [{durum(tamam_enf)}] Yıllık enflasyon: elle {enflasyon * 100:.6f}, sonuç dosyası {satir['yillik_enflasyon_yuzde']:.6f}")
+    print(f"   [{durum(tamam_nom)}] Reel dönem nominal CAGR: elle {nominal * 100:.6f}, sonuç dosyası "
+          f"{satir['reel_donem_nominal_cagr_yuzde']:.6f}")
 
     yillik = pd.read_csv(pb.YILLIK_DOSYASI)
     y = yillik[(yillik.calisma == "2006") & (yillik.portfoy == ELLE_PORTFOY) & (yillik.filtre == "yok")
@@ -90,7 +110,7 @@ def elle_reel():
     reel_yil = (1 + n) / (1 + t) - 1
     tamam_yil = abs(reel_yil * 100 - y["reel_getiri_yuzde"]) < 1e-6
     print(f"   [{durum(tamam_yil)}] {ELLE_YIL}: nominal %{n * 100:.2f}, TÜFE %{t * 100:.2f}, reel elle {reel_yil * 100:.6f}, sonuç dosyası {y['reel_getiri_yuzde']:.6f}")
-    return (not tamam_reel) + (not tamam_enf) + (not tamam_yil)
+    return (not tamam_tarih) + (not tamam_reel) + (not tamam_enf) + (not tamam_nom) + (not tamam_yil)
 
 
 def gelecek_endeks():

@@ -124,6 +124,46 @@ def test_kural_tanimi(s):
             assert yayimlandi and satir["tufe"] == aylik[ay]
 
 
+def test_reel_kesit_onek_ve_hata():
+    t = seri("2026-08", [10.0, 11.0, 12.0])
+    gunler = pd.to_datetime(["2026-08-31", "2026-09-15", "2026-10-30", "2026-11-03"])
+    s = pd.Series([1.0, 2.0, 3.0, 4.0], index=gunler)
+    reel, carpan = tufe.reel_kesit(s, t, "2026-11-05")  # Ekim yayımlandı, Kasım bekliyor
+    assert list(reel.index) == list(gunler[:3])
+    assert list(reel) == [1.0 / 10, 2.0 / 11, 3.0 / 12]
+    assert list(carpan["tufe"]) == [10.0, 11.0, 12.0] and not carpan["gecici"].any()
+    bos, bos_carpan = tufe.reel_kesit(s.iloc[3:], t, "2026-11-05")
+    assert bos.empty and bos_carpan.empty
+    with pytest.raises(tufe.TufeHatasi):  # seri TÜFE'den önce başlıyor
+        tufe.reel_kesit(pd.Series([1.0], index=pd.to_datetime(["2026-07-31"])), t, "2026-11-05")
+    with pytest.raises(tufe.TufeHatasi):  # ay boşluğu
+        tufe.reel_kesit(s, t.drop(pd.Timestamp("2026-09-30")), "2026-11-05")
+
+
+@given(senaryo())
+def test_reel_kesit_kurali_ve_gelecege_bakmaz(s):
+    t, tarihler, hesap, carpanlar = s
+    gunler = pd.DatetimeIndex(sorted(set(pd.to_datetime(tarihler))))
+    deger = pd.Series(np.arange(1.0, len(gunler) + 1), index=gunler)
+    carpan = tufe.reel_carpan(gunler, t, hesap)
+    if (carpan["tufe"].isna() & ~carpan["gecici"]).any():
+        with pytest.raises(tufe.TufeHatasi):
+            tufe.reel_kesit(deger, t, hesap)
+        return
+    reel, kesit_carpan = tufe.reel_kesit(deger, t, hesap)
+    gecerli = carpan["tufe"].notna().to_numpy()
+    assert list(reel.index) == list(gunler[gecerli])
+    np.testing.assert_allclose(reel.to_numpy(), deger[gecerli].to_numpy() / carpan["tufe"][gecerli].to_numpy())
+    # Geçerli günler önektir; sonrası yalnızca geçici
+    assert carpan["gecici"].to_numpy()[~gecerli].all()
+    assert gecerli.sum() == 0 or gecerli[: gecerli.sum()].all()
+    degisik = t.copy()
+    for i, ay in enumerate(t.index):
+        if tufe.yayin_tarihi(ay) > pd.Timestamp(hesap):
+            degisik.iloc[i] *= carpanlar[i]
+    pd.testing.assert_series_equal(reel, tufe.reel_kesit(deger, degisik, hesap)[0])
+
+
 # --- Plan §4, B sütunu (yalnızca yerelde, data/ varsa) ---------------------------------------------------------
 
 EGRI = os.path.join(config.PORTFOY_KLASORU, "egriler_2006.csv")
@@ -163,3 +203,47 @@ def test_plan_b_sutunu():
     gunluk, tepe, _, _ = dusus_bilgisi(egri / carpan["tufe"].to_numpy())
     assert round(gunluk, 2) == -32.14
     assert str(tepe) == "2021-12-17"
+
+
+@pytest.mark.skipif(not VERI_VAR, reason="data/ yok (CI); backtest fonksiyonları yalnızca yerelde denetlenir")
+def test_plan_b_sutunu_backtest_fonksiyonlariyla():
+    """Aynı sayılar backtest ve özet fonksiyonlarıyla (tek kural): P10 5,68 / −27,67 / −32,14; P4 7,34; P7 7,89."""
+    import portfoy_backtest as pb
+    import portfoy_ozet
+
+    t = tufe.tufe_oku(TUFE_DOSYASI)
+    egriler = pd.read_csv(EGRI, index_col="Date", parse_dates=True)
+    beklenen = {"P10": 5.68, "P4": 7.34, "P7": 7.89}
+    for ad, reel in beklenen.items():
+        egri = egriler[f"{ad}|yok|yillik"].dropna()
+        hesap = egri.index[-1]
+        assert str(hesap.date()) == "2026-11-05"
+        olcum = pb.donem_olc(egri, egri * 0, pb.YILLIK_GOZLEM_HAFTA_ICI, None, None, t, hesap)
+        assert round(olcum["reel_cagr_yuzde"], 2) == reel, ad
+        assert str(olcum["reel_son_gun"]) == "2026-10-30"
+    dusus = portfoy_ozet.reel_dusus_olc("P10", "2006", t, pd.Timestamp("2026-11-05"))
+    assert round(dusus["ay_sonu"][0], 2) == -27.67
+    assert (str(dusus["ay_sonu"][1]), str(dusus["ay_sonu"][2])) == ("2021-11-30", "2022-06-30")
+    assert round(dusus["gunluk"][0], 2) == -32.14
+    assert (str(dusus["gunluk"][1]), str(dusus["gunluk"][2])) == ("2021-12-17", "2022-07-05")
+
+
+@pytest.mark.skipif(not VERI_VAR, reason="data/ yok (CI)")
+def test_tam_yillar_eski_kuralla_esit():
+    """2007–2025 yıllık reel getiri, önceki kuralla (en yakın ay sonunun TÜFE'si) aynı (tolerans 1e-9)."""
+    import portfoy_backtest as pb
+
+    t = tufe.tufe_oku(TUFE_DOSYASI)
+    egriler = pd.read_csv(EGRI, index_col="Date", parse_dates=True)
+
+    def eski(tarih):
+        return t.iloc[t.index.get_indexer([tarih], method="nearest")[0]]
+
+    for ad in ("P10", "P4", "P7"):
+        egri = egriler[f"{ad}|yok|yillik"].dropna()
+        yeni = pb.yillik_reel_serisi(egri, t, egri.index[-1])
+        for yil in range(2007, 2026):
+            son = egri[egri.index.year == yil].index[-1]
+            onceki = egri[egri.index.year == yil - 1].index[-1]
+            eski_reel = (egri[son] / egri[onceki]) / (eski(son) / eski(onceki)) - 1
+            assert abs(yeni.at[yil, "reel"] - eski_reel) < 1e-9, (ad, yil)

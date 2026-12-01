@@ -23,14 +23,21 @@ def eski_sonuc_uretimi(girdiler):
     veriler, dolar, kur_satirlari, tufe, baslangic = girdiler
     araclar = esdeger_araclar()
     uygulanmis = am.araclari_uygula(veriler, dolar, araclar, MEVDUAT_STOPAJ_ORANI)
-    yeni = am.arac_portfoy_calistir(araclar, baslangic, uygulanmis, dolar, kur_satirlari, tufe, donem_sonu_sat=False)
+    hesap = pb.hesap_tarihi(veriler, dolar)
+    yeni, kesik = am.iki_kosu(araclar, baslangic, uygulanmis, dolar, kur_satirlari, tufe, hesap, donem_sonu_sat=False)
     eski = pb.portfoy_calistir(PORTFOYLER["P10"]["agirliklar"], "yillik", "yok", baslangic, veriler, dolar, kur_satirlari)["egri"]
     en_buyuk = float((yeni["egri"] / eski - 1).abs().max())
     tamam = yeni["egri"].index.equals(eski.index) and en_buyuk < 1e-9
     print(f"   [{durum(tamam)}] Eğri eşleşmesi: en büyük göreli fark {en_buyuk:.2e}, {len(eski)} gün")
+    # Reel dönem koşusu tam koşunun ilk bölümüdür (kesim günü ve öncesi aynı)
+    ortak = kesik["egri"].index
+    kesik_fark = float((kesik["egri"] / yeni["egri"].loc[ortak] - 1).abs().max())
+    kesik_tamam = kesik_fark < 1e-12 and ortak[-1] == am.reel_kesim_gunu(yeni["egri"], tufe, hesap)
+    print(f"   [{durum(kesik_tamam)}] Reel dönem koşusu (son gün {ortak[-1].date()}) tam koşuyla aynı: en büyük "
+          f"göreli fark {kesik_fark:.2e}")
 
-    olcum, referans = am.olc(yeni, tufe), am.referans_oku()
-    hata = 0 if tamam else 1
+    olcum, referans = am.olc(yeni, kesik, tufe, hesap), am.referans_oku(hesap)
+    hata = (0 if tamam else 1) + (0 if kesik_tamam else 1)
     for ad in ["nominal_cagr", "reel_cagr", "max_dd"]:
         gecti = abs(olcum[ad] - referans[ad]) < 1e-6
         hata += not gecti

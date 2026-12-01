@@ -6,6 +6,7 @@ import pandas as pd
 
 import portfoy_backtest as pb
 import tl_mevduat as tm
+import tufe as tufe_kurali
 from backtest import dusus_bilgisi
 from config import (
     ARAC_ABD_TEMETTU_STOPAJI,
@@ -279,15 +280,58 @@ def arac_portfoy_calistir(araclar, baslangic, veriler, dolar, kur_satirlari, tuf
     }
 
 
-def olc(sonuc, tufe):
-    """Net son değerle nominal ve reel CAGR'yi, eğriyle en büyük düşüşü hesaplar."""
-    egri = sonuc["egri"]
+def reel_kesim_gunu(egri, tufe, hesap_tarihi):
+    """Reel dönemin son günü: TÜFE'si hesap_tarihi'nde yayımlanmış son ayın son portföy günü (tufe.reel_kesit)."""
+    reel, _ = tufe_kurali.reel_kesit(egri, tufe, hesap_tarihi)
+    if not len(reel):
+        raise tufe_kurali.TufeHatasi("Araç koşusunda TÜFE'si yayımlanmış gün yok.")
+    return reel.index[-1]
+
+
+def kesik_girdiler(veriler, dolar, kesim):
+    """Fiyat ve dolar serilerini kesim gününde keser (reel dönem koşusu için).
+
+    Ücret ve temettü baştan gün sayısıyla işlendiği için kesmek önceki değerleri değiştirmez.
+    """
+    return {kod: veri.loc[:kesim] for kod, veri in veriler.items()}, dolar.loc[:kesim]
+
+
+def iki_kosu(araclar, baslangic, veriler, dolar, kur_satirlari, tufe, hesap_tarihi, donem_sonu_sat=True):
+    """Tam dönem koşusunu ve reel dönem sonunda kesilen ikinci koşuyu döndürür: (tam, kesik).
+
+    Kesik koşu aynı girdilerin reel dönem son gününde kesilmiş hâlidir; o gün satış vergisi ve maliyeti
+    hesaplanır. Vergi motoru iki koşuda da aynıdır.
+    """
+    tam = arac_portfoy_calistir(araclar, baslangic, veriler, dolar, kur_satirlari, tufe, donem_sonu_sat)
+    kesim = reel_kesim_gunu(tam["egri"], tufe, hesap_tarihi)
+    if kesim == tam["egri"].index[-1]:
+        return tam, tam
+    kisa_veri, kisa_dolar = kesik_girdiler(veriler, dolar, kesim)
+    kesik = arac_portfoy_calistir(araclar, baslangic, kisa_veri, kisa_dolar, kur_satirlari, tufe, donem_sonu_sat)
+    return tam, kesik
+
+
+def olc(tam, kesik, tufe, hesap_tarihi):
+    """Net son değerle nominal ve reel CAGR'yi, eğriyle en büyük düşüşü hesaplar.
+
+    Nominal CAGR tam dönemin net son değeriyle. Reel CAGR tek TÜFE kuralıyla, reel dönem sonunda kesilen
+    koşunun net son değeriyle (o gün satış vergisi ve maliyeti düşülmüş); TÜFE'si hesap_tarihi'nde
+    yayımlanmamış günler girmez.
+    """
+    egri = tam["egri"]
     yil = (egri.index[-1] - egri.index[0]).days / 365.25
-    cagr = (sonuc["net_son"] / egri.iloc[0]) ** (1 / yil) - 1
-    enflasyon = (pb.tufe_degeri(tufe, egri.index[-1]) / pb.tufe_degeri(tufe, egri.index[0])) ** (1 / yil) - 1
+    cagr = (tam["net_son"] / egri.iloc[0]) ** (1 / yil) - 1
+
+    kesik_egri = kesik["egri"]
+    _, carpan = tufe_kurali.reel_kesit(kesik_egri.iloc[[0, -1]], tufe, hesap_tarihi)
+    if len(carpan) != 2:
+        raise tufe_kurali.TufeHatasi("Kesik koşunun son gününün TÜFE'si yayımlanmamış.")
+    reel_yil = (kesik_egri.index[-1] - kesik_egri.index[0]).days / 365.25
+    reel_donem_cagr = (kesik["net_son"] / kesik_egri.iloc[0]) ** (1 / reel_yil) - 1
+    enflasyon = (carpan["tufe"].iloc[-1] / carpan["tufe"].iloc[0]) ** (1 / reel_yil) - 1
     return {
         "nominal_cagr": cagr * 100,
-        "reel_cagr": ((1 + cagr) / (1 + enflasyon) - 1) * 100,
+        "reel_cagr": ((1 + reel_donem_cagr) / (1 + enflasyon) - 1) * 100,
         "max_dd": dusus_bilgisi(egri)[0],
     }
 
@@ -297,23 +341,31 @@ def calistir(altin, sp, bist, girdiler, mevduat_stopaj=ARAC_MEVDUAT_STOPAJ):
     veriler, dolar, kur_satirlari, tufe, baslangic = girdiler
     araclar = {"gram_altin": altin, "sp500": sp, "bist100": bist, MEVDUAT_KODU: arac("Mevduat")}
     uygulanmis = araclari_uygula(veriler, dolar, araclar, mevduat_stopaj)
-    sonuc = arac_portfoy_calistir(araclar, baslangic, uygulanmis, dolar, kur_satirlari, tufe)
-    return olc(sonuc, tufe)
+    hesap = pb.hesap_tarihi(veriler, dolar)
+    tam, kesik = iki_kosu(araclar, baslangic, uygulanmis, dolar, kur_satirlari, tufe, hesap)
+    return olc(tam, kesik, tufe, hesap)
 
 
 def girdileri_oku():
-    """Mevcut veri okuyucularıyla portföy girdilerini hazırlar."""
+    """Mevcut veri okuyucularıyla portföy girdilerini hazırlar (TÜFE: tufe.tufe_oku)."""
     veriler, dolar, kur_satirlari = pb.girdileri_hazirla()
-    return veriler, dolar, kur_satirlari, pb.tufe_oku(), veriler["gram_altin"].index[0]
+    return veriler, dolar, kur_satirlari, tufe_kurali.tufe_oku(), veriler["gram_altin"].index[0]
 
 
-def referans_oku():
-    """Mevcut endeksli P10 sonucunu (yıllık dengeleme, filtresiz, tam dönem) okur."""
+def referans_oku(hesap_tarihi=None):
+    """Mevcut endeksli P10 sonucunu (yıllık dengeleme, filtresiz, tam dönem) okur.
+
+    hesap_tarihi verilirse sonuç dosyasındaki reel_hesap_tarihi ile aynı olmalıdır; değilse reel fark farklı
+    dönemleri karşılaştırırdı ve ValueError verilir (önce portfoy_backtest.py çalıştırılır).
+    """
     tablo = pd.read_csv(pb.SONUC_DOSYASI)
     satir = tablo[
         (tablo["calisma"] == "2006") & (tablo["portfoy"] == "P10") & (tablo["filtre"] == "yok")
         & (tablo["dengeleme"] == "yillik") & (tablo["donem"] == "tam")
     ].iloc[0]
+    if hesap_tarihi is not None and pd.Timestamp(satir["reel_hesap_tarihi"]) != pd.Timestamp(hesap_tarihi):
+        raise ValueError(f"{pb.SONUC_DOSYASI} reel hesap tarihi {satir['reel_hesap_tarihi']}, araç koşusu "
+                         f"{pd.Timestamp(hesap_tarihi).date()}; önce portfoy_backtest.py çalıştırılmalı.")
     return {"nominal_cagr": satir["cagr_yuzde"], "reel_cagr": satir["reel_cagr_yuzde"], "max_dd": satir["max_dd_yuzde"]}
 
 
@@ -387,7 +439,7 @@ def main():
     """Tüm kombinasyonları çalıştırır, sonuçları data/araclar/ klasörüne yazar ve tabloları yazdırır."""
     os.makedirs(ARAC_KLASORU, exist_ok=True)
     girdiler = girdileri_oku()
-    referans = referans_oku()
+    referans = referans_oku(pb.hesap_tarihi(girdiler[0], girdiler[1]))
     altinlar, splar, bistler = kombinasyonlar()
 
     satirlar = []

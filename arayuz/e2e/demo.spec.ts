@@ -167,8 +167,10 @@ test("reel: değişim, şelale ve grafik değişir; toplam ve dağılım değiş
   await expect(page.getByTestId("reel-olcu-notu")).toHaveText(/^[A-ZÇĞİÖŞÜ][a-zçğıöşü]+ \d{4} TL'siyle$/);
   await expect(page.getByTestId("degisim-ikincil")).toContainText("reel · nominal");
   await expect(page.getByTestId("selale-baslangic")).toContainText("TL'siyle");
-  await expect(page.getByTestId("reel-bekleyen-aciklama")).toContainText("TÜFE bekleniyor:");
-  await expect(page.getByTestId("aylik-grafik").getByText("TÜFE bekleniyor", { exact: true })).toBeVisible();
+  // Kesik çizginin anlamı grafiğin altındaki notta; grafiğin içinde yazı yok (Parça 0, D2)
+  await expect(page.getByTestId("reel-bekleyen-aciklama"))
+    .toHaveText(/^Kesik dikey çizgi: TÜFE bekleniyor, [A-ZÇĞİÖŞÜ][a-zçğıöşü]+ TÜFE'si \d{1,2} [A-ZÇĞİÖŞÜ][a-zçğıöşü]+'(de|da|te|ta)$/);
+  await expect(page.getByTestId("aylik-grafik").getByText("TÜFE bekleniyor")).toHaveCount(0);
   await page.waitForTimeout(500);
   expect(await page.getByTestId("toplam-deger").innerText()).toBe(once.toplam);
   expect(await page.getByTestId("dagilim-seridi").innerHTML()).toBe(once.serit);
@@ -179,6 +181,56 @@ test("reel: değişim, şelale ve grafik değişir; toplam ve dağılım değiş
   await expect(page.getByTestId("degisim-ikincil")).toContainText("reel · nominal");
   expect(hatalar).toEqual([]);
 });
+
+/** Uç etiketlerinin kutuları ve grafikteki bütün dikey çizgilerin (imleç, TÜFE bekleyen) x'leri, ekran pikseli. */
+async function grafikGeometrisi(page: Page) {
+  return page.getByTestId("aylik-grafik").evaluate((grafik) => {
+    const kutu = (id: string) => {
+      const oge = grafik.querySelector<SVGGraphicsElement>(`[data-testid="${id}"]`);
+      if (!oge) return null;
+      const r = oge.getBoundingClientRect();
+      return { sol: r.left, sag: r.right, ust: r.top, alt: r.bottom };
+    };
+    const cizgiler = Array.from(grafik.querySelectorAll<SVGLineElement>(".recharts-reference-line line"))
+      .map((l) => l.getBoundingClientRect())
+      .map((r) => ({ sol: r.left, sag: r.right }));
+    const yuzey = grafik.querySelector("svg.recharts-surface")?.getBoundingClientRect();
+    return { toplam: kutu("uc-etiketi-toplam"), yatirilan: kutu("uc-etiketi-yatirilan"), cizgiler,
+      yuzeySag: yuzey?.right ?? 0 };
+  });
+}
+
+for (const genislik of [1440, 1280]) {
+  for (const olcu of ["reel", "nominal"] as const) {
+    test(`grafik uç etiketleri dikey çizgilerle kesişmez (${olcu}, ${genislik} px)`, async ({ page }) => {
+      await page.setViewportSize({ width: genislik, height: 900 });
+      await page.goto(olcu === "reel" ? "/#/?olcu=reel" : "/");
+      const grafik = page.getByTestId("aylik-grafik");
+      await expect(grafik).toBeVisible();
+      await expect(page.getByTestId("uc-etiketi-toplam")).toHaveText("Toplam varlık");
+      await page.waitForLoadState("networkidle");
+      await grafik.focus();
+      // İmleç son kategoride (End) ve bir önceki ayda (Ekim sonu)
+      for (const [tus, beklenen] of [["End", /\(bugün\)/], ["ArrowLeft", /^Ekim \d{4} sonu$/]] as const) {
+        await page.keyboard.press(tus);
+        await expect(page.getByTestId("okuma-tarihi")).toHaveText(beklenen);
+        const g = await grafikGeometrisi(page);
+        expect(g.cizgiler.length, "imleç çizgisi var").toBeGreaterThanOrEqual(olcu === "reel" ? 2 : 1);
+        for (const [ad, etiket] of [["toplam", g.toplam], ["yatirilan", g.yatirilan]] as const) {
+          expect(etiket, ad).not.toBeNull();
+          if (!etiket) continue;
+          for (const c of g.cizgiler) {
+            const kesisir = c.sag > etiket.sol && c.sol < etiket.sag;
+            expect(kesisir, `${ad} etiketi (${etiket.sol}-${etiket.sag}) / çizgi (${c.sol}-${c.sag}), ${tus}`)
+              .toBe(false);
+          }
+          // Etiket grafik yüzeyinin içinde (sağdan kırpılmaz)
+          expect(etiket.sag, `${ad} sağ kenar`).toBeLessThanOrEqual(g.yuzeySag);
+        }
+      }
+    });
+  }
+}
 
 test("URL hash ve geri tuşu; sekme geçişi CSP'yi bozmaz", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

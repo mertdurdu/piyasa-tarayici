@@ -5,6 +5,8 @@
  * - Ayrım: OKLab ΔE ×100. Normal görüşte ≥ 15; Machado-Oliveira-Fernandes (2009, şiddet 1,0) deuteranopi ve
  *   protanopi benzetiminde ≥ 8. Her kova rengi dört varlık rengiyle ve diğer kovalarla karşılaştırılır (şeritte yan
  *   yana dururlar). Plan dışının taraması ek kodlamadır; düz rengi ölçülür.
+ * - Soluk metin (Parça 0): zemin, kart ve yüzeyde ≥ 4,5:1; ikincilden parlaklık oranı ≥ 1,4. Ayraç zemininde soluk
+ *   metin kullanılmaz (TASARIM.md), o yüzden ölçülmez.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -85,6 +87,18 @@ describe("kova renk ölçümü (token'dan)", () => {
     expect(deltaE(token("kova-nakit"), token("sp500"), "normal")).toBeCloseTo(15.5, 1);
     expect(deltaE(token("kova-acil"), token("tl"), "protan")).toBeCloseTo(10.7, 1);
     expect(kontrast(token("kova-nakit"), token("kart"))).toBeCloseTo(3.26, 2);
+  });
+
+  it("soluk #7a8591 (Parça 0)", () => {
+    expect(token("soluk").toLowerCase()).toBe("#7a8591");
+  });
+
+  it.each(["zemin", "kart", "yuzey"])("soluk metin %s üstünde ≥ 4,5:1 (WCAG AA, küçük yazı)", (zemin) => {
+    expect(kontrast(token("soluk"), token(zemin))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("soluk, ikincilden belirgin koyu: parlaklık oranı ≥ 1,4", () => {
+    expect(kontrast(token("ikincil"), token("soluk"))).toBeGreaterThanOrEqual(1.4);
   });
 
   it("nakit dilimindeki açık yazı ve diğer dilimlerdeki koyu yazı okunur (≥ 3:1, büyük yazı)", () => {

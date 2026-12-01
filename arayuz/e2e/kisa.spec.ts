@@ -51,6 +51,18 @@ for (const genislik of [1440, 390]) {
     await expect(page.getByTestId("kova-DAGITILMAMIS"))
       .toContainText("Tampon tanımlı değil; yerel ayarlardan (nakit tamponu) tanımlanır.");
     await expect(page.getByTestId("kova-DAGITILMAMIS")).not.toContainText("NAKIT_TAMPONU_TL");
+    if (genislik === 1440) {
+      // Plan dışı (taralı) diliminde yüzde düz renkli etiket alanında ve görünür: alan, sığma ölçüsünü erken
+      // gizlemiyor (Parça 0, D5; dış + iç boşluk diğer dilimlerle aynı)
+      const plan = page.getByTestId("dilim-kova-PLAN_DISI");
+      await expect(plan).toHaveClass(/tarali-plan/);
+      const alan = plan.getByTestId("etiket-alani-kova-PLAN_DISI");
+      await expect(alan).toHaveText("%14,34");
+      await expect(plan.locator("[data-etiket]")).toHaveAttribute("data-gizli", "hayir");
+      await expect(alan).toBeVisible();
+      expect(await alan.evaluate((o) => getComputedStyle(o).backgroundColor)).toBe("rgb(223, 226, 230)");
+      expect(await alan.evaluate((o) => getComputedStyle(o).backgroundImage)).toBe("none");
+    }
     // Reel: reel dönem yok, nedeni yazar
     await page.getByRole("radio", { name: "Reel" }).click();
     await expect(page.getByTestId("birincil-notu")).toContainText("Reel değişim henüz yok");

@@ -281,7 +281,7 @@ function GrafikAlani({ olcu }: { olcu: Olcu }) {
         {veri.yatirilan_notu ? <p data-testid="yatirilan-notu">{veri.yatirilan_notu}</p> : null}
         {veri.yaklasik_notu && !veri.yatirilan_notu ? <p data-testid="grafik-yaklasik-notu">{veri.yaklasik_notu}</p> : null}
         {olcu === "reel" && veri.reel_bekleyen_notu ? (
-          <p data-testid="reel-bekleyen-aciklama">TÜFE bekleniyor: {veri.reel_bekleyen_notu}</p>
+          <p data-testid="reel-bekleyen-aciklama">Kesik dikey çizgi: TÜFE bekleniyor, {veri.reel_bekleyen_notu}</p>
         ) : null}
         {olcu === "reel" ? <p>{veri.reel_aciklama}</p> : null}
       </div>
