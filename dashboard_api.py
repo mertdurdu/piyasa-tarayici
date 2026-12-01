@@ -1106,6 +1106,10 @@ def okunur_adlar(baglanti, d):
 # yedeğin kendisine sayılır; yedekten sonra bu kadar kısa sürede kayıt yapılması pratikte olmaz.
 YEDEK_SONRASI_PAY_SN = 2
 YEDEK_AL_KOMUTU = "python yedek_al.py"
+# Ekranda komut yok (TASARIM.md "Hesap ve metin kuralı"); kayıt komut satırında, komut README'de. Komut satırı
+# raporunun komutlu uyarısı (portfoy_durum.py) ayrıdır ve değişmez.
+ACIL_HEDEFSIZ_UYARISI = ("Acil durum kovasının hedef tutarı girilmemiş; nasıl girileceği README'de "
+                         "(İşlem veritabanı → Kurulum ve kullanım).")
 
 
 def veritabani_degisme_zamani(vt_yolu):
@@ -1609,7 +1613,7 @@ def genel_bakis_hesapla(baglanti, ayar, donem=None):
         uyarilar.append(f"{adlar.varlik.get(v, v)}: fiyat {date.fromisoformat(t):%d.%m.%Y} tarihli, "
                         f"{config.DASHBOARD_FIYAT_ESKI_GUN} günden eski.")
     if d["acil"]["hedef_kurus"] is None:
-        uyarilar.append("Acil durum kovasının hedef tutarı girilmemiş ('islem_ekle.py kova-hedef ACIL <tutar>').")
+        uyarilar.append(ACIL_HEDEFSIZ_UYARISI)
 
     strateji = _strateji(d)
     # Ana mesajdaki "en eksik ayak" ekrandaki etiketle aynı kuraldan (su doldurma)

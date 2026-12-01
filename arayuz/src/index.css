@@ -13,8 +13,11 @@
   --color-ayrac: #1f2935;
   --color-metin: #e6e8eb;
   --color-ikincil: #9aa4af;
-  /* Yalnızca eksen, ayraç ve ikon: küçük metinde WCAG AA kontrastını geçmez */
-  --color-soluk: #6b7682;
+  /*
+   * Soluk metin: zemin, kart ve yüzeyde ≥ 4,5:1 (WCAG AA); ikincilden belirgin koyu (parlaklık oranı ≥ 1,4).
+   * Ayraç renginde zeminde metin için kullanılmaz (orada 4,5:1'i geçmez). Ölçüm: src/renk.test.ts.
+   */
+  --color-soluk: #7a8591;
   /*
    * Vurgu (amber): yalnızca odak halkası, seçili göstergenin ince çizgisi ve manşetteki TEK metin vurgusu.
    * Yüzey ya da dolgu olarak kullanılmaz (altınla aynı ton ailesi, ayrım biçimle).

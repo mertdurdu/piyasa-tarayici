@@ -367,6 +367,25 @@ describe("Genel Bakış: dağılım ve bağlantılı vurgulama", () => {
     expect(screen.getByTestId("dagilim-gruplari").textContent).toBe("Strateji portföyü %73,14Strateji dışı %26,86");
   });
 
+  it("taralı plan dışı diliminde yüzde düz renkli etiket alanında; dilim taralı kalır; diğer dilimlerde alan yok", async () => {
+    api();
+    cizim(<Kap />);
+    await screen.findByTestId("toplam-deger");
+    const plan = screen.getByTestId("dilim-kova-PLAN_DISI");
+    expect(plan.className).toContain("tarali-plan");
+    const alan = within(plan).getByTestId("etiket-alani-kova-PLAN_DISI");
+    expect(alan.className).toContain("bg-plan-disi");
+    expect(alan.textContent).toMatch(/^%\d+,\d{2}$/);
+    // Dış + iç boşluk = diğer dilimlerin px-2.5'i (yazının yeri ve sığma ölçüsü aynı)
+    expect(alan.parentElement?.classList.contains("px-1")).toBe(true);
+    expect(alan.classList.contains("px-1.5")).toBe(true);
+    expect(screen.getAllByTestId(/^etiket-alani-/)).toHaveLength(1);
+    for (const dilim of screen.getAllByTestId(/^dilim-/).filter((d) => d !== plan)) {
+      expect(dilim.querySelector(".bg-plan-disi")).toBeNull();
+      expect(dilim.querySelector("[data-etiket]")?.className).toContain("px-2.5");
+    }
+  });
+
   it("dilime gelince diğerleri soluklaşır ve ilgili satır vurgulanır; satıra gelince dilim", async () => {
     api();
     const kullanici = userEvent.setup();
@@ -444,6 +463,14 @@ describe("Genel Bakış: grafik ve zaman şeridi", () => {
     expect(screen.getByTestId("okuma-satiri").textContent).toContain("Reel değer yok: TÜFE'si henüz yayımlanmadı.");
     await kullanici.keyboard("{Home}");
     expect(screen.getByTestId("okuma-olayi").textContent).toBe("13 Eylül açılış");
+  });
+
+  it("reel: kesik çizginin anlamı grafiğin altındaki notta (tarih API'den); grafiğin içinde yazı yok", async () => {
+    api();
+    cizim(<Kap ilk="reel" />);
+    expect((await screen.findByTestId("reel-bekleyen-aciklama")).textContent)
+      .toBe("Kesik dikey çizgi: TÜFE bekleniyor, Kasım TÜFE'si 05.12'de");
+    expect(screen.getByTestId("aylik-grafik").textContent).not.toContain("TÜFE bekleniyor");
   });
 
   it("kısa geçmiş: grafik yerine API cümlesi ve zaman şeridi (tarihler, konumlar API'den)", async () => {

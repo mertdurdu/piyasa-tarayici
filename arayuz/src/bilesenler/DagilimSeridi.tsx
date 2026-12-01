@@ -15,7 +15,7 @@ import { type KeyboardEvent, type RefObject, useLayoutEffect, useRef, useState }
 import type { AyakAgirligi, DagilimGrubu, Kova } from "../api/istemci";
 import { tl, yuzde } from "../bicim";
 import { useCubukGirisi } from "./hareket";
-import { ayakZemini, dilimYazisi, kovaZemini } from "./renkler";
+import { ayakZemini, dilimEtiketZemini, dilimYazisi, kovaZemini } from "./renkler";
 import { tusHedefi } from "./Segmentler";
 
 export interface Dilim {
@@ -128,10 +128,18 @@ export function DagilimSeridi({ kovalar, ayaklar, gruplar, vurgu, vurguDegistir 
                onMouseEnter={() => vurguDegistir(d.anahtar)} onMouseLeave={() => vurguDegistir(null)}
                onFocus={() => { setTabSirasi(sira); vurguDegistir(d.anahtar); }} onBlur={() => vurguDegistir(null)}
                onKeyDown={(olay) => tus(olay, sira)}>
+            {/* Taralı dilimde yazı düz zeminli küçük etiket alanında; dış boşluk + iç boşluk = px-2.5, yani
+                yazının yeri ve sığma ölçüsü diğer dilimlerle aynı */}
             <span data-etiket="" aria-hidden="true" data-gizli={sigmayanYuzde.has(sira) ? "evet" : "hayir"}
-                  className={`px-2.5 text-[15px] leading-none font-semibold whitespace-nowrap sm:text-lg
-                              ${dilimYazisi(d.anahtar)} ${sigmayanYuzde.has(sira) ? "invisible" : ""}`}>
-              {yuzde(d.pay)}
+                  className={`${dilimEtiketZemini(d.renk) ? "px-1" : "px-2.5"} text-[15px] leading-none font-semibold
+                              whitespace-nowrap sm:text-lg ${dilimYazisi(d.anahtar)}
+                              ${sigmayanYuzde.has(sira) ? "invisible" : ""}`}>
+              {dilimEtiketZemini(d.renk) ? (
+                <span data-testid={`etiket-alani-${d.anahtar}`}
+                      className={`rounded-[2px] px-1.5 py-0.5 ${dilimEtiketZemini(d.renk)}`}>
+                  {yuzde(d.pay)}
+                </span>
+              ) : yuzde(d.pay)}
             </span>
           </div>
         ))}

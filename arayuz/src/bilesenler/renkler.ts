@@ -36,6 +36,14 @@ export function kovaMetni(kod: string): string {
   return KOVA_METIN[kod] ?? "text-plan-disi";
 }
 
+/**
+ * Taralı dilimde yazı düz renkli küçük etiket alanında (tarama çizgileri harflerin içinden geçmesin); dilimin geri
+ * kalanı taralı kalır (renk tek kodlama değil). Taralı olmayan dilimde boş.
+ */
+export function dilimEtiketZemini(renk: string): string {
+  return renk === "tarali-plan" ? "bg-plan-disi" : "";
+}
+
 /** Şerit diliminin üstündeki yüzdenin rengi: koyu mavi nakitte açık metin, diğer bütün dolgularda koyu. */
 export function dilimYazisi(anahtar: string): string {
   return anahtar === "kova-DAGITILMAMIS" ? "text-metin" : "text-zemin";

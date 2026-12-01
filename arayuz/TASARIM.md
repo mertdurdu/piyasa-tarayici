@@ -24,7 +24,7 @@ bir şey yok"), sonra gösterir (rakam, şerit, çubuk), en son ayrıntı verir 
 | Yazı | etiket 12 · gövde 14 · bölüm başlığı 30 (dar 26, Fraunces) · Değişim rakamı 44 (Inter 600) · manşet 60 (dar 34) · uyarı manşeti 46 · toplam 104 (dar 60). Varlık değeri 36 (dar 26, Fraunces). Rakamlar `tabular-nums`. |
 | Yazı tipi | Inter (gövde, etiket, liste rakamları; 400 ve 600) · Fraunces (yalnızca manşet, büyük rakamlar, bölüm başlıkları; tek kalınlık 400, `SOFT 50`). |
 | Zemin | zemin `#0b0f14` · kart `#111820` · yüzey `#151d27` · ayraç `#1f2935` |
-| Metin | metin `#e6e8eb` · ikincil `#9aa4af` · soluk `#6b7682` |
+| Metin | metin `#e6e8eb` · ikincil `#9aa4af` · soluk `#7a8591` (zemin, kart ve yüzeyde ≥ 4,5:1; ikincilden parlaklık oranı ≥ 1,4). Soluk metin ayraç renginde zeminde kullanılmaz. Ölçüm: `src/renk.test.ts`. |
 | Varlık | altın `#b58a2e` · S&P 500 `#7383f0` · BIST 100 `#e06a4e` · TL `#21a090` · gümüş `#b7c4d1` |
 | Kova | acil lila `#b8aad2` · dağıtılmamış nakit koyu mavi `#346d9f` · plan dışı açık nötr `#dfe2e6` + çapraz tarama (`tarali-plan`). Renk tek kodlama değildir: plan dışı her yerde taralı. Ölçüm: `src/renk.test.ts`. |
 | Şelale | uçlar `#c3cad2` · yeni para `#8b95a1` · fiyat `#5c6875` · eksi adım taralı ve çerçeveli (`tarali-eksi`) |
@@ -40,8 +40,8 @@ bir şey yok"), sonra gösterir (rakam, şerit, çubuk), en son ayrıntı verir 
   tuşları odak taşır, Enter seçer (sekme) ya da ok seçer (radiogroup).
 - **Metin segment** (dönem seçici): düz metin seçenekler, seçilinin altında amber ince çizgi. Seçilemeyen seçenek
   soluk, `aria-disabled`, nedeni ipucunda (API).
-- **Şerit:** genişlikler API'nin payları (`flex-grow`); yüzde dilimin içinde, sığmazsa yazılmaz. Tek Tab durağı; ok,
-  Home, End.
+- **Şerit:** genişlikler API'nin payları (`flex-grow`); yüzde dilimin içinde, sığmazsa yazılmaz. Taralı dilimde yazı
+  düz renkli küçük etiket alanında (dilimin geri kalanı taralı). Tek Tab durağı; ok, Home, End.
 - **Ayak çubuğu + ±5 bandı:** dolu kısım ayak renginde, hedef beyaz dikey çizgi (çubuğun üstüne ve altına taşar),
   hedefin ±5 puanı renksiz soluk bant ("görsel ölçü, kural değil"), eksik kısım çerçeveli boş, fazlası açık ton.
 - **Şelale:** her adım etiket + tutar, altında çubuk. Adım bir öncekinin bittiği yerden başlar ve ona ince kesik
@@ -54,6 +54,8 @@ bir şey yok"), sonra gösterir (rakam, şerit, çubuk), en son ayrıntı verir 
   miktar × fiyat, tarih · kaynak. Dar ekranda: başlık | değer, altında tam genişlikte çubuk, en altta pay ve fiyat.
 - **Okuma satırı:** grafiğin üstünde seçili noktanın tarihi ve değerleri; tooltip kutusu yok. Grafik odaklanınca ok
   tuşlarıyla noktalar arasında gezilir.
+- **Grafik uç etiketleri:** çizgi adları son kategorinin sağında (y son değerli noktada), hiçbir dikey çizgiyle
+  kesişmez. Grafiğin içinde açıklama yazısı yok: reelde TÜFE'si bekleyen kesik çizginin anlamı grafiğin altındaki notta.
 - **Bağlantılı vurgulama:** şerit dilimi ile liste satırı birbirini vurgular: diğerleri 150 ms soluklaşır, ilgili
   satırda ince sol çizgi. Fare, dokunma ve odak aynı davranır.
 - **Zaman şeridi** (kısa geçmiş, grafik yokken): açılış, bugün, ilk ay sonu, yakın vadeler, dengeleme; yalnızca API
