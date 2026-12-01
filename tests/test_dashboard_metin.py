@@ -1,5 +1,5 @@
-"""Güvenlik ağı: dashboard API'sinin görünen metinlerinde ham kod, ayar adı ve komut yok (TASARIM.md "Hesap ve metin
-kuralı").
+"""Güvenlik ağı: dashboard API'sinin görünen metinlerinde ham kod, ayar adı ve kod içeren komut yok (TASARIM.md "Hesap
+ve metin kuralı").
 
 Dört uydurma demo durumu (hepsi geçici klasörde): varsayılan, kısa, kısa + tamponsuz ve "hedefsiz" (varsayılan demo,
 acil durum kovasının hedefi kaldırılmış). Her durumda bütün /api/* uçları (Genel Bakış her dönem seçeneğiyle) alınır
@@ -16,7 +16,8 @@ Yasak desenler:
 - Veritabanından okunan kova, ayak, kurum, hesap ve varlık kodları (sözcük sınırı, büyük/küçük harf duyarlı) ve
   DAGITILMAMIS.
 - Ayar adı deseni (NAKIT_TAMPONU_TL, DASHBOARD_FIYAT_ESKI_GUN ...).
-- Betik adı (islem_ekle.py ...).
+- Betik adı (islem_ekle.py ...). İstisna: KOMUT_IPUCLARI'ndaki komut ipuçları (TASARIM.md: betik adından oluşan komut
+  ipucu ham kod sayılmaz). Yalnızca betik adı deseninden muaftır; kod ve alt komut desenleri bütün metinde aranır.
 - islem_ekle.py alt komut adları. Yalnızca tireli adlar (kova-hedef, vade-ac ...) denetlenir: tek sözcüklü adlar
   ("fiyat", "liste", "aktar" ...) Türkçe sözcüklerle aynıdır; komut olarak yazılırlarsa betik adı deseni yakalar.
 
@@ -50,6 +51,8 @@ DONEMLER = (None, "ay", "ceyrek", "yil", "acilis")
 
 AYAR_ADI = re.compile(r"\b[A-Z][A-Z0-9]*(_[A-Z0-9]+)+\b")
 BETIK_ADI = re.compile(r"\b\w+\.py\b")
+# Ekrana yazılabilen komut ipuçları (açık liste): yedek ve TÜFE uyarıları. İçlerinde kod yok (test aşağıda).
+KOMUT_IPUCLARI = (api.YEDEK_AL_KOMUTU, api.TUFE_GUNCELLE_KOMUTU)
 DURUMLAR = ("varsayilan", "kisa", "kisa_tamponsuz", "hedefsiz")
 
 
@@ -88,6 +91,19 @@ def _yasak_desenler(kodlar):
     desenler += [(f"komut {k}", re.compile(rf"(?<![\w-]){re.escape(k)}(?![\w-])"))
                  for k in sorted(islem_ekle.KOMUTLAR) if "-" in k]
     return desenler + [("ayar adı", AYAR_ADI), ("betik adı", BETIK_ADI)]
+
+
+def _ipucusuz(metin):
+    """Metinden izin verilen komut ipuçlarını çıkarır (yalnızca betik adı deseni için)."""
+    for komut in KOMUT_IPUCLARI:
+        metin = metin.replace(komut, "")
+    return metin
+
+
+def _ihlaller(metin, desenler):
+    """Metindeki yasak desenler: betik adı izinli ipuçları çıkarılınca, diğerleri bütün metinde aranır."""
+    return [ne for ne, desen in desenler
+            if desen.search(_ipucusuz(metin) if desen is BETIK_ADI else metin)]
 
 
 def _metinler(deger, yol=""):
@@ -131,9 +147,21 @@ def test_gorunen_metinde_ham_kod_ayar_adi_ve_komut_yok(durum):
     for adres, govde in _yanitlar(istemci):
         for yol, metin in _metinler(govde):
             taranan += 1
-            bulunan += [f"{adres} {yol}: {ne} -> {metin!r}" for ne, desen in desenler if desen.search(metin)]
+            bulunan += [f"{adres} {yol}: {ne} -> {metin!r}" for ne in _ihlaller(metin, desenler)]
     assert taranan > 100  # tarama gerçekten metin buldu
     assert bulunan == []
+
+
+def test_komut_ipucu_kurali():
+    """Betik adından oluşan komut ipucu geçer; kod ya da alt komut içeren komut ve başka betik adı geçmez."""
+    desenler = _yasak_desenler({"ACIL", "STRATEJI"})
+    assert _ihlaller(f"Son yedek 40 gün önce; '{api.YEDEK_AL_KOMUTU}' ile yedek alın.", desenler) == []
+    assert _ihlaller(f"TÜFE güncel değil ('{api.TUFE_GUNCELLE_KOMUTU}').", desenler) == []
+    assert _ihlaller("('python islem_ekle.py kova-hedef ACIL <tutar>')", desenler) == [
+        "kod ACIL", "komut kova-hedef", "betik adı"]
+    assert _ihlaller(f"'{api.YEDEK_AL_KOMUTU} STRATEJI'", desenler) == ["kod STRATEJI"]
+    for komut in KOMUT_IPUCLARI:
+        assert not AYAR_ADI.search(komut) and not any(c.isupper() for c in komut)
 
 
 def test_hedefsiz_acil_uyarisi_komutsuz_ve_readme_basligina_yonlendirir(tmp_path):

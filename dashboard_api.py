@@ -1106,7 +1106,8 @@ def okunur_adlar(baglanti, d):
 # yedeğin kendisine sayılır; yedekten sonra bu kadar kısa sürede kayıt yapılması pratikte olmaz.
 YEDEK_SONRASI_PAY_SN = 2
 YEDEK_AL_KOMUTU = "python yedek_al.py"
-# Ekranda komut yok (TASARIM.md "Hesap ve metin kuralı"); kayıt komut satırında, komut README'de. Komut satırı
+# Bu uyarıda komut yok: kova kodu içeren komut ekrana yazılmaz (TASARIM.md "Hesap ve metin kuralı"; yalnızca betik
+# adından oluşan komut ipucu, ör. YEDEK_AL_KOMUTU, yazılabilir). Kayıt komut satırında, komut README'de. Komut satırı
 # raporunun komutlu uyarısı (portfoy_durum.py) ayrıdır ve değişmez.
 ACIL_HEDEFSIZ_UYARISI = ("Acil durum kovasının hedef tutarı girilmemiş; nasıl girileceği README'de "
                          "(İşlem veritabanı → Kurulum ve kullanım).")
