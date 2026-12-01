@@ -25,11 +25,12 @@ import re
 import sqlite3
 import sys
 from datetime import date, timedelta
+from fractions import Fraction
 
 import portfoy_kayit as pk
 import veritabani as vt
 from config import VERITABANI_YOLU
-from portfoy_durum import tablo_yaz
+from portfoy_durum import fiyat_sec, tablo_yaz
 
 KARAR_ETIKETLERI = {
     "yillik_dengeleme": "Yıllık dengeleme",
@@ -41,6 +42,8 @@ FIYAT_ACIKLAMALARI = {
     "fon": "Fonun birim pay fiyatını girin, TL.",
     "kripto": "Coinin TL fiyatını girin (1 adet için).",
 }
+# Elle fiyat özetinde önceki fiyata oranı bu kattan büyük ya da 1/katından küçükse uyarı (yalnızca uyarı)
+FIYAT_ORAN_ESIGI = 5
 KOD_DESENI = re.compile(r"^[a-z][a-z0-9_]{0,29}$")
 VARLIK_KOD_DESENI = re.compile(r"^[A-Za-z0-9_]{1,30}$")
 
@@ -394,6 +397,31 @@ def k_vade_kapat(b, s):
     tanim_tamamla([f"Vade {vade_id}: {durum}"], lambda kuru: pk.vade_kapat(b, vade_id, durum, kuru=kuru))
 
 
+def oran_metni(oran):
+    """Fraction oranı en çok 4 ondalıkla Türkçe yazar (1000 -> '1.000,00', 1/1000 -> '0,001')."""
+    return vt.olcekli_metin(vt.bol_yuvarla(oran.numerator * 10**4, oran.denominator), 4, en_az=2)
+
+
+def fiyat_karsilastirma(b, varlik, tarih, fiyat_e8):
+    """Yeni fiyatı aynı varlığın tarihteki ya da önceki en yeni fiyatıyla karşılaştıran özet satırları.
+
+    Oran FIYAT_ORAN_ESIGI'nden büyük ya da 1/FIYAT_ORAN_ESIGI'nden küçükse UYARI satırı eklenir. Yalnızca
+    uyarıdır; onay sorusu ve varsayılan cevap değişmez. Gerekçe: virgül/nokta karışmasında (1000 kat) ve eksik
+    ya da fazla hanede (10 kat) fiyat bu sınırın dışına çıkar; ayda 5 katı aşan gerçek hareket nadirdir.
+    """
+    onceki = fiyat_sec(b, varlik["id"], tarih)
+    if onceki is None:
+        return ["Önceki fiyat yok."]
+    oran = Fraction(fiyat_e8, onceki["fiyat_e8"])
+    satirlar = [f"Önceki fiyat: {vt.fiyat_metin(onceki['fiyat_e8'])} TL / {varlik['birim']} ({onceki['tarih']}, "
+                f"kaynak: {onceki['kaynak']}); yeni / önceki = {oran_metni(oran)}"]
+    if oran > FIYAT_ORAN_ESIGI or oran < Fraction(1, FIYAT_ORAN_ESIGI):
+        satirlar.append(f"UYARI: Yeni fiyat önceki fiyatın {oran_metni(oran)} katı ({FIYAT_ORAN_ESIGI} kattan "
+                        f"fazla ya da 1/{FIYAT_ORAN_ESIGI} kattan az). Virgül ya da basamak hatası olabilir: "
+                        "ekrandaki 2.926 (nokta binlik) 2926 yazılır. Emin değilseniz 'h' deyin.")
+    return satirlar
+
+
 def k_fiyat(b, s):
     varliklar = b.execute("SELECT kod, ad, tur, birim FROM varliklar WHERE tur <> 'tl' ORDER BY kod").fetchall()
     kod = sec("Varlık:", [(v["kod"], f"{v['kod']} - {v['ad']}") for v in varliklar])
@@ -401,7 +429,8 @@ def k_fiyat(b, s):
     print(f"  {FIYAT_ACIKLAMALARI[varlik['tur']]}")
     tarih = tarih_sor()
     fiyat = sor(f"Birim fiyat (TL / {varlik['birim']})", pozitif(vt.fiyat_coz))
-    tanim_tamamla([f"Fiyat: {kod}, {tarih}, {vt.fiyat_metin(fiyat)} TL / {varlik['birim']} (kaynak: elle)"],
+    tanim_tamamla([f"Fiyat: {kod}, {tarih}, {vt.fiyat_metin(fiyat)} TL / {varlik['birim']} (kaynak: elle)",
+                   *fiyat_karsilastirma(b, varlik, tarih, fiyat)],
                   lambda kuru: pk.fiyat_ekle(b, kod, tarih, fiyat, kuru=kuru))
 
 
