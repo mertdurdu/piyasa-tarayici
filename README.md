@@ -54,7 +54,7 @@ Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döv
 | `baslat.py` | Yerel dashboard'u başlatır: salt-okuma API ve derlenmiş arayüz, yalnızca `127.0.0.1:8765` (bkz. "Dashboard") |
 | `dashboard.cmd` | İsteğe bağlı Windows kısayolu: sanal ortamı etkinleştirip `python baslat.py` çalıştırır (yollar göreli) |
 | `dashboard_api.py` | Dashboard'un salt-okuma API'si (FastAPI, yalnızca GET); hesapları mevcut fonksiyonlarla yapar |
-| `tufe.py` | Tek reel hesap kuralı (dönem eşleme + yayın kapısı); şimdilik yalnızca dashboard kullanır |
+| `tufe.py` | Tek reel hesap kuralı (dönem eşleme + yayın kapısı); dashboard ve backtest'lerin bütün reel hesapları bunu kullanır |
 | `demo_veri.py` | Dashboard için uydurma demo verisi (sabit tohum; yalnızca verilen boş klasöre yazar) |
 | `openapi_yaz.py` | API'nin OpenAPI şemasını sunucu açmadan `arayuz/openapi.json`'a yazar |
 | `arayuz/` | Dashboard arayüzü: React, Vite, TypeScript (strict), Tailwind; `npm run build` ile `arayuz/dist/` |
@@ -278,24 +278,25 @@ Seri kodları EVDS'nin kendi veri grubu ve seri listesinden alınmıştır. Geti
 
 ### Reel getiri
 
-- **Yöntem:** Reel CAGR = `(1 + nominal CAGR) / (1 + yıllık ortalama enflasyon) - 1`. Yıllık ortalama enflasyon, dönemin toplam TÜFE değişiminin yıllıklaştırılmış halidir.
-- **Tarih eşleştirme:** TÜFE aylık olduğundan her tarih en yakın ay sonunun endeksiyle eşleştirilir. 2006-01-03 başlangıcı Aralık 2005, Kasım 2026 başı Ekim 2026 endeksini kullanır. Tam yıllarda yıllık değişim Aralık/Aralık enflasyonudur; 2026 gibi yarım yıllarda eğrinin kapsadığı dönemdir.
-- **Sonuç dosyaları:** `sonuclar.csv` dosyasına `reel_cagr_yuzde`, `yillik_enflasyon_yuzde` ve en kötü reel yıl sütunları, `yillik_getiriler.csv` dosyasına `tufe_yuzde` ve `reel_getiri_yuzde` eklendi.
+- **Yöntem:** Reel CAGR = `(1 + reel dönem nominal CAGR) / (1 + yıllık ortalama enflasyon) - 1`. Yıllık ortalama enflasyon, reel dönemin toplam TÜFE değişiminin yıllıklaştırılmış halidir.
+- **Tek kural (`tufe.py`):** Her tarih kendi ayının TÜFE'siyle eşleştirilir, ancak o ayın TÜFE'si hesap tarihinde yayımlanmışsa (ay sonu + `TUFE_YAYIN_GUNU` gün). Hesap tarihi koşunun takvim bitişidir (bütün serilerin ortak son günü); bugünün tarihine bağlı değildir, aynı veri her gün aynı sonucu verir. TÜFE'si yayımlanmamış sondaki günler reel hesaba girmez: bugünkü veride eğri 05.11.2026'da, reel dönem 30.10.2026'da biter (Bitcoin'li takvimde 31.10.2026). 2006-01-03 başlangıcı Ocak 2006 endeksini kullanır. Tam yıllarda yıllık değişim Aralık/Aralık enflasyonudur (önceki kuralla aynı sonuç); son kısmi yılda reel dönemin sonuna kadardır. TÜFE serisinden önce başlayan eğri ya da TÜFE serisinde ay boşluğu hata verir.
+- **Nominal tam dönem, reel kısaltılmış dönem:** Nominal ölçüler (CAGR, düşüş, volatilite, en kötü yıl, işlem/yıl) tam dönemdedir; reel ölçüler reel dönemdedir. Aynı satırda `(1 + reel_donem_nominal_cagr_yuzde) / (1 + yillik_enflasyon_yuzde) = 1 + reel_cagr_yuzde` sağlanır; tam dönem nominal CAGR'ı enflasyona bölmek reel CAGR'ı vermez. Reel dönem bir yıldan kısaysa reel sütunlar boş kalır, satır düşmez.
+- **Sonuç dosyaları:** `sonuclar.csv`: `reel_hesap_tarihi`, `reel_son_gun`, `reel_donem_nominal_cagr_yuzde`, `yillik_enflasyon_yuzde`, `reel_cagr_yuzde` ve en kötü reel yıl sütunları. `yillik_getiriler.csv`: `tufe_yuzde`, `reel_getiri_yuzde` ve `reel_son_gun` (kısmi yılda dolu; nominal `getiri_yuzde` son veri gününe kadardır).
 - **Resmi TÜFE kullanılmıştır.** Farklı kurumların enflasyon ölçümleri farklı sonuç verebilir; daha yüksek bir enflasyon ölçüsü tüm reel getirileri düşürür.
 
 ### Reel düşüş ve son dönem tabloları
 
-- **Reel düşüş:** Günlük TL eğrisi, o güne kadar yayımlanmış son TÜFE değerine bölünür ve en büyük düşüş bu reel eğri üzerinden hesaplanır. Tablo P0-P10 için yıllık dengeleme ve filtresiz tam dönemdir; P5 Bitcoin döneminden başlar.
-- **Yayın günü varsayımı:** EVDS yayın tarihini vermediği için bir ayın endeksi izleyen ayın 5. günü yayımlanmış sayılır (`config.py` içinde `TUFE_YAYIN_GUNU`). Yayın gününü 3 veya 10 yapmak düşüşleri en fazla 1,6 puan değiştirir (P1, 10. gün); diğer portföylerde değişim 0,3 puanın altındadır.
-- **Reel CAGR ile farkı:** Reel CAGR ve yıllık reel getiriler, dönem sınırlarını en yakın ay sonuna eşleştirir. Reel düşüş ise yayın gecikmesini kullanır, çünkü her gün yalnızca o gün bilinen TÜFE ile hesaplanır.
-- **Yorum:** Reel düşüşler çoğunlukla Aralık 2021'deki kısa süreli kur zirvesinden başlar, bu yüzden tepe değeri o haftanın aşırı fiyatlarını içerir. Ayrıca TÜFE aylık basamaklarla değiştiği için reel eğri yayın günlerinde sıçrar.
+- **Reel düşüş:** Reel CAGR ile aynı tek kural. Ana rakam ay sonu eğrisidir (her ayın son portföy günü, reel dönem içinde); günlük reel düşüş yanında yan not olarak durur. Tablo P0-P10 için yıllık dengeleme ve filtresiz tam dönemdir; P5 Bitcoin döneminden başlar. Reel bitiş satır başına yazılır.
+- **Yayın günü varsayımı:** EVDS yayın tarihini vermediği için bir ayın endeksi izleyen ayın 5. günü yayımlanmış sayılır (`config.py` içinde `TUFE_YAYIN_GUNU`). Yeni kuralda yayın günü değerin hangi ayın TÜFE'siyle bölündüğünü değiştirmez, yalnızca reel dönemin nerede bittiğini belirler. Bugünkü veride (hesap tarihi 05.11.2026) 5'ten büyük bir yayın günü Ekim TÜFE'sini yayımlanmamış sayar ve reel dönem 30.09.2026'da biter (P10 reel CAGR %5,68 yerine %5,96).
+- **Önceki kural:** Reel CAGR ve yıllık reel getiriler eskiden tarihi en yakın ay sonunun TÜFE'siyle, reel düşüş günlük eğriyi yayımlanmış son TÜFE ile eşliyordu. Parça 0'dan beri ikisi de `tufe.py`'deki tek kuralı kullanır (P10 reel CAGR %5,73 → %5,68, günlük reel düşüş −%38,84 → −%32,14; ay sonu düşüş −%27,67 aynı).
+- **Yorum:** Günlük reel düşüşler çoğunlukla Aralık 2021'deki kısa süreli kur zirvesinden (17.12.2021) başlar; bu ay içi bir kur sıçramasıdır ve ay sonu eğrisinde görünmez, bu yüzden ana rakam ay sonudur. TÜFE aylık basamaklarla değiştiği için günlük reel eğri ay başlarında sıçrar.
 - **Son dönem:** 2023-2026 (kısmi) için P0, P1, P2, P6, P7 ve P8'in nominal ve reel getirisi, TÜFE değişimi ve mevduat faizinin yıllık ortalaması gösterilir. Faiz ortalaması haftalık serinin brüt, yıllık bileşik, stopaj öncesi değeridir; portföyün gerçekleşen getirisi stopaj ve açılış faizi gecikmesi nedeniyle bundan farklıdır.
 
 ### P4, P7 ve P10 karşılaştırması
 
 P10'un mantığı yarısı döviz bazlı (altın, S&P 500), yarısı TL bazlı (BIST 100, mevduat) bir dağılımdır. `portfoy_ozet.py`, yıllık dengeleme ve filtresiz tam dönem için P4, P7 ve P10'un nominal/reel CAGR, en büyük düşüş (tarih ve toparlanmayla), volatilite ve en kötü yıl ölçülerini ve 2018, 2021-2025 yıllarının reel getirilerini yan yana yazdırır. S&P 500 ve BIST 100 fiyat endeksi olduğundan temettüler bu portföylerin getirisine dahil değildir.
 
-`mevduat_dogrulama.py`, Mart 2024 mevduat getirisini ham faizden, P7'nin reel CAGR'sini ham TÜFE'den elle hesaplar ve mevduat endeksi için geleceğe bakma testi yapar. Portföy düzeyindeki geleceğe bakma testi P6-P10 için `portfoy_dogrulama.py` içindedir.
+`mevduat_dogrulama.py`, Mart 2024 mevduat getirisini ham faizden, P7'nin reel CAGR'sini ham TÜFE'den tek kuralın bağımsız yazımıyla (`tufe.py` kullanmadan, hesap tarihi eğrinin son günü) elle hesaplar ve mevduat endeksi için geleceğe bakma testi yapar. Portföy düzeyindeki geleceğe bakma testi P6-P10 için `portfoy_dogrulama.py` içindedir; aynı dosyanın 7. bölümü P10, P4 ve P7'nin reel CAGR'ını, ay sonu ve günlük reel düşüşünü ve 2022 reel getirisini aynı bağımsız yazımla denetler.
 
 ## Karar
 
@@ -309,7 +310,7 @@ Gerekçe:
 
 Notlar:
 
-- P10, bu üç portföy içinde reel getirisi en düşük olandır (yıllık +%5,7; P4 +%7,4; P7 +%7,9).
+- P10, bu üç portföy içinde reel getirisi en düşük olandır (yıllık +%5,7; P4 +%7,3; P7 +%7,9; reel dönem 30.10.2026'da biter).
 - P10 tanımlanırken P0-P9'un sonuçları biliniyordu. Bu yüzden P10'un sonucu tamamen bağımsız bir sınama sayılmaz.
 
 ## Gerçek araçlar
@@ -335,12 +336,13 @@ Doğrulanamayanlar: banka altın hesabında vergi yokluğu ve binde 2 BSMV ikinc
 - **Motor:** `arac_maliyet.py` zamanlama kurallarında `portfoy_backtest.py` ile aynıdır, yıllık dengeleme ve filtresizdir. Mevcut sonuçlar değişmez. Maliyet ve vergi kapalıyken 5.434 günlük eski P10 eğrisini sıfır farkla üretir.
 - **Ücretler:** Yıllık ücret fiyat serisine gün sayısıyla bileşik işlenir.
 - **Vergi:** Gerçekleşen kazanç üzerinden, ilk giren ilk çıkar sırasıyla, dengeleme satışlarında ve dönem sonunda alınır. Dönem sonunda her varlık satılmış sayılır; CAGR bu net değerden, en büyük düşüş vergisiz günlük eğriden hesaplanır.
+- **Reel CAGR:** Tek TÜFE kuralıyla. Aynı girdiler reel dönemin son gününde (TÜFE'si yayımlanmış son ay) kesilip ikinci kez çalıştırılır; o gün satış vergisi ve maliyeti düşülmüş net değerden hesaplanır. Vergi motoru iki koşuda da aynıdır; hesap tarihi `data/portfoy/sonuclar.csv`'deki `reel_hesap_tarihi` ile aynı olmalıdır.
 - **Parametreler:** `config.py` içindeki `ARAC_` sabitleridir.
 - **Komisyonlar:** ETF komisyon, kur çevirme ve saklama oranları [Garanti BBVA Yatırım tarifesindendir](https://www.garantibbvayatirim.com.tr/urunlerimiz/ucret-ve-komisyonlar).
 
 ### Sonuç
 
-Mevcut endeksli P10: nominal %25,66, reel %5,73, en büyük düşüş −%22,90. 36 senaryo kombinasyonu nominal %22,38 ile %25,28, reel %2,97 ile %5,41 arasındadır; en büyük düşüş −%22,84 ile −%22,98 arasında kalır. S&P 500 fon senaryolarından biri, AFA'nın gerçek yönetim ücreti olan yıllık %2,9'dur. Bu rakamlar `config.py` varsayımlarıyla (altın makası %1,5) hesaplanmıştır; `config_yerel.py` varsa sonuçlar kişisel oranlarla üretilir. ETF senaryoları `sonuclar.csv` içinde "kullanılmayacak" diye işaretlidir. `arac_maliyet.py` ayrıca seçilen enstrümanlarla tek bir satır hesaplayıp `data/araclar/secilen.csv` dosyasına yazar.
+Mevcut endeksli P10: nominal %25,66, reel %5,68, en büyük düşüş −%22,90. 36 senaryo kombinasyonu nominal %22,38 ile %25,28, reel %2,92 ile %5,35 arasındadır; en büyük düşüş −%22,84 ile −%22,98 arasında kalır. S&P 500 fon senaryolarından biri, AFA'nın gerçek yönetim ücreti olan yıllık %2,9'dur. Bu rakamlar `config.py` varsayımlarıyla (altın makası %1,5) hesaplanmıştır; `config_yerel.py` varsa sonuçlar kişisel oranlarla üretilir. ETF senaryoları `sonuclar.csv` içinde "kullanılmayacak" diye işaretlidir. `arac_maliyet.py` ayrıca seçilen enstrümanlarla tek bir satır hesaplayıp `data/araclar/secilen.csv` dosyasına yazar.
 
 En çok etkileyen varsayımlar (referans kombinasyon banka altın hesabı, ETF ve %1,5 BIST fonu; nominal CAGR aralığı): altın aracı 1,22 puan, ETF kazanç vergisi oranı (%0-%40) 1,20 puan, S&P 500 aracı 1,02 puan, BIST 100 fon ücreti 0,62 puan.
 
@@ -779,7 +781,7 @@ Arayüz üzerinde çalışırken: `python baslat.py --demo --gelistirme` ve ayr�
 ### Hesap kuralları
 
 - Değerler vergi ve masraf öncesidir: miktar × son fiyat ("Bugünkü fiyatla değer (vergi ve masraf öncesi)"). Vergi ve stopaj ekrana konmaz.
-- Reel değerler `tufe.py`'deki tek kuralla hesaplanır: tarihin ayının TÜFE'si, ancak hesap tarihinde yayımlanmışsa (ay sonu + `TUFE_YAYIN_GUNU` gün). TÜFE'si yayımlanmamış ay için reel değer **yoktur** ("geçici" = TÜFE'si bekleniyor); son yayımlanan TÜFE ile bölmek o ayın enflasyonunu sıfır saymak olurdu. Bu yüzden içinde bulunulan ayın değişiminde reel rakam yerine "reel: Kasım TÜFE'si 5 Aralık'ta" yazar; Reel seçilince değişim, TÜFE'si yayımlanmış son ay sonuna kadar hesaplanır ve etiketlenir ("Ekim 2026"). Aylık grafikte yayımlanmamış nokta reel modda çizilmez. Backtest betikleri şimdilik eski kurallarıyla çalışır; onları `tufe.py`'ye bağlamak ayrı bir adımdır.
+- Reel değerler `tufe.py`'deki tek kuralla hesaplanır: tarihin ayının TÜFE'si, ancak hesap tarihinde yayımlanmışsa (ay sonu + `TUFE_YAYIN_GUNU` gün). TÜFE'si yayımlanmamış ay için reel değer **yoktur** ("geçici" = TÜFE'si bekleniyor); son yayımlanan TÜFE ile bölmek o ayın enflasyonunu sıfır saymak olurdu. Bu yüzden içinde bulunulan ayın değişiminde reel rakam yerine "reel: Kasım TÜFE'si 5 Aralık'ta" yazar; Reel seçilince değişim, TÜFE'si yayımlanmış son ay sonuna kadar hesaplanır ve etiketlenir ("Ekim 2026"). Aylık grafikte yayımlanmamış nokta reel modda çizilmez. Backtest betikleri de aynı kuralı kullanır; orada hesap tarihi koşunun takvim bitişidir ("Reel getiri" bölümü).
 - Aylık grafikte toplam varlığın yanında "Yatırılan para (açılış bakiyesi + net yeni para)" çizgisi vardır; iki çizgi arasındaki fark birikimin ne kadarının fiyat değişiminden geldiğini gösterir (ayrıca hesaplanıp yazılmaz). Reel modda her akış kendi ayının TÜFE'siyle çevrilir. Değer ekseni ₺0'dan başlamaz.
 - Kısa geçmiş: değeri olan iki nokta yoksa (ilk ay sonu gelmedi, fiyatı olmayan hesap var, reel değeri olan nokta az) grafik çizilmez; yerine API'nin tek cümlesi ("Aylık grafik ilk ay sonundan sonra oluşur (30 Kasım)."); kısa geçmişte yerine zaman şeridi (açılış, bugün, ilk ay sonu, dengelemeye kadar dolan vadeler, dengeleme) ve bugünkü değer gösterilir.
 - Kovalar ekranda para planı sırasıyla gelir: Strateji portföyü, Acil durum, Dağıtılmamış nakit, Plan dışı. Varlıklar ekranında pay her satırda toplam varlık içindeki paydır; strateji kovasında satır başlığı ayağın adıdır (fonun tam adı altında) ve ayaklar Genel Bakış'taki sırayla gelir. Bakiyesi sıfır hesap gösterilmez (bütün hesapları sıfır olan varlık, ayak ve kova da); kararı API verir (`sifir_bakiye` alanı), sıfır değer olduğu için hiçbir toplam değişmez.
@@ -900,8 +902,9 @@ Hypothesis ile özellik tabanlı testler şunları kapsar:
 - TEFAS fiyat metninin gidiş-dönüşü ve bozuk biçimlerin (nokta, binlik ayırıcı, boşluk, işaret, ASCII dışı rakam, 9. ondalık) reddi; rastgele TEFAS dosyasının (BOM'lu/BOM'suz, CRLF/LF) gidiş-dönüşü ve tek bozuk alanın bütün dosyayı reddetmesi
 - fiyat yüklemenin tekrar edilince hiçbir şeyi değiştirmemesi; çakışmada dökümün hiç değişmemesi
 - `tufe.reel_carpan`'ın geleceğe bakmaması: hesap tarihinden sonra yayımlanan TÜFE satırlarını silmek ya da değiştirmek sonucu değiştirmez; yayımlanmış ayda o ayın TÜFE'si, yayımlanmamış ayda reel değer yok (geçici = TÜFE'si bekleniyor)
+- backtest reel ölçülerinin (`tests/test_backtest_reel.py`) tek kuralla aynı olması ve geleceğe bakmaması: uydurma eğri ve TÜFE ile `donem_olc`, yıllık reel getiri ve reel düşüş `tufe.reel_kesit` ile elle hesaplanan değere eşit; hesap tarihinden sonra yayımlanan TÜFE satırları sonucu değiştirmez
 
-Dashboard testleri (`tests/test_dashboard_*.py`, `tests/test_demo_veri.py`, `tests/test_tufe.py`) uydurma demo veritabanıyla çalışır: salt okuma (yazma denemesi hata verir, istekten sonra veritabanı baytları değişmez ve `-wal`/`-shm` kalmaz), GET dışı yöntemlerin 405 alması, Host denetimi, `127.0.0.1` dışı adresin reddi, kapalı belge sayfaları, CSP (stil özeti ve bozuk `csp.json`), yerel logo listesi, ana mesajın öncelik sırası, tampon kuralı, reel dönem ve yatırılan para. `tests/test_tufe.py::test_plan_b_sutunu` yalnızca yerelde (`data/` varken) çalışır; CI'da atlanır. Arayüz testleri (`arayuz/src/**/*.test.ts(x)`, Vitest) biçimlendiricileri, rakam geçişinin yalnızca kullanıcı seçiminde açıldığını, reel kuralını, tablo birleştirmesini, klavyeyi ve CSP özetini; uçtan uca test (`arayuz/e2e/`, yalnızca demo) üç genişlikte konsol hatası, dış istek ve animasyon olmadığını denetler.
+Dashboard testleri (`tests/test_dashboard_*.py`, `tests/test_demo_veri.py`, `tests/test_tufe.py`) uydurma demo veritabanıyla çalışır: salt okuma (yazma denemesi hata verir, istekten sonra veritabanı baytları değişmez ve `-wal`/`-shm` kalmaz), GET dışı yöntemlerin 405 alması, Host denetimi, `127.0.0.1` dışı adresin reddi, kapalı belge sayfaları, CSP (stil özeti ve bozuk `csp.json`), yerel logo listesi, ana mesajın öncelik sırası, tampon kuralı, reel dönem ve yatırılan para. `tests/test_tufe.py::test_plan_b_sutunu` ve backtest fonksiyonlarıyla aynı sayıları (P10 5,68 / −27,67 / −32,14, P4 7,34, P7 7,89) ve 2007-2025 yıllık reel getirinin önceki kuralla eşitliğini denetleyen testler yalnızca yerelde (`data/` varken) çalışır; CI'da atlanır. `tests/test_backtest_reel.py` ayrıca eski TÜFE fonksiyonlarının kök betiklerde geçmediğini ve vergi endekslemesinin (`arac_maliyet.tufe_ay`) değerlerinin değişmediğini (ayın 1-4'ünde satış, seri sonu, boşluklu ay, endeksli küçük bir araç koşusu) sabitler. Arayüz testleri (`arayuz/src/**/*.test.ts(x)`, Vitest) biçimlendiricileri, rakam geçişinin yalnızca kullanıcı seçiminde açıldığını, reel kuralını, tablo birleştirmesini, klavyeyi ve CSP özetini; uçtan uca test (`arayuz/e2e/`, yalnızca demo) üç genişlikte konsol hatası, dış istek ve animasyon olmadığını denetler.
 
 **Ağ engeli:** `tests/conftest.py` oturum boyunca `ag_engeli.ag_engelle()`'yi açar. Yerel döngü dışındaki her bağlantı denemesi engellenir ve sayılır; bir testte sayaç artarsa, hata kodda yakalanıp yutulmuş olsa bile test düşer (engelin kendi testleri hariç). `veritabani_dogrulama.py` de aynı engelle çalışır ve sonda sayacın 0 olduğunu denetler. Engel çıkışta, istisna olsa bile, özgün `socket` fonksiyonlarını geri koyar (`tests/test_ag_engeli.py`); `calistir.py` her adımı ayrı süreçte çalıştırdığı için indirme adımları etkilenmez.
 

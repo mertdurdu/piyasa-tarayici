@@ -90,6 +90,8 @@ yok. `prefers-reduced-motion` açıkken hiçbir geçiş ve animasyon yok (Vitest
 
 Bütün sayılar, yüzdeler, konumlar ve görünen cümleler API'den gelir; arayüz toplama, çıkarma ya da bölme yapmaz,
 yalnızca biçimler. Görünen metinde ham kod (hesap, kurum, kova, ayak kodu) ve ayar adı (`NAKIT_TAMPONU_TL` gibi) yoktur.
+Komut ipucu (betik adı, ör. python yedek_al.py) ham kod sayılmaz; içinde kova, hesap, ayak ya da kurum kodu geçen
+komut ekrana yazılmaz.
 
 ## "AI işi" testi
 

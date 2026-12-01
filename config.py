@@ -72,7 +72,7 @@ MEVDUAT_STOPAJ_ORANI = 0.15
 # için Faz 3 backtest'ine (ISLEM_MALIYETLERI) girmez.
 PORTFOY_MALIYETLERI = {**ISLEM_MALIYETLERI, MEVDUAT_KODU: 0.0}
 
-# Bir ayın TÜFE'sinin izleyen ayın kaçıncı günü yayımlanmış sayılacağı (reel düşüş hesabı).
+# Bir ayın TÜFE'sinin izleyen ayın kaçıncı günü yayımlanmış sayılacağı (bütün reel hesaplar, tufe.py).
 # EVDS yayın tarihini vermez; TÜİK genelde ayın ilk günlerinde yayımladığı için temkinli bir gün seçildi.
 TUFE_YAYIN_GUNU = 5
 
