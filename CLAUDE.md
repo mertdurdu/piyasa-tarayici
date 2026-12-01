@@ -58,13 +58,15 @@ Tüm Python betikleri kök dizindedir (paket yapısı yok). Aşağıdakilerin he
    - Analiz sağlamlaştırma: bitti (20.11.2026). Tek seferlik betik `analiz_saglamlik.py` (BIST getiri endeksi + reel düşüş a/b/c); rapor `raporlar/analiz_saglamlik.md` git dışı. Walk-forward denetçi tarafında yapıldı. Özetlerde düşüşün ana rakamı ay sonu (yöntem c), günlük değer kur sıçraması notuyla yanında. Sonraki işler: reel CAGR ile reel düşüş farklı TÜFE kuralı kullanıyor (dashboard planında tek kurala bağlanacak).
    - Altyapı temizliği: yerel gitleaks 8.30.1 ve pre-commit kancası, `vade-ac` ileri tarihli başlangıç (en fazla 7 gün, `portfoy_kayit.VADE_EN_FAZLA_ILERI_GUN`; `kar-payi` listesi başlamamış vadeyi göstermez), `portfoy_backtest.py` varlık kodlarının sıralı işlenmesi, README'ye yedeğin makine dışı kopyası ve prova bölümü: bitti (PR #5, 21.11.2026). Plan: `raporlar/altyapi_plan.md`.
    - Aylık sihirbaz (`aylik.py`, `aylik.cmd`; D1 binlik iletisi, D2 fiyat oranı uyarısı, D3
-     `fiyat_yukle` çıkış kodları): uygulandı, `aylik-sihirbaz` dalında.
+     `fiyat_yukle` çıkış kodları): bitti (PR #17, merge 213fe96).
      Plan: `raporlar/aylik_plan.md`.
 4. Dashboard. Plan: `raporlar/dashboard_plan.md` (K1–K9 kararları ve D1–D4 düzeltmeleriyle).
    - Parça 1 (salt-okuma API, `tufe.py`, demo verisi, `baslat.py`, güvenlik testleri, arayüz iskeleti, CI ve Dependabot, Python kilit dosyası): bitti (PR #6).
    - Parça 2a (Genel Bakış ve Varlıklar ekranları, demo veriyle; tasarım turu 2 kararları plan §12): bitti (PR #11, merge 0da2a8d). Bu parçada `tufe.py`'nin yayımlanmamış ay kuralı değişti; plan §4 B sütunu 5,68 / −27,67 / −32,14.
    - Tasarım turu 3 (başlık yazı tipi Fraunces, imza dağılım çubuğu, geniş ekran, sıfır bakiyeli hesap gizleme): bitti (PR #14, merge cf3bae8).
-   - Parça 2b: bitti (PR #15, merge a831ebb). Sıra: tasarım turu 4 → Parça 0 → Performans → Dengeleme → (v1 sonrası) Analiz, İşlemler.
+   - Parça 2b: bitti (PR #15, merge a831ebb).
+   - Tasarım turu 4: bitti (PR #16, merge e07541b). Sıra: Parça 0 → Performans → Dengeleme → (v1 sonrası) Analiz, İşlemler.
+   - E2E takvim düzeltmesi: Playwright demo gününü `PIYASA_DEMO_BUGUN` ile sabitler (`baslat.py` yalnızca `--demo` ile okur, gerçek veriyle yok sayar); `e2e-takvim` dalında.
    - Yeni ekranlar `arayuz/TASARIM.md`'ye uyar.
 
 Her yeni iş için önce plan yazılır ve kullanıcıya sunulur. Onay olmadan kod yazılmaz.
