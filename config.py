@@ -203,6 +203,14 @@ try:
     from config_yerel import NAKIT_TAMPONU_TL  # noqa: F401
 except ImportError:
     pass
+# aylik.py'nin elle indirilen TEFAS dosyasını arayacağı klasör. İsteğe bağlı, config_yerel.py'de tanımlanır,
+# örnek: INDIRILENLER_KLASORU = r"D:\Indirilenler". Tanımlı değilse Windows'un bilinen İndirilenler klasörü,
+# sonra ev klasöründeki Downloads denenir; hiçbiri yoksa aylik.py klasörü sorar.
+INDIRILENLER_KLASORU = None
+try:
+    from config_yerel import INDIRILENLER_KLASORU  # noqa: F401
+except ImportError:
+    pass
 
 # PNG grafiklerin kaydedileceği klasörler
 GRAFIK_KLASORU = "grafikler"
