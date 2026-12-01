@@ -1,12 +1,17 @@
 import sys
 
+import numpy as np
 import pandas as pd
 
 import backtest as bt
 import portfoy_backtest as pb
-from config import ISLEM_MALIYETLERI, MEVDUAT_KODU, PORTFOYLER, tl_dosya_yolu
+import portfoy_ozet
+from config import ISLEM_MALIYETLERI, MEVDUAT_KODU, PORTFOYLER, TUFE_YAYIN_GUNU, evds_dosya_yolu, tl_dosya_yolu
 
 TOLERANS = 1e-9
+# 7. bölüm: bağımsız reel doğrulamanın portföyleri ve yıllık reel getiri yılı
+REEL_PORTFOYLERI = ["P10", "P4", "P7"]
+REEL_YIL = 2022
 
 
 def csv_kapanis(kod):
@@ -251,6 +256,81 @@ def emir_zamani_kontrol(veriler, dolar, kur_satirlari):
     return hata
 
 
+def elle_dusus(seri):
+    """En büyük düşüşü (yüzde) ve tepe/dip günlerini elle bulur (backtest.dusus_bilgisi kullanılmaz)."""
+    degerler = seri.to_numpy()
+    tepeler = np.maximum.accumulate(degerler)
+    oran = degerler / tepeler - 1
+    dip = int(np.argmin(oran))
+    tepe = int(np.argmax(degerler[: dip + 1]))
+    return oran[dip] * 100, seri.index[tepe].date(), seri.index[dip].date()
+
+
+def reel_bagimsiz_kontrol():
+    """Reel ölçüleri tek TÜFE kuralının bağımsız yazımıyla sonuç dosyalarıyla karşılaştırır.
+
+    tufe.py kullanılmaz: ham TÜFE CSV'sinden "ay sonu + TUFE_YAYIN_GUNU gün ≤ H" ile yayımlanmış son ay
+    bulunur. H eğrinin son günüdür ve sonuç dosyasındaki reel_hesap_tarihi ile aynı olmalı. Her değer kendi
+    ayının TÜFE'siyle bölünür; reel dönem yayımlanmış son ayın son portföy gününde biter.
+    """
+    print()
+    print("7) Reel ölçüler (bağımsız yazım): reel CAGR, ay sonu ve günlük reel düşüş, 2022 reel getiri")
+    ham = pd.read_csv(evds_dosya_yolu("tufe"), index_col="Date", parse_dates=True)["Deger"]
+    aylik = pd.Series(ham.to_numpy(), index=[(t.year, t.month) for t in ham.index])
+    egriler = pd.read_csv(pb.egri_dosyasi("2006"), index_col="Date", parse_dates=True)
+    sonuc = pd.read_csv(pb.SONUC_DOSYASI, keep_default_na=False, na_values=[""])
+    yillik = pd.read_csv(pb.YILLIK_DOSYASI)
+    # portfoy_ozet'e verilecek TÜFE: aynı ham değerler, ay sonu tarihli
+    ozet_tufe = pd.Series(ham.to_numpy(), index=ham.index + pd.offsets.MonthEnd(0))
+    hata = 0
+    for ad in REEL_PORTFOYLERI:
+        egri = egriler[f"{ad}|yok|yillik"].dropna()
+        hesap = egri.index[-1]
+        yayimlanan = [(y, a) for y, a in aylik.index
+                      if pd.Timestamp(y, a, 1) + pd.DateOffset(months=1) - pd.Timedelta(days=1)
+                      + pd.Timedelta(days=TUFE_YAYIN_GUNU) <= hesap]
+        son_ay = max(yayimlanan)
+        reel_gunler = [(t.year, t.month) <= son_ay for t in egri.index]
+        egri_r = egri[reel_gunler]
+        tufe_r = pd.Series([aylik[(t.year, t.month)] for t in egri_r.index], index=egri_r.index)
+        reel = egri_r / tufe_r
+
+        yil = (egri_r.index[-1] - egri_r.index[0]).days / 365.25
+        reel_cagr = ((reel.iloc[-1] / reel.iloc[0]) ** (1 / yil) - 1) * 100
+        ay_sonu = reel[[i == len(reel) - 1 or reel.index[i].month != reel.index[i + 1].month for i in range(len(reel))]]
+        beklenen_ay_sonu, beklenen_gunluk = elle_dusus(ay_sonu), elle_dusus(reel)
+
+        s = sonuc[(sonuc.calisma == "2006") & (sonuc.portfoy == ad) & (sonuc.filtre == "yok")
+                  & (sonuc.dengeleme == "yillik") & (sonuc.donem == "tam")].iloc[0]
+        ozet = portfoy_ozet.reel_dusus_olc(ad, "2006", ozet_tufe, s["reel_hesap_tarihi"])
+        y = yillik[(yillik.calisma == "2006") & (yillik.portfoy == ad) & (yillik.filtre == "yok")
+                   & (yillik.dengeleme == "yillik") & (yillik.yil == REEL_YIL)].iloc[0]
+        once = reel[reel.index.year == REEL_YIL - 1].iloc[-1]
+        reel_yil = (reel[reel.index.year == REEL_YIL].iloc[-1] / once - 1) * 100
+
+        kontroller = [
+            ("H ve reel son gün", pd.Timestamp(s["reel_hesap_tarihi"]) == hesap
+             and pd.Timestamp(s["reel_son_gun"]) == egri_r.index[-1],
+             f"elle {hesap.date()} / {egri_r.index[-1].date()}, dosya {s['reel_hesap_tarihi']} / {s['reel_son_gun']}"),
+            ("Reel CAGR", abs(reel_cagr - s["reel_cagr_yuzde"]) < 1e-6,
+             f"elle {reel_cagr:.6f}, dosya {s['reel_cagr_yuzde']:.6f}"),
+            ("Ay sonu reel düşüş", abs(beklenen_ay_sonu[0] - ozet["ay_sonu"][0]) < 1e-6
+             and beklenen_ay_sonu[1:] == ozet["ay_sonu"][1:3],
+             f"elle {beklenen_ay_sonu[0]:.4f} ({beklenen_ay_sonu[1]} > {beklenen_ay_sonu[2]}), "
+             f"özet {ozet['ay_sonu'][0]:.4f}"),
+            ("Günlük reel düşüş", abs(beklenen_gunluk[0] - ozet["gunluk"][0]) < 1e-6
+             and beklenen_gunluk[1:] == ozet["gunluk"][1:3],
+             f"elle {beklenen_gunluk[0]:.4f} ({beklenen_gunluk[1]} > {beklenen_gunluk[2]}), "
+             f"özet {ozet['gunluk'][0]:.4f}"),
+            (f"{REEL_YIL} reel getiri", abs(reel_yil - y["reel_getiri_yuzde"]) < 1e-6,
+             f"elle {reel_yil:.6f}, dosya {y['reel_getiri_yuzde']:.6f}"),
+        ]
+        for baslik, tamam, ayrinti in kontroller:
+            hata += not tamam
+            print(f"   [{'GEÇTİ' if tamam else 'KALDI'}] {ad} {baslik}: {ayrinti}")
+    return hata
+
+
 def main():
     """Tüm portföy doğrulamalarını çalıştırır; biri bile kalırsa hata koduyla çıkar."""
     veriler, dolar, kur_satirlari = pb.girdileri_hazirla()
@@ -260,6 +340,7 @@ def main():
     hata += kur_kurali_kontrol(veriler, dolar)
     hata += gelecek_kontrol(veriler, dolar, kur_satirlari)
     hata += emir_zamani_kontrol(veriler, dolar, kur_satirlari)
+    hata += reel_bagimsiz_kontrol()
 
     print()
     if hata == 0:

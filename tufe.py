@@ -8,8 +8,9 @@ enflasyonunu sıfır saymak olurdu; bu yüzden yapılmaz (tasarım turu 2, 27.11
 
 Geleceğe bakmaz: sonuç yalnızca hesap tarihine kadar yayımlanmış TÜFE satırlarına bağlıdır.
 
-Şimdilik yalnızca dashboard kullanır. Backtest betikleri (portfoy_backtest.tufe_degeri,
-portfoy_ozet.yayimlanmis_tufe) Parça 0'da bu modüle bağlanacak; o zamana kadar değişmez.
+Bütün reel hesaplar bu modülü kullanır: dashboard (reel_carpan) ve backtest'ler (reel_kesit; portfoy_backtest,
+portfoy_ozet, arac_maliyet, analiz_saglamlik). Backtest'lerde hesap tarihi koşunun takvim bitişidir.
+Vergi matrahı endekslemesi (arac_maliyet.tufe_ay) ayrı bir kuraldır ve bu modüle bağlı değildir.
 """
 
 import pandas as pd
@@ -128,6 +129,28 @@ def reel_carpan(tarihler, tufe, hesap_tarihi):
             geciciler.append(False)
             aylar.append(pd.NaT)
     return pd.DataFrame({"tufe": degerler, "gecici": geciciler, "tufe_ayi": aylar}, index=tarihler)
+
+
+def reel_kesit(seri, tufe, hesap_tarihi):
+    """Seriyi reelleştirir; TÜFE'si hesap tarihinde yayımlanmamış (geçici) sondaki günleri düşürür.
+
+    Kural reel_carpan'ın kendisidir; bu fonksiyon yalnızca geçerli öneki keser ve böler.
+    Döndürür: (reel_seri, carpan). İkisi de yalnızca reel değeri olan günleri içerir ve seri ile aynı indeksi
+    taşır; carpan reel_carpan sütunlarıdır. Bütün günler geçiciyse ikisi de boştur.
+    Reel değeri olmayan ama geçici de olmayan bir gün (TÜFE serisinden önce ya da serideki ay boşluğunda)
+    TufeHatasi verir: sessiz NaN yoktur. Seri tarih sırasında olmalıdır.
+    """
+    if not seri.index.is_monotonic_increasing:
+        raise TufeHatasi("Reelleştirilecek seri tarih sırasında değil.")
+    carpan = reel_carpan(seri.index, tufe, hesap_tarihi)
+    carpan.index = seri.index
+    eksik = carpan["tufe"].isna() & ~carpan["gecici"]
+    if eksik.any():
+        ilk = pd.Timestamp(carpan.index[eksik.to_numpy()][0]).date()
+        raise TufeHatasi(f"{ilk} için TÜFE yok (seri TÜFE'den önce başlıyor ya da TÜFE serisinde ay boşluğu var).")
+    gecerli = carpan["tufe"].notna().to_numpy()
+    carpan = carpan[gecerli]
+    return seri[gecerli] / carpan["tufe"].to_numpy(), carpan
 
 
 def ay_adi(ay):
