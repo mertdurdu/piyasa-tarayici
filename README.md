@@ -42,6 +42,8 @@ Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döv
 | `yedek_ortak.py` | Şifreli yedeğin ortak parçaları: anlık görüntü, AES-256-GCM şifreleme ve çözme, güvenli dosya yazma |
 | `yedek_al.py` | Veritabanının şifreli yedeğini alır, tanımlı her klasöre yazar ve her dosyayı geri okuyarak doğrular |
 | `yedek_geri_yukle.py` | Yedeği çözüp kontrol eder; yeni bir dosyaya ya da onayla canlı veritabanının yerine yükler, `--kontrol` ile yalnızca karşılaştırır |
+| `aylik.py` | Aylık rutin sihirbazı: adımları sırayla, onaylı yürütür; yazmayı komutlar yapar |
+| `aylik.cmd` | Windows kısayolu: `.venv` Python'uyla `aylik.py` çalıştırır, sonda bekler |
 | `veritabani_dogrulama.py` | Geçici veritabanında örnek senaryoyu elle hesaplanmış değerlerle karşılaştırır; kısıtları, geleceğe bakmayı, yedekleme ve geri yüklemeyi test eder |
 | `tests/` | pytest testleri: `veritabani_dogrulama.py`'yi çalıştıran test, Hypothesis özellik testleri, `denetci_kontrol.py` testleri (bkz. "Geliştirme ve CI") |
 | `denetci_kontrol.py` | Denetçinin sızıntı kontrolleri: `.env` anahtarı ve `config_yerel.py` değerleri git'e girecek dosyalarda geçiyor mu; değer yazdırmaz |
@@ -395,6 +397,70 @@ python yedek_al.py                  # şifreli yedek (bkz. "Şifreli yedek")
 Diğer komutlar: `alis`, `satis`, `yatir`, `cek`, `masraf`, `aktar`, `kar-payi`, `vade-ac`, `vade-kapat`, `fiyat-sil <no>`, `iptal <no>`, `liste`, `ayak-ekle`, `strateji-sil <başlangıç tarihi>`. Hepsi için: `python islem_ekle.py -h`.
 
 Komutlar eksik bilgileri sırayla sorar ve her girdiyi hemen doğrular. Kayıt önce kaydedilmeden denetlenir; bu denetimde bütün kurallar ve veritabanı kısıtları çalışır. Ardından özet ve işlem sonrası bakiyeler gösterilir. Onay sorusunun varsayılan cevabı "hayır"dır. Ondalık ayırıcı virgüldür (`2,75`); nokta, binlik ayırıcı ve işaret kabul edilmez.
+
+### Aylık rutin: aylik.cmd
+
+`aylik.cmd` (ya da `python aylik.py`) aylık işleri sırayla yürüten sihirbazdır. Veritabanına
+kendisi yazmaz: her kaydı mevcut komutlar (`islem_ekle.py`, `fiyat_yukle.py`, `yedek_al.py`)
+kendi özetleri ve onaylarıyla yazar. Yazan her adımdan önce `(e/h/atla) [h]` sorulur: `e` komutu
+çalıştırır, `atla` adımı geçip sonra çalıştırılacak komutu not eder, `h` ya da boş cevap
+sihirbazı durdurur. Ağ isteği yoktur. Kapanış özeti yalnızca ekrana yazılır.
+
+```powershell
+aylik.cmd               # ay sonu
+aylik.cmd on-bes        # ayın 15'i: gelir, girişler, isteğe bağlı durum raporu, yedek
+aylik.cmd fiyat         # yalnızca elle fiyatlar (metal, coin), durum raporu, yedek
+aylik.cmd --prova       # hiçbir şey çalıştırmadan adımları ve komutları yazar (her modla)
+```
+
+`aylik.cmd` sanal ortamın Python'unu (`.venv\Scripts\python.exe`) doğrudan çağırır;
+etkinleştirme gerekmez, argümanlar aynen geçer. Sanal ortam yoksa anlaşılır bir mesajla durur.
+Pencere sonda her zaman bekler. Sihirbaz gerçek bir terminal ister; yoksa başlamaz.
+
+Ay sonu adımları: ön kontrol (sanal ortam, veritabanı ve şema, son yedek, dolan vadeler), gelir
+(`yatir`), dolan vade için kâr payı (`kar-payi`), bu dönemin girişleri (salt okuma), vadesiz
+hesap mutabakatı, TEFAS dosyası, kuru denetim ve yükleme, metal ve coin fiyatları, durum
+raporu, isteğe bağlı yeni para hesabı, yedek. Tam liste ve komutlar: `aylik.cmd --prova`.
+
+- **Durma:** `h`, Ctrl+C ya da hata veren bir komuttan sonra `devam` yazılmaması sihirbazı
+  durdurur. Girilen kayıtlar geri alınmaz; kalan adımların komutları ve uygun mod (ör.
+  `aylik.cmd fiyat`) ekrana yazılır. Sihirbaz yeniden çalışınca girilen yatırma ve vadesiz
+  hesap hareketleri "Bu dönemin girişleri" adımında, fiyatlar fiyat adımlarında "son fiyat"
+  olarak görünür; aynı kaydı ikinci kez girmeyin.
+- **Sayı biçimi:** Virgül ondalıktır; nokta ve binlik ayırıcı yazılmaz: `12500`, `2,926`.
+  Binance gibi ekranlarda `2.926` 2926 demektir: `2926` yazın; `2,926` yazarsanız fiyat 1000
+  kat küçük olur. Noktalı girdi reddedilir; binlik ayırıcı gibi duran girdide ileti iki okumayı
+  da gösterir. Elle fiyat özeti önceki fiyatı, tarihini ve oranı gösterir; oran 5 kattan büyük
+  ya da 1/5 kattan küçükse UYARI yazar (yalnızca uyarı; onay yine sorulur, varsayılan "hayır").
+- **Elle fiyatın tarihi:** Fiyatı gördüğünüz günün tarihi. Ay sonu değerlemesi için altın
+  fiyatını ayın son günü gündüz girin; kaçırdıysanız bugünün tarihiyle girin, geçmiş tarihe
+  yazmayın (değerleme geleceğe bakmaz). Bankalar gece makası açabilir; fiyata gündüz bakın.
+- **Mutabakat:** Her vadesiz hesap için sistem bakiyesi gösterilir, bankadaki bakiye girilir ve
+  fark (sistem − banka) yalnızca bilgi olarak yazılır. Fark sıfırdan büyükse önce kaydedilmemiş
+  aktarım, alış ya da masraf olup olmadığına bakın; çekme (`cek`) yalnızca onayla girilir.
+  Bankada fazla para varsa çekme önerilmez (kaydedilmemiş gelir ya da kâr payı olabilir);
+  hesap "çözülmedi" olarak özete yazılır ve sihirbaz `devam` yazılmadıkça durur.
+- **TEFAS dosyası:** TEFAS'tan CSV'yi tarayıcıyla indirin; dosyayı Excel'de açıp kaydetmeyin.
+  Sihirbaz İndirilenler ve `data\fonlar` klasörlerindeki `.csv` dosyalarının yalnızca başını
+  okur, başlığı TEFAS biçimine uyanları dışa aktarım zamanına göre sıralar ve en yenisini önerir.
+  Onaylanırsa dosya `data\fonlar\tefas_YYYY_AA.csv` adıyla (dosyadaki son tarihin ayı)
+  kopyalanır; var olan dosyanın üzerine yazılmaz. Kuru denetimin çıkış koduna göre (bkz.
+  "Fiyat yükleme") gerçek yükleme ayrı onayla önerilir (0), uyarıyla sorulur (3) ya da
+  önerilmez (4: zaten güncel, 1: hata).
+- **İndirilenler klasörü:** Sırasıyla `config_yerel.py`'deki isteğe bağlı `INDIRILENLER_KLASORU`
+  (örnek: `INDIRILENLER_KLASORU = r"D:\Indirilenler"`), Windows'un bilinen İndirilenler klasörü,
+  ev klasöründeki `Downloads`; hiçbiri yoksa sorulur. Hangisinin kullanıldığı ekrana yazılır.
+- **Yedek:** Klasörler `config.py`'deki `YEDEK_KLASORLERI`'nden gelir (varsayılan OneDrive
+  içinde `PiyasaTarayiciYedek`; `config_yerel.py` ile değiştirilebilir). Yedekten sonra yeni
+  `.ptyedek` dosyasının tam yolu yazılır. Dosyayı Google Drive'daki `PiyasaTarayiciYedek`
+  klasörüne kopyalayın, kesmeyin (bkz. "Yedeğin makine dışı kopyası"). Windows'ta onayla klasör
+  Explorer'da açılır. Şubat, mayıs, ağustos ve kasımda geri yükleme provası hatırlatılır.
+- **Yeni para:** İsteğe bağlı; `portfoy_durum.py --yeni-para` hesabını gösterir (hesaptır,
+  tavsiye değildir). Alış ve aktarımı sihirbaz çalıştırmaz: `python islem_ekle.py alis` ya da
+  `python islem_ekle.py aktar`.
+
+`tests/test_aylik.py` sihirbazı gerçek alt süreç açmadan, komutları taklit ederek dener: adım
+sırası, onay ve durma, çıkış kodlarına tepki, dosya seçimi ve kopya, salt okuma ve açılan dosyalar.
 
 ### Yapı
 
