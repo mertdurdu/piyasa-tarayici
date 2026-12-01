@@ -2028,8 +2028,8 @@ def fiyat_yukleme(s, ana_klasor):
               f"{kod}: {cikti}")
     dokum_yuklu = dokum(yol)
     kod, cikti = fiyat_komutu(["--veritabani", yol, "tefas", UYDURMA_TEFAS], [])
-    s.kontrol("tefas ikinci kez: 6 atlandı, yazılacak yok, döküm aynı",
-              kod == 0 and "Aynı değerle zaten var (atlanacak): 6" in cikti and dokum(yol) == dokum_yuklu, cikti)
+    s.kontrol("tefas ikinci kez: 6 atlandı, yazılacak yok (çıkış 4), döküm aynı",
+              kod == 4 and "Aynı değerle zaten var (atlanacak): 6" in cikti and dokum(yol) == dokum_yuklu, cikti)
     b = vt.baglan(yol)
     try:
         satirlar = b.execute("SELECT kaynak_ayrinti, dosya_sha256 FROM fiyatlar WHERE kaynak = ?",

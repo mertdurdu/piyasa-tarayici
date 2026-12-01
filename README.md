@@ -493,6 +493,19 @@ Okunan satır: 3990; eşlenen fonlara ait: 21
 | "Uyarı: … TEFAS kodu tanımlı değil" | `python islem_ekle.py piyasa-kodu` ile girin |
 | "Uyarı: … dosyada yok" | TEFAS'ta fon türü filtresini kontrol edip yeniden indirin |
 
+**Çıkış kodları** (`--kuru` ile ve onaylı çalıştırmada aynı; `aylik.py` bunlara göre
+karar verir):
+
+| Kod | Anlamı |
+|---|---|
+| 0 | Hata yok, uyarı yok, yazılacak fiyat var |
+| 1 | Hata (yukarıdaki tablo); hiçbir şey yazılmadı |
+| 3 | Hata yok ama "Uyarı:" satırı var (eşlenmemiş ya da dosyada olmayan fon, eşlenen fon yok) |
+| 4 | Hata yok, uyarı yok, yazılacak yeni fiyat yok (zaten güncel) |
+
+Onay sorusuna "h" denmesi kodu değiştirmez; kod, kaydetmeden yapılan denetimin sonucudur.
+Fiyatın yazılıp yazılmadığı ekrandaki "Kaydedildi" satırından anlaşılır.
+
 ### Doğrulama
 
 `veritabani_dogrulama.py` her testi geçici bir klasörde, uydurma sayılarla kurulmuş yeni bir veritabanında çalıştırır. Gerçek veritabanına ve `data/` klasörüne dokunmaz, `calistir.py`'nin son adımıdır. Kapsadığı testler:

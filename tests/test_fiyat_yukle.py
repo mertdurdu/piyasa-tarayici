@@ -287,7 +287,7 @@ def test_komut_kuru_onay_hayir_ve_evet(b):
     assert "Kaydedilmedi." in cikti and dokum(b) == once
     cikti = calistir(b, ["tefas", UYDURMA], ["e"], beklenen_kod=0)
     assert "Kaydedildi: 3 fiyat yazıldı, 0 atlandı." in cikti
-    cikti = calistir(b, ["tefas", UYDURMA], [], beklenen_kod=0)
+    cikti = calistir(b, ["tefas", UYDURMA], [], beklenen_kod=4)
     assert "Aynı değerle zaten var (atlanacak): 3" in cikti and "Yazılacak yeni fiyat yok." in cikti
 
 
@@ -397,3 +397,80 @@ def test_h5_cakismada_dokum_degismez(kayitlar, data):
         assert dokum(b) == once
     finally:
         b.close()
+
+
+# ---------------------------------------------------------------------------
+# D3: çıkış kodları 0 / 1 / 3 / 4 (kuru ve gerçek çalıştırmada aynı)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("uyari, yazilacak, kod", [(0, 1, 0), (0, 0, 4), (1, 0, 3), (2, 5, 3)])
+def test_d3_cikis_kodu_kurali(uyari, yazilacak, kod):
+    assert fiyat_yukle.cikis_kodu(uyari, yazilacak) == kod
+
+
+@pytest.mark.parametrize("kuru", [True, False])
+def test_d3_uyarisiz_yazilacak_var_0_guncel_4(b, kuru):
+    pk.piyasa_kodu_belirle(b, "FON_A", "FFF")
+    ek, cevap = (["--kuru"], []) if kuru else ([], ["h"])
+    cikti = calistir(b, ["tefas", UYDURMA, *ek], cevap, beklenen_kod=0)
+    assert "Uyarı:" not in cikti and "Yazılacak: 3" in cikti
+    pk.fiyatlari_yukle(b, "tefas_dosya", [pf(b, "FON_A", t, f) for t, f in
+                                          [("2026-10-01", 123_456_700), ("2026-10-02", 124_706_700),
+                                           ("2026-10-05", 125_956_700)]], bugun=BUGUN)
+    cikti = calistir(b, ["tefas", UYDURMA, *ek], [], beklenen_kod=4)
+    assert "Yazılacak: 0" in cikti and "Uyarı:" not in cikti
+
+
+@pytest.mark.parametrize("kuru", [True, False])
+def test_d3_eslenen_fon_yok_3(b, kuru):
+    cikti = calistir(b, ["tefas", UYDURMA, *(["--kuru"] if kuru else [])], [], beklenen_kod=3)
+    assert "Uyarı: Eşlenen fon yok." in cikti and "Yazılacak: 0" in cikti
+
+
+def test_d3_eslenmemis_elde_fon_3_onayla_yazilir_kod_yine_3(b):
+    islemli_senaryo(b)                      # FON_A elde, eşlenmemiş
+    pk.piyasa_kodu_belirle(b, "FON_B", "GGG")
+    cikti = calistir(b, ["tefas", UYDURMA, "--kuru"], [], beklenen_kod=3)
+    assert "Uyarı: FON_A (fon) varlığının TEFAS kodu tanımlı değil" in cikti
+    once = dokum(b)
+    cikti = calistir(b, ["tefas", UYDURMA], ["h"], beklenen_kod=3)   # ret kodu değiştirmez
+    assert "Kaydedilmedi." in cikti and dokum(b) == once
+    cikti = calistir(b, ["tefas", UYDURMA], ["e"], beklenen_kod=3)
+    assert "Kaydedildi: 3 fiyat yazıldı" in cikti
+
+
+def test_d3_eslenen_fon_dosyada_yok_3(b):
+    islemli_senaryo(b)
+    pk.piyasa_kodu_belirle(b, "FON_A", "ZZZ")  # elde, dosyada yok
+    cikti = calistir(b, ["tefas", UYDURMA, "--kuru"], [], beklenen_kod=3)
+    assert "Uyarı: ZZZ kodlu fon (FON_A) dosyada yok" in cikti
+
+
+def test_d3_pay_sifir_tutarlilik_uyarisi_3(b, tmp_path):
+    dosya = tmp_path / "pay_sifir.csv"
+    with open(UYDURMA, "rb") as f:
+        dosya.write_bytes(f.read().replace(b'"25,5",250000.00,45,"6375000,00"', b'"25,5",0.00,45,"6375000,00"'))
+    pk.piyasa_kodu_belirle(b, "FON_A", "GGG")
+    cikti = calistir(b, ["tefas", str(dosya), "--kuru"], [], beklenen_kod=3)
+    assert "Uyarı: GGG 2026-10-01: pay sayısı ya da toplam değer sıfır" in cikti
+
+
+def test_d3_hata_1_vazgecme_0(b):
+    pk.piyasa_kodu_belirle(b, "FON_A", "HHH")  # sıfır fiyatlı fon: hata
+    calistir(b, ["tefas", UYDURMA, "--kuru"], [], beklenen_kod=1)
+    pk.piyasa_kodu_belirle(b, "FON_A", "FFF")
+
+    def vazgec(_soru=""):
+        raise KeyboardInterrupt
+
+    yol = b.execute("PRAGMA database_list").fetchone()["file"]
+    eski = builtins.input
+    builtins.input = vazgec
+    cikti = io.StringIO()
+    try:
+        with redirect_stdout(cikti):
+            fiyat_yukle.main(["--veritabani", yol, "tefas", UYDURMA], bugun=BUGUN)  # SystemExit yok: 0
+    finally:
+        builtins.input = eski
+    assert "Vazgeçildi, kayıt yapılmadı." in cikti.getvalue()
