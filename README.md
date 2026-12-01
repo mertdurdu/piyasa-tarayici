@@ -876,7 +876,7 @@ gitleaks 8.30.1 kullanılır. Resmî sürüm sayfasından indirilir, SHA-256'sı
 - **pytest** (Linux ve Windows): `tests/` klasörünü çalıştırır. `veritabani_dogrulama.py` da bu testlerden biridir.
 - **pip-audit** (Linux): `requirements-kilit.txt`'i, yani dolaylı bağımlılıklar dahil bütün Python paketlerini tarar.
 - **arayuz** (Linux): `npm ci` (kurulum betikleri `arayuz/.npmrc` ile kapalı), `npm audit --audit-level=high`, OpenAPI tiplerinin güncelliği (`npm run tip` sonrası `git diff`), `tsc --noEmit`, Vitest, derleme.
-- **uctan-uca** (Linux): Arayüzü derler, Playwright Chromium'u kurar, `baslat.py --demo` ile uydurma veriyle sayfayı açar; konsol hatası ve `127.0.0.1` dışına istek olmadığını denetler. Ardından aynı denetimleri kısa geçmişli demoyla (`baslat.py --demo --senaryo kisa`, `playwright.kisa.config.ts`) yapar; port sabit olduğu için iki çalışma art arda gelir. Windows'ta çalışmaz (dakika maliyeti).
+- **uctan-uca** (Linux): Arayüzü derler, Playwright Chromium'u kurar, `baslat.py --demo` ile uydurma veriyle sayfayı açar; konsol hatası ve `127.0.0.1` dışına istek olmadığını denetler. Ardından aynı denetimleri kısa geçmişli demoyla (`baslat.py --demo --senaryo kisa`, `playwright.kisa.config.ts`) yapar; port sabit olduğu için iki çalışma art arda gelir. Demo günü sabittir: Playwright yapılandırmaları `PIYASA_DEMO_BUGUN` ortam değişkenini verir (ana demo 2026-11-26, kısa demo 2026-11-29), böylece sonuç takvime bağlı değildir. `baslat.py` bu değişkeni yalnızca `--demo` ile okur; gerçek veriyle ayarlıysa yok sayar ve uyarı yazar. Windows'ta çalışmaz (dakika maliyeti).
 
 İş akışı yalnızca okuma yetkisiyle çalışır ve hiç secret kullanmaz. Action'lar tam commit SHA'sıyla sabitlenmiştir. CI yalnızca Python 3.14'te test eder.
 

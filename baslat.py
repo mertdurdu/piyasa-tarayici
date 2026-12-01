@@ -9,12 +9,16 @@ Kullanım:
     python baslat.py --gelistirme  Vite geliştirme sunucusuna (127.0.0.1:5173) CORS izni verir
     python baslat.py --logo-listesi          yerel logo klasörü için beklenen dosya adları (sunucu açmaz)
 
+PIYASA_DEMO_BUGUN=YYYY-AA-GG ortam değişkeni yalnızca --demo ile okunur: demo verisi ve API o günü "bugün" sayar
+(uçtan uca testler takvimden bağımsız olsun diye). Gerçek veriyle ayarlıysa yok sayılır ve uyarı yazılır.
+
 Sunucu yalnızca 127.0.0.1'e bağlanır; başka bir adres kodda reddedilir. Port doluysa açık bir mesajla durur,
 başka porta geçmez. Kapatmak için Ctrl+C.
 """
 
 import argparse
 import os
+import re
 import shutil
 import socket
 import sys
@@ -22,6 +26,7 @@ import tempfile
 import threading
 import time
 import webbrowser
+from datetime import date
 from pathlib import Path
 
 import uvicorn
@@ -36,6 +41,31 @@ YEREL_ADRES = "127.0.0.1"
 DEMO_ONEKI = "piyasa_demo_"
 # Demo klasöründe bulunabilecek dosyalar; başka dosya varsa klasör temizlenmez
 DEMO_DOSYALARI = {"demo.db", "demo.db-wal", "demo.db-shm", "demo.db-journal", "tufe_demo.csv"}
+DEMO_BUGUN_DEGISKENI = "PIYASA_DEMO_BUGUN"
+# Yalnızca ASCII rakam (\d başka yazı sistemlerinin rakamlarını da kabul eder); fullmatch ile kullanılır
+_ISO_GUN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+def demo_bugun_oku(demo, ortam=None):
+    """PIYASA_DEMO_BUGUN'dan sabit "bugün" (date) ya da None.
+
+    Yalnızca demo modunda okunur. Gerçek veriyle ayarlıysa yok sayılır, stderr'e uyarı yazılır ve None döner
+    (gerçek veride tarih hep date.today). Biçim YYYY-AA-GG değilse ya da geçerli bir gün değilse ValueError.
+    """
+    deger = (os.environ if ortam is None else ortam).get(DEMO_BUGUN_DEGISKENI, "").strip()
+    if not deger:
+        return None
+    if not demo:
+        print(f"Uyarı: {DEMO_BUGUN_DEGISKENI} yalnızca --demo ile kullanılır; gerçek veriyle yok sayıldı, "
+              "bugünün tarihi kullanılıyor.", file=sys.stderr)
+        return None
+    try:
+        if not _ISO_GUN.fullmatch(deger):
+            raise ValueError
+        return date.fromisoformat(deger)
+    except ValueError:
+        raise ValueError(f"{DEMO_BUGUN_DEGISKENI} YYYY-AA-GG biçiminde geçerli bir gün olmalı, "
+                         "örnek: 2026-11-26") from None
 
 
 def eski_demolari_temizle(kok=None):
@@ -164,6 +194,12 @@ def main(argv=None):
             return 1
         return 0
 
+    try:
+        sabit_bugun = demo_bugun_oku(args.demo)
+    except ValueError as hata:
+        print(hata, file=sys.stderr)
+        return 1
+
     if not port_bos_mu(DASHBOARD_HOST, DASHBOARD_PORT):
         print(f"Port {DASHBOARD_PORT} dolu: {DASHBOARD_HOST}:{DASHBOARD_PORT} başka bir program tarafından "
               "kullanılıyor (açık kalmış bir dashboard olabilir). Onu kapatıp yeniden deneyin.", file=sys.stderr)
@@ -174,10 +210,14 @@ def main(argv=None):
         if args.demo:
             eski_demolari_temizle()
             demo_klasoru = tempfile.mkdtemp(prefix=DEMO_ONEKI)
+            # Sabit gün yoksa demo_olustur ve Ayar kendi varsayılanını (date.today) kullanır
+            ek = {} if sabit_bugun is None else {"bugun": sabit_bugun}
             yollar = demo_veri.demo_olustur(demo_klasoru, senaryo=args.senaryo or "varsayilan",
-                                            tampon=False if args.tamponsuz else None)
+                                            tampon=False if args.tamponsuz else None, **ek)
+            if sabit_bugun is not None:
+                ek = {"bugun": lambda: sabit_bugun}
             ayar = api.Ayar(vt_yolu=yollar.vt_yolu, tufe_yolu=yollar.tufe_yolu, tampon_kurus=yollar.tampon_kurus,
-                            demo=True, gelistirme=args.gelistirme)
+                            demo=True, gelistirme=args.gelistirme, **ek)
         else:
             try:
                 tampon = api.tampon_kurus_coz(config.NAKIT_TAMPONU_TL)
@@ -192,6 +232,8 @@ def main(argv=None):
         kip = "salt okuma"
         if args.demo:
             kip = "DEMO, uydurma veri" + (f", senaryo {args.senaryo}" if args.senaryo else "")
+            if sabit_bugun is not None:
+                kip += f", bugün sabit {sabit_bugun.isoformat()}"
         print(f"Dashboard: {adres} ({kip}). Kapatmak için Ctrl+C.")
         if not args.tarayicisiz:
             threading.Thread(target=_tarayiciyi_ac, args=(sunucu, adres), daemon=True).start()

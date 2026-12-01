@@ -595,3 +595,94 @@ def test_demo_kisa_tamponsuz_baslatma(monkeypatch, tmp_path):
     assert olusturulan == {"senaryo": "kisa", "tampon": False}
     assert SahteSunucu.son.ayar.host == "127.0.0.1"
     assert not klasor.exists()
+
+
+# ---------------------------------------------------------------------------
+# baslat.py: PIYASA_DEMO_BUGUN (yalnızca demo; uçtan uca testleri takvimden bağımsız yapar)
+# ---------------------------------------------------------------------------
+
+
+def _ayar_yakala(monkeypatch):
+    """api.uygulama_olustur'a verilen Ayar'ı kaydeder; uygulama gerçek fonksiyonla kurulur."""
+    yakalanan = []
+    gercek = api.uygulama_olustur
+
+    def kaydet(ayar):
+        yakalanan.append(ayar)
+        return gercek(ayar)
+
+    monkeypatch.setattr(baslat.api, "uygulama_olustur", kaydet)
+    return yakalanan
+
+
+def test_demo_bugun_degiskeni_demoda_veri_ve_apiye_gecer(monkeypatch, tmp_path, capsys):
+    klasor = tmp_path / "demo"
+    klasor.mkdir()
+    sabit = date(2026, 12, 10)  # ayın 1–15'i: kısa senaryoda "Ay" varsayılan
+    olusturulan = {}
+    gercek = demo_veri.demo_olustur
+
+    def kaydet(k, **ek):
+        olusturulan.update(ek)
+        return gercek(k, **ek)
+
+    cevaplar = []
+
+    class IstekAtanSunucu(SahteSunucu):
+        def run(self):
+            # Sunucu kapanmadan (demo klasörü silinmeden) API'ye sorulur
+            cevaplar.append(TestClient(self.ayar.app, base_url=TEMEL).get("/api/genel-bakis").json())
+
+    monkeypatch.setenv(baslat.DEMO_BUGUN_DEGISKENI, sabit.isoformat())
+    monkeypatch.setattr(baslat.tempfile, "mkdtemp", lambda prefix: str(klasor))
+    monkeypatch.setattr(baslat, "eski_demolari_temizle", lambda: 0)
+    monkeypatch.setattr(baslat.demo_veri, "demo_olustur", kaydet)
+    monkeypatch.setattr(baslat.uvicorn, "Server", IstekAtanSunucu)
+    monkeypatch.setattr(baslat, "port_bos_mu", lambda host, port: True)
+    ayarlar = _ayar_yakala(monkeypatch)
+    assert baslat.main(["--demo", "--senaryo", "kisa", "--tarayicisiz"]) == 0
+    assert olusturulan == {"senaryo": "kisa", "tampon": None, "bugun": sabit}
+    assert ayarlar[0].demo and ayarlar[0].bugun() == sabit
+    assert cevaplar[0]["varsayilan_donem"] == "ay"
+    assert "bugün sabit 2026-12-10" in capsys.readouterr().out
+    assert not klasor.exists()
+
+
+def test_demo_bugun_degiskeni_gercek_veride_yok_sayilir(monkeypatch, capsys):
+    """Gerçek veriyle (demo değil) değişken ayarlı olsa bile tarih date.today kalır ve uyarı yazılır. Sunucu
+    sahte; config.VERITABANI_YOLU conftest'te geçici, var olmayan bir yola yönlendirilmiştir (açılmaz)."""
+
+    def yasak(*_a, **_k):
+        raise AssertionError("gerçek veri modunda demo verisi üretilmemeli")
+
+    monkeypatch.setenv(baslat.DEMO_BUGUN_DEGISKENI, "2026-12-10")
+    monkeypatch.setattr(baslat.demo_veri, "demo_olustur", yasak)
+    monkeypatch.setattr(baslat.uvicorn, "Server", SahteSunucu)
+    monkeypatch.setattr(baslat, "port_bos_mu", lambda host, port: True)
+    monkeypatch.setattr(config, "NAKIT_TAMPONU_TL", None)
+    ayarlar = _ayar_yakala(monkeypatch)
+    assert baslat.main(["--tarayicisiz"]) == 0
+    assert not ayarlar[0].demo and ayarlar[0].bugun == date.today
+    err = capsys.readouterr().err
+    assert "PIYASA_DEMO_BUGUN yalnızca --demo ile kullanılır; gerçek veriyle yok sayıldı" in err
+
+
+@pytest.mark.parametrize("deger", ["2026-13-01", "2026-02-30", "26-11-2026", "20261126", "2026-11-26T00:00",
+                                   "2026-11-2", "٢٠٢٦-١١-٢٦", "dün"])
+def test_demo_bugun_degiskeni_gecersizse_durur(deger, monkeypatch, capsys):
+    def yasak(*_a, **_k):
+        raise AssertionError("geçersiz günle demo üretilmemeli, port denetlenmemeli")
+
+    monkeypatch.setenv(baslat.DEMO_BUGUN_DEGISKENI, deger)
+    monkeypatch.setattr(baslat.demo_veri, "demo_olustur", yasak)
+    monkeypatch.setattr(baslat, "port_bos_mu", yasak)
+    monkeypatch.setattr(baslat.uvicorn, "Server", yasak)
+    assert baslat.main(["--demo", "--tarayicisiz"]) == 1
+    assert "PIYASA_DEMO_BUGUN YYYY-AA-GG biçiminde geçerli bir gün olmalı" in capsys.readouterr().err
+
+
+def test_demo_bugun_oku():
+    assert baslat.demo_bugun_oku(True, {}) is None
+    assert baslat.demo_bugun_oku(True, {"PIYASA_DEMO_BUGUN": "  "}) is None
+    assert baslat.demo_bugun_oku(True, {"PIYASA_DEMO_BUGUN": " 2027-03-01 "}) == date(2027, 3, 1)
+    assert baslat.demo_bugun_oku(False, {}) is None

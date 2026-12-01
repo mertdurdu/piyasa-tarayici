@@ -51,6 +51,8 @@ os.makedirs(SAHTE_ONEDRIVE)
 for _ad in ONEDRIVE_DEGISKENLERI:
     os.environ[_ad] = SAHTE_ONEDRIVE
 config.VERITABANI_YOLU = os.path.join(OTURUM_KLASORU, "yok", "portfoy.db")
+# Kabukta ayarlı kalmış demo günü (baslat.py) testlere sızmasın; gereken testler kendisi verir
+os.environ.pop("PIYASA_DEMO_BUGUN", None)
 config.YEDEK_KLASORLERI = [os.path.join(OTURUM_KLASORU, "yedek")]
 
 
