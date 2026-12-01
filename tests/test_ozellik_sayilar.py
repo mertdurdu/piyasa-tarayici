@@ -172,3 +172,53 @@ def test_sifir_ya_da_eksi_agirlik_reddedilir(agirliklar):
     """c4."""
     with pytest.raises(vt.VeritabaniHatasi):
         vt.agirlik_bp(agirliklar)
+
+
+# --- D1: noktalı girdinin iletisi (kabul/ret kararı değişmez) ----------------
+
+
+def _eski_ondalik_coz(metin, ondalik):
+    """D1'den önceki ondalik_coz'un birebir kopyası (yalnızca karşılaştırma için)."""
+    metin = (metin or "").strip()
+    if "." in metin:
+        raise vt.GirdiHatasi("nokta")
+    eslesme = re.compile(r"^([0-9]+)(?:,([0-9]+))?$").match(metin)
+    if not eslesme:
+        raise vt.GirdiHatasi("sayı değil")
+    tam, kesir = eslesme.group(1), eslesme.group(2) or ""
+    if len(kesir) > ondalik:
+        raise vt.GirdiHatasi("ondalık")
+    return int(tam) * 10**ondalik + int(kesir.ljust(ondalik, "0") or 0)
+
+
+@pytest.mark.parametrize("metin, beklenen", [
+    ("2.926", "'2.926': Nokta binlik ayırıcı gibi görünüyor. Binlikse 2926, ondalıksa 2,926 yazın."),
+    (" 12.500 ", "'12.500': Nokta binlik ayırıcı gibi görünüyor. Binlikse 12500, ondalıksa 12,500 yazın."),
+    ("1.234.567", "'1.234.567': Nokta binlik ayırıcı gibi görünüyor. Binlikse 1234567 yazın."),
+    ("1.234,56", "'1.234,56': Nokta binlik ayırıcı gibi görünüyor. Binlikse 1234,56 yazın."),
+    ("2.75", "'2.75': ondalık ayırıcı olarak virgül kullanın, nokta kullanmayın (örnek: 2,75)."),
+    ("1234.567", "'1234.567': ondalık ayırıcı olarak virgül kullanın, nokta kullanmayın (örnek: 2,75)."),
+    ("1.2345", "'1.2345': ondalık ayırıcı olarak virgül kullanın, nokta kullanmayın (örnek: 2,75)."),
+])
+@pytest.mark.parametrize("coz", [vt.tutar_coz, vt.fiyat_coz, vt.miktar_coz])
+def test_d1_noktali_girdi_iletisi(coz, metin, beklenen):
+    with pytest.raises(vt.GirdiHatasi) as hata:
+        coz(metin)
+    assert str(hata.value) == beklenen
+
+
+_BINLIK_GIBI = st.from_regex(r"\A[0-9]{1,3}(\.[0-9]{3}){1,3}(,[0-9]{1,9})?\Z")
+
+
+@pytest.mark.parametrize("ondalik", [0, 2, 4, 8])
+@given(metin=st.one_of(st.text(alphabet="0123456789,. \t+-a٣", max_size=16), _BINLIK_GIBI, st.text(max_size=8)))
+def test_d1_kabul_ret_kumesi_degismedi(ondalik, metin):
+    """D1 yalnızca iletiyi değiştirir: her metin için yeni fonksiyon eskisiyle aynı değeri verir ya da ikisi de
+    GirdiHatasi ile reddeder."""
+    try:
+        eski = _eski_ondalik_coz(metin, ondalik)
+    except vt.GirdiHatasi:
+        with pytest.raises(vt.GirdiHatasi):
+            vt.ondalik_coz(metin, ondalik)
+        return
+    assert vt.ondalik_coz(metin, ondalik) == eski

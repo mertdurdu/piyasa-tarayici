@@ -619,6 +619,24 @@ def kur(yol, hedef_surum=None):
 # \d yerine [0-9]: \d Unicode rakamlarını da kabul eder ("٣" -> 3, "１２" -> 12)
 _SAYI_DESENI = re.compile(r"^([0-9]+)(?:,([0-9]+))?$")
 _TARIH_DESENI = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+# Noktası binlik ayırıcı gibi duran girdi ("2.926", "1.234.567", "1.234,56"); yalnızca iletiyi seçer
+_BINLIK_DESENI = re.compile(r"^[0-9]{1,3}(\.[0-9]{3})+(,[0-9]+)?$")
+
+
+def _nokta_iletisi(metin):
+    """Noktalı girdinin hata iletisi. Binlik desenine uyan girdide iki okumayı da gösterir.
+
+    Gerekçe: Binance gibi ekranlarda "2.926" 2926 demektir; yalnızca "virgül kullanın" denirse kullanıcı
+    2,926 yazıp fiyatı 1000 kat küçük girebilir. Kabul ya da ret kararını değiştirmez.
+    """
+    if _BINLIK_DESENI.match(metin):
+        binlik = metin.replace(".", "")
+        if metin.count(".") == 1 and "," not in metin:
+            secenek = f"Binlikse {binlik}, ondalıksa {metin.replace('.', ',')} yazın."
+        else:
+            secenek = f"Binlikse {binlik} yazın."
+        return f"'{metin}': Nokta binlik ayırıcı gibi görünüyor. {secenek}"
+    return f"'{metin}': ondalık ayırıcı olarak virgül kullanın, nokta kullanmayın (örnek: 2,75)."
 
 
 def ondalik_coz(metin, ondalik):
@@ -629,7 +647,7 @@ def ondalik_coz(metin, ondalik):
     """
     metin = (metin or "").strip()
     if "." in metin:
-        raise GirdiHatasi(f"'{metin}': ondalık ayırıcı olarak virgül kullanın, nokta kullanmayın (örnek: 2,75).")
+        raise GirdiHatasi(_nokta_iletisi(metin))
     eslesme = _SAYI_DESENI.match(metin)
     if not eslesme:
         raise GirdiHatasi(f"'{metin}': sayı değil (yalnızca rakam ve en çok bir virgül; işaret ve binlik ayırıcı yok).")
