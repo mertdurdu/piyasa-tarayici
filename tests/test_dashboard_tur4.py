@@ -78,6 +78,27 @@ def test_kisa_gecmiste_varsayilan_donem_acilistan(kisa):
     assert d["baglam"] == "14 Kasım açılışından bugüne" and d["kapsam_notu"] is None
 
 
+@pytest.mark.parametrize("bugun, beklenen", [
+    # Açılış bugünden 15 gün önce. Ayın 1–15'inde önceki ay sonuna ya da öncesine düşer: "Ay" seçilebilir
+    (date(2026, 12, 1), "ay"),       # açılış 16.11, dönem başı 30.11
+    (date(2026, 12, 15), "ay"),      # açılış 30.11 = dönem başı (o gün değer var)
+    (date(2026, 12, 16), "acilis"),  # açılış 01.12, dönem başından sonra
+    (date(2026, 12, 31), "acilis"),  # açılış 16.12
+])
+def test_kisa_gecmiste_varsayilan_donem_takvime_gore(tmp_path, bugun, beklenen):
+    """varsayilan_donem kuralının iki dalı, kısa senaryo ve sabit günlerle. Uçtan uca kısa test sabit günle
+    yalnızca "acilis" dalını görür (playwright.kisa.config.ts); "ay" dalı burada kapsanır."""
+    g = istemci_yap(kisa_olustur(tmp_path / "k", bugun=bugun, tampon=None), bugun=bugun).get("/api/genel-bakis").json()
+    assert g["varsayilan_donem"] == beklenen and g["toplam"]["donem"]["donem"] == beklenen
+    secenekler = {s["donem"]: s for s in g["donemler"]}
+    assert secenekler["acilis"]["etkin"]
+    if beklenen == "ay":
+        assert secenekler["ay"]["etkin"] and secenekler["ay"]["neden"] is None
+    else:
+        assert secenekler["ay"] == {"donem": "ay", "ad": "Ay", "etkin": False, "neden": "30 Kasım'da değer yoktu"}
+        assert g["toplam"]["donem"]["acilistan"]
+
+
 def test_uzun_gecmiste_varsayilan_ay(demo_yollari):
     c = demo_istemci(demo_yollari)
     g = c.get("/api/genel-bakis").json()

@@ -7,6 +7,12 @@ import { defineConfig, devices } from "@playwright/test";
  */
 const python = process.env.PYTHON ?? "python";
 const kanal = process.env.PW_KANAL;
+/**
+ * Demo "bugün"ü sabit (baslat.py yalnızca --demo ile okur): sonuç takvime bağlı kalmasın. Varsayılan gün
+ * pytest'teki demo günüyle aynı (tests/conftest.py DEMO_BUGUN). Başka bir günü denemek için PIYASA_DEMO_BUGUN
+ * verilebilir. Arayüz kendisi tarih üretmez (tarihler API'den gelir), tarayıcı saati sabitlenmez.
+ */
+const demoBugun = process.env.PIYASA_DEMO_BUGUN || "2026-11-26";
 
 export default defineConfig({
   testDir: "e2e",
@@ -30,5 +36,6 @@ export default defineConfig({
     timeout: 60_000,
     stdout: "ignore",
     stderr: "pipe",
+    env: { PIYASA_DEMO_BUGUN: demoBugun },
   },
 });
