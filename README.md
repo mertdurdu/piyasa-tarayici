@@ -1,5 +1,7 @@
 # Piyasa Tarayıcı
 
+🇬🇧 English summary: [README.en.md](README.en.md)
+
 Kişisel orta-uzun vadeli yatırım kararları için farklı varlıkların (döviz, metal, endeks, kripto) günlük verisini toplayan proje. İleride tüm varlıklar TL bazında trend, momentum ve volatilite açısından analiz edilecek ve kurala dayalı al/sat sinyalleri test edilecek.
 
 **Şu anki aşama (Faz 3c):** Veri çekme, veri kalitesi kontrolü, TL dönüşümü, göstergeler, sabit kurallı backtest, sabit ağırlıklı portföy backtest'i, TL mevduat varlığı ve enflasyondan arındırılmış (reel) sonuçlar hazır. Ham fiyatlar `data/`, TCMB serileri `data/evds/`, TL serileri `data/tl/`, göstergeler `data/gostergeler/`, backtest sonuçları `data/backtest/`, portföy sonuçları `data/portfoy/` klasöründe.
